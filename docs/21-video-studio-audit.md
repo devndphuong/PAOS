@@ -1,5 +1,7 @@
 # 21 — Kiểm toán UC1 và đề xuất nâng cấp thành Professional AI Video Creator Agent
 
+> **Đã thay thế (2026-12-20):** người dùng yêu cầu 100% local, không tốn phí. Xem `docs/22`.
+
 Ngày kiểm: 2026-12-20. Đây là **đề xuất**, chưa viết code tính năng nào theo tài liệu này.
 Cách đọc nguồn: **[máy]** đo trên máy này; **[mã]** đọc từ mã nguồn; **[chính thức]** trang của
 nhà cung cấp; **[bên thứ ba]** blog/trang tổng hợp, cần kiểm lại trước khi tính tiền.
