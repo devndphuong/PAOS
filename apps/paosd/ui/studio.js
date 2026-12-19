@@ -45,7 +45,7 @@ async function submit(name, spec, status, after) {
     let p;
     try { p = await api(`/v1/processes/${job.pid}`); } catch { continue; }
     const secs = Math.round((Date.now() - started) / 1000);
-    status.textContent = `PID ${job.pid}: ${p.state} · ${Math.round(p.progress * 100)}% · ${secs}s`;
+    status.textContent = `PID ${job.pid}: ${p.state} · ${p.state === "SUCCEEDED" ? 100 : Math.round(p.progress)}% · ${secs}s`;
     if (["SUCCEEDED", "FAILED", "CANCELLED", "FAILED_FINAL"].includes(p.state)) {
       if (p.state !== "SUCCEEDED") {
         const d = await api(`/v1/processes/${job.pid}/detail`).catch(() => null);

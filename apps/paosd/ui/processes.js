@@ -75,7 +75,7 @@ export async function render(root, ctx) {
   drawn = signature(processes);
   const box = launcher(ctx);
   if (processes.length === 0) { root.replaceChildren(...intro("Công việc", "Mỗi việc bạn giao là một tiến trình (Process) như trong Task Manager."), box, empty("Chưa có việc nào — giao việc đầu tiên ở khung trên.")); return; }
-  const pctOf = (p) => (p.state === "SUCCEEDED" ? 100 : Math.round(p.progress * 100));
+  const pctOf = (p) => (p.state === "SUCCEEDED" ? 100 : Math.round(p.progress));
   const rows = await Promise.all(processes.map(async (p) => h("tr", {},
     h("td", { class: "num" }, p.pid),
     h("td", {}, p.name),
