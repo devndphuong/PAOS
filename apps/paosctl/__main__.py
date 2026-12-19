@@ -117,6 +117,171 @@ def run(ctx: click.Context, text: str, timeout: float) -> None:
         raise SystemExit(1)
 
 
+@cli.command("video")
+@click.argument("text")
+@click.option("--timeout", default=900.0, show_default=True, help="Giây chờ tối đa.")
+@click.option("--open", "open_folder", is_flag=True, help="Mở thư mục chứa video khi xong.")
+@click.pass_context
+def video(ctx: click.Context, text: str, timeout: float, open_folder: bool) -> None:
+    """Tạo video từ một đoạn nội dung/ý tưởng: kịch bản -> ảnh -> giọng đọc -> phụ đề -> .mp4."""
+    with _client(ctx) as client:
+        job = {"intent": "video.create", "spec": {"text": text}, "name": f"video: {text[:40]}"}
+        created = _post(client, "/v1/jobs", json=job).json()
+        click.echo(f"→ Đã giao việc PID {created['pid']}, đang dựng (1-3 phút)…")
+        deadline = time.monotonic() + timeout
+        state = ""
+        while time.monotonic() < deadline:
+            state = _get(client, f"/v1/processes/{created['pid']}").json()["state"]
+            if state in _TERMINAL_STATES:
+                break
+            time.sleep(1.0)
+        if state != "SUCCEEDED":
+            raise click.ClickException(f"Việc kết thúc ở trạng thái {state or 'chưa xong'}.")
+        arts = _get(client, "/v1/artifacts", params={"process_id": created["process_id"]}).json()
+        vids = [a for a in arts if a["type"] == "video"]
+        if not vids:
+            raise click.ClickException("Việc xong nhưng không có video.")
+        info = _get(client, f"/v1/artifacts/{vids[0]['artifact_id']}").json()
+        click.echo(f"✓ Video: {info['abs_path']}")
+        if vids[0]["mime"] != "video/mp4":
+            click.echo("  (đây mới là bản mô tả — chạy `paosctl media status` để xem còn thiếu gì)")
+        if open_folder:
+            _post(client, "/v1/open-folder", json={"artifact_id": vids[0]["artifact_id"]})
+
+
+@cli.group("media")
+def media_group() -> None:
+    """Công cụ dựng video thật trên máy: ffmpeg, giọng đọc Piper, Ollama (viết kịch bản)."""
+
+
+def _media_status() -> list[tuple[str, bool, str]]:
+    from providers import media_common as mc  # noqa: PLC0415
+    from providers.local_tts import adapter as tts  # noqa: PLC0415
+
+    ollama_up = False
+    try:
+        ollama_up = httpx.get("http://localhost:11434/api/tags", timeout=2).status_code == 200  # noqa: PLR2004
+    except httpx.HTTPError:
+        pass
+    return [
+        ("ffmpeg (dựng video)", mc.find_tool("ffmpeg") is not None, "winget install Gyan.FFmpeg"),
+        ("font hệ thống (chữ trên ảnh/phụ đề)", mc.find_font() is not None, "đặt PAOS_FONT"),
+        ("piper-tts (giọng đọc)", tts._piper_available(), "pip install piper-tts + tải giọng Việt"),
+        (
+            "Ollama (viết kịch bản)",
+            ollama_up,
+            "winget install Ollama.Ollama; ollama pull qwen2.5:3b",
+        ),
+    ]
+
+
+@media_group.command("status")
+def media_status() -> None:
+    """Kiểm tra máy đã đủ công cụ dựng video thật chưa."""
+    ok = True
+    for name, good, hint in _media_status():
+        click.echo(f"{'✓' if good else '✗'} {name}" + ("" if good else f"   → {hint}"))
+        ok = ok and good
+    click.echo(
+        "\nĐủ bộ — video sẽ có hình, tiếng, phụ đề thật."
+        if ok
+        else "\nThiếu: chạy `paosctl media setup`."
+    )
+
+
+@media_group.command("setup")
+@click.option(
+    "--model", default="qwen2.5:3b", show_default=True, help="Model Ollama để viết kịch bản."
+)
+def media_setup(model: str) -> None:
+    """Cài những gì còn thiếu (winget/pip/ollama). Tải vài trăm MB tới vài GB — cần mạng một lần."""
+    from providers import media_common as mc  # noqa: PLC0415
+
+    steps: list[tuple[str, list[str]]] = []
+    if mc.find_tool("ffmpeg") is None:
+        steps.append(
+            (
+                "ffmpeg",
+                [
+                    "winget",
+                    "install",
+                    "-e",
+                    "--id",
+                    "Gyan.FFmpeg",
+                    "--silent",
+                    "--accept-package-agreements",
+                    "--accept-source-agreements",
+                ],
+            )
+        )
+    steps.append(("piper-tts", [sys.executable, "-m", "pip", "install", "piper-tts"]))
+    voice_dir = Path.home() / ".paos" / "models" / "piper"
+    voice_dir.mkdir(parents=True, exist_ok=True)
+    if not list(voice_dir.glob("*.onnx")):
+        steps.append(
+            (
+                "giọng Việt",
+                [
+                    sys.executable,
+                    "-m",
+                    "piper.download_voices",
+                    "vi_VN-vais1000-medium",
+                    "--data-dir",
+                    str(voice_dir),
+                ],
+            )
+        )
+    if shutil.which("ollama") is None:
+        steps.append(
+            (
+                "Ollama",
+                [
+                    "winget",
+                    "install",
+                    "-e",
+                    "--id",
+                    "Ollama.Ollama",
+                    "--silent",
+                    "--accept-package-agreements",
+                    "--accept-source-agreements",
+                ],
+            )
+        )
+    steps.append((f"model {model}", ["ollama", "pull", model]))
+    for name, cmd in steps:
+        click.echo(f"→ Cài {name}…")
+        try:
+            code = subprocess.run(cmd, check=False).returncode  # noqa: S603
+        except FileNotFoundError:
+            code = 127
+        click.echo(
+            f"  {'✓ xong' if code == 0 else f'✗ lỗi (mã {code}) — chạy lại lệnh trên bằng tay'}"
+        )
+    click.echo("\nKiểm tra lại: paosctl media status")
+
+
+@cli.command("stop")
+@click.option("--restart", is_flag=True, help="Dừng rồi tự chạy lại ngay.")
+@click.pass_context
+def stop(ctx: click.Context, restart: bool) -> None:
+    """Tắt PAOS (paosd) êm ái: chờ việc đang ghi xong rồi mới thoát. Mở lại bằng `paosctl app`."""
+    url = ctx.obj["api_url"]
+    if not _daemon_alive(url):
+        click.echo("paosd không chạy — không có gì để tắt.")
+        return
+    with _client(ctx) as client:
+        _post(client, "/v1/restart", params={"stop_only": str(not restart).lower()})
+    if restart:
+        click.echo("✓ Đang khởi động lại paosd…")
+        return
+    for _ in range(40):
+        time.sleep(0.25)
+        if not _daemon_alive(url):
+            click.echo("✓ Đã tắt PAOS. Bật lại: paosctl app")
+            return
+    raise click.ClickException("paosd chưa tắt sau 10s — thử lại, hoặc đóng tiến trình python.")
+
+
 @cli.group("config")
 def config_group() -> None:
     """Xem/đổi nơi lưu dữ liệu và các đường dẫn (ADR-0038). Đổi xong cần khởi động lại paosd."""

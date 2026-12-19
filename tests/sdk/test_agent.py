@@ -204,3 +204,28 @@ async def test_default_progress_and_checkpoint_are_noop_when_not_wired(ctx: Agen
     theo mỗi khi thêm callback mới (doc 04 §6: field optional = không tăng version)."""
     await ctx.progress(10.0)
     assert await ctx.checkpoint({}) == 0
+
+
+async def test_write_artifact_file_copies_binary_and_hashes(
+    ctx: AgentContext, tmp_path: Path
+) -> None:
+    src = tmp_path / "clip.bin"
+    payload = bytes(range(256)) * 5000  # > 1 khối 1MB để kiểm tra băm theo khối
+    src.write_bytes(payload)
+    artifact = await ctx.write_artifact_file("video", "clip.mp4", src, mime="video/mp4")
+    assert artifact.sha256 == hashlib.sha256(payload).hexdigest()
+    assert artifact.bytes == len(payload)
+    assert artifact.mime == "video/mp4"
+    stored = ctx._workspace_dir / artifact.path
+    assert stored.read_bytes() == payload
+
+
+async def test_write_artifact_file_rejects_missing_source_and_traversal(
+    ctx: AgentContext, tmp_path: Path
+) -> None:
+    with pytest.raises(AgentError):
+        await ctx.write_artifact_file("video", "x.mp4", tmp_path / "khong-co", mime="video/mp4")
+    real = tmp_path / "a.bin"
+    real.write_bytes(b"x")
+    with pytest.raises(AgentError):
+        await ctx.write_artifact_file("video", "../x.mp4", real, mime="video/mp4")

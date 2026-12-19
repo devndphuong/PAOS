@@ -8,3 +8,4 @@ limits: {ctx: 32768, rpm: null, concurrent: 1}
 resources: [gpu:1]
 health_check: {type: http, url: "http://localhost:11434/api/tags", interval: 60}
 quality_hint: {default: 82}
+adapter: providers.ollama.adapter:OllamaAdapter

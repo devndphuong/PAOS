@@ -41,3 +41,13 @@ async function show(auto = false) {
 
 addEventListener("hashchange", () => show());
 show();
+
+// Nút tắt hệ thống: dừng êm paosd (POST /v1/restart?stop_only=true), rồi báo cách bật lại.
+document.getElementById("power").addEventListener("click", async () => {
+  if (!confirm("Tắt PAOS? Các việc đang chạy sẽ dừng. Bật lại bằng lệnh: paosctl app")) return;
+  try { await fetch("/v1/restart?stop_only=true", { method: "POST" }); } catch { /* đã tắt */ }
+  clearTimeout(timer); generation++;
+  root.replaceChildren(h("div", { class: "empty" }, h("h2", {}, "PAOS đã tắt"),
+    h("p", {}, "Toàn bộ dữ liệu đã được ghi an toàn. Để bật lại, chạy trong PowerShell:"), h("code", {}, "paosctl app")));
+  statusEl.textContent = "● đã tắt"; statusEl.className = "status err";
+});

@@ -18,7 +18,7 @@ function body(a, cur) {
   if (mime === "application/json") { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* giữ nguyên */ } }
   const parts = [];
   if (a.type === "video" && mime.startsWith("text/")) {
-    parts.push(h("div", { class: "note warn" }, "Đây là bản MÔ TẢ video (giả lập), chưa phải file .mp4. Máy chưa có ffmpeg/model dựng video nên bước dựng chỉ ghi lại video sẽ gồm những gì. Khi cài công cụ thật, file video sẽ xuất hiện và phát được ngay tại đây."));
+    parts.push(h("div", { class: "note warn" }, "Đây là bản MÔ TẢ video (giả lập), chưa phải file .mp4: lúc dựng, máy thiếu công cụ thật. Chạy `paosctl media status` để xem thiếu gì, rồi `paosctl media setup` để cài."));
   }
   parts.push(h("pre", { class: "doc" }, text || "(trống)"));
   return h("div", {}, ...parts);

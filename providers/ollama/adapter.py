@@ -6,6 +6,7 @@ health() timeout 3s, invoke() timeout 180s (lần gọi đầu Ollama nạp mode
 
 from __future__ import annotations
 
+import os
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 import httpx
 import yaml
 
+from providers.media_common import stub_only
 from sdk.provider import CallContext, Estimate, Health, ProviderError, load_provider_manifest
 
 _MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
@@ -32,14 +34,24 @@ class OllamaAdapter:
     def __init__(self, base_url: str = "http://localhost:11434") -> None:
         self._base_url = base_url
         self._model = _load_model_tag()
+        self._cpu_only = os.environ.get("PAOS_OLLAMA_CPU", "") not in ("", "0")
 
     async def health(self) -> Health:
+        if stub_only():  # test/CI: không phụ thuộc Ollama cài trên máy
+            return Health(healthy=False, detail="PAOS_STUB_ONLY")
         try:
             async with httpx.AsyncClient(timeout=_HEALTH_TIMEOUT_S) as client:
                 resp = await client.get(f"{self._base_url}/api/tags")
-            if resp.status_code == HTTPStatus.OK:
+            if resp.status_code != HTTPStatus.OK:
+                return Health(healthy=False, detail=f"HTTP {resp.status_code}")
+            try:  # Ollama chạy nhưng model chưa pull → KHÔNG khỏe, để Router chọn provider khác
+                models = resp.json().get("models")
+            except (ValueError, AttributeError):
                 return Health(healthy=True)
-            return Health(healthy=False, detail=f"HTTP {resp.status_code}")
+            names = {m.get("name") for m in models or []}
+            if models is not None and self._model not in names:
+                return Health(healthy=False, detail=f"Model {self._model} chưa pull")
+            return Health(healthy=True)
         except httpx.HTTPError as exc:
             return Health(healthy=False, detail=str(exc))
 
@@ -70,8 +82,7 @@ class OllamaAdapter:
             body["system"] = payload["system"]
 
         try:
-            async with httpx.AsyncClient(timeout=_INVOKE_TIMEOUT_S) as client:
-                resp = await client.post(f"{self._base_url}/api/generate", json=body)
+            resp = await self._post_generate(body)
         except httpx.TimeoutException as exc:
             raise ProviderError(
                 "PROVIDER_TIMEOUT",
@@ -115,6 +126,24 @@ class OllamaAdapter:
             },
             "meta": {"model": self._model},
         }
+
+    async def _post_generate(self, body: dict[str, Any]) -> httpx.Response:
+        """Gọi /api/generate. GPU cũ (vd GTX 1050, Pascal) có thể làm llama-server sập với lỗi
+        CUDA/llama-server (HTTP 500): tự chuyển sang CPU (`num_gpu: 0`), nhớ cho các lần sau;
+        `PAOS_OLLAMA_CPU=1` ép CPU ngay từ đầu."""
+        if self._cpu_only:
+            body["options"]["num_gpu"] = 0
+        async with httpx.AsyncClient(timeout=_INVOKE_TIMEOUT_S) as client:
+            resp = await client.post(f"{self._base_url}/api/generate", json=body)
+            if (
+                resp.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+                and ("CUDA" in resp.text or "llama-server" in resp.text)
+                and not self._cpu_only
+            ):
+                self._cpu_only = True
+                body["options"]["num_gpu"] = 0
+                resp = await client.post(f"{self._base_url}/api/generate", json=body)
+        return resp
 
     async def cancel(self, call_id: str) -> None:
         pass  # chưa nối ctx.cancel_token vào việc abort request httpx — nợ ghi ở backlog

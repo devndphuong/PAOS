@@ -58,6 +58,8 @@ from kernel.registry.registry import CapabilitySpec, ProviderManifest, Registry
 from kernel.state.db import StateStore
 from sdk.provider import CallContext, ProviderError
 
+_HEALTH_TTL_S = 20.0
+
 # Cùng công thức với kernel/events/bus.py (M1-5a) — nhất quán, không bịa hằng số mới.
 _BACKOFF_BASE_S = 0.05
 _BACKOFF_JITTER_S = 0.03
@@ -186,6 +188,7 @@ class Router:
         self._store = store
         self._resource_semaphores = resource_semaphores
         self._breakers: dict[str, _BreakerState] = {}
+        self._health_cache: dict[str, tuple[float, str | None]] = {}
         self._cache = CacheStore(store, workspace_root / "cache")
         self._provider_stats = ProviderStats(store)
         self._routing_policy_path = routing_policy_path
@@ -298,7 +301,14 @@ class Router:
                 context={"capability": capability_ref},
             )
 
-        if cache_key is not None and fb.chosen and fb.chosen_class:
+        # Kết quả của provider stub KHÔNG được nhớ: sau khi cài Ollama/ffmpeg thật, cùng đầu vào
+        # phải được làm lại bằng provider thật chứ không phát lại bản giả từ cache.
+        if (
+            cache_key is not None
+            and fb.chosen
+            and fb.chosen_class
+            and not fb.chosen.startswith("stub.")
+        ):
             await self._cache.store(
                 cache_key, capability_id, version, fb.chosen_class, fb.chosen, fb.result
             )
@@ -431,19 +441,11 @@ class Router:
             )
             return _AttemptOutcome(None, error, stop=False)
 
-        time_outcome = await self._check_time(candidate, capability_ref, process_id)
-        if time_outcome is not None:
-            return time_outcome
-
-        energy_outcome = await self._check_energy(candidate, capability_ref, process_id)
-        if energy_outcome is not None:
-            return energy_outcome
-
-        budget_outcome = await self._check_budget(
+        blocked = await self._pre_invoke_checks(
             candidate, adapter, capability_ref, payload, process_id
         )
-        if budget_outcome is not None:
-            return budget_outcome
+        if blocked is not None:
+            return blocked
 
         call_ctx = CallContext(
             call_id=ids.new_id("call"),
@@ -479,6 +481,65 @@ class Router:
         )
         await self._check_plugin_spend_limit(candidate, capability_ref, usage)
         return _AttemptOutcome(result, None)
+
+    async def _pre_invoke_checks(
+        self,
+        candidate: _Candidate,
+        adapter: Any,
+        capability_ref: str,
+        payload: dict[str, Any],
+        process_id: str,
+    ) -> _AttemptOutcome | None:
+        """Sức khỏe, cửa sổ thời gian, năng lượng, ngân sách. Trả outcome nếu candidate bị loại."""
+        unhealthy = await self._health_error(candidate, adapter)
+        if unhealthy is not None:
+            candidate.eligible = False
+            candidate.reason = f"HEALTH_FAIL: {unhealthy}"
+            candidate.error_code = "PROVIDER_DOWN"
+            error = ProviderError(
+                "PROVIDER_DOWN",
+                f"Provider {candidate.manifest.provider_id} không sẵn sàng: {unhealthy}",
+                retryable=False,
+                hint="Bật dịch vụ/cài công cụ mà provider cần (paosctl media status)",
+            )
+            return _AttemptOutcome(None, error, stop=False)
+
+        time_outcome = await self._check_time(candidate, capability_ref, process_id)
+        if time_outcome is not None:
+            return time_outcome
+
+        energy_outcome = await self._check_energy(candidate, capability_ref, process_id)
+        if energy_outcome is not None:
+            return energy_outcome
+
+        budget_outcome = await self._check_budget(
+            candidate, adapter, capability_ref, payload, process_id
+        )
+        if budget_outcome is not None:
+            return budget_outcome
+        return None
+
+    async def _health_error(self, candidate: _Candidate, adapter: Any) -> str | None:
+        """Provider báo KHÔNG khỏe (Ollama chưa bật, thiếu ffmpeg…) → bỏ qua NGAY thay vì gọi rồi
+        chờ timeout; chuyển sang ứng viên kế tiếp mà không phát fallback (không phải lỗi invoke).
+        Kết quả nhớ 20s/provider để không dò liên tục. Adapter không có health() hoặc health()
+        tự lỗi → coi như khỏe (không để bộ dò làm hỏng việc thật)."""
+        pid = candidate.manifest.provider_id
+        now = clock.now().timestamp()
+        cached = self._health_cache.get(pid)
+        if cached is not None and now - cached[0] < _HEALTH_TTL_S:
+            return cached[1]
+        check = getattr(adapter, "health", None)
+        detail: str | None = None
+        if check is not None:
+            try:
+                health = await check()
+            except Exception:
+                health = None
+            if health is not None and not health.healthy:
+                detail = health.detail or "health_check thất bại"
+        self._health_cache[pid] = (now, detail)
+        return detail
 
     async def _check_plugin_spend_limit(
         self, candidate: _Candidate, capability_ref: str, usage: dict[str, Any]

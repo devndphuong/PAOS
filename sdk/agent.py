@@ -28,6 +28,7 @@ cũ (tests/sdk, tests/agents/summarize) chưa quan tâm tới progress/checkpoin
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -191,6 +192,18 @@ async def _noop_write_checkpoint(state: dict[str, Any]) -> int:
     return 0
 
 
+def _copy_with_hash(source: Path, target: Path) -> tuple[str, int]:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    size = 0
+    with source.open("rb") as src, target.open("wb") as dst:
+        while chunk := src.read(1 << 20):
+            digest.update(chunk)
+            dst.write(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
 class AgentContext:
     """`call()` cưỡng chế theo `manifest.capabilities` — nhưng ở M0 đây là cưỡng
     chế PHÍA SDK, chưa phải Kernel: chưa có Capability Router (M2) làm cổng
@@ -327,6 +340,37 @@ class AgentContext:
         target.parent.mkdir(parents=True, exist_ok=True)
         data = content.encode("utf-8")
         target.write_bytes(data)
+        return await self._register_artifact(
+            type, target, mime, hashlib.sha256(data).hexdigest(), len(data)
+        )
+
+    async def write_artifact_file(
+        self, type: str, filename: str, source: Path, *, mime: str
+    ) -> Artifact:
+        """Như `write_artifact` nhưng cho FILE NHỊ PHÂN do provider sinh ra (video .mp4,
+        âm thanh .wav, ảnh .png): sao chép `source` vào workspace/artifacts/<process_id>/
+        (cùng chống thoát thư mục), tính sha256 theo từng khối để không nạp cả file vào RAM."""
+        artifacts_root = (self._workspace_dir / "artifacts" / self._process_id).resolve()
+        target = (artifacts_root / filename).resolve()
+        if target != artifacts_root and artifacts_root not in target.parents:
+            raise AgentError(
+                ErrorCode.INVALID_INPUT,
+                f"Đường dẫn artifact '{filename}' nằm ngoài phạm vi cho phép",
+                hint="Không dùng '..' hay đường dẫn tuyệt đối trong tên file artifact",
+            )
+        try:
+            digest, size = await asyncio.to_thread(_copy_with_hash, source, target)
+        except FileNotFoundError as exc:
+            raise AgentError(
+                ErrorCode.NOT_FOUND,
+                f"Provider báo file '{source}' nhưng nó không tồn tại",
+                hint="Provider phải ghi file xong trước khi trả đường dẫn",
+            ) from exc
+        return await self._register_artifact(type, target, mime, digest, size)
+
+    async def _register_artifact(
+        self, type: str, target: Path, mime: str, sha256: str, size: int
+    ) -> Artifact:
 
         # doc 03 §2.4 ví dụ produced_by có cả "provider" — trước P-M6-2 chỉ ghi
         # "agent" (thiếu provider). Lấy từ last_provider_id/last_task_class (lượt
@@ -344,10 +388,10 @@ class AgentContext:
             process_id=self._process_id,
             task_id=self._task_id,
             type=type,
-            path=str(target.relative_to(self._workspace_dir)),
+            path=str(target.relative_to(self._workspace_dir.resolve())),
             mime=mime,
-            sha256=hashlib.sha256(data).hexdigest(),
-            bytes=len(data),
+            sha256=sha256,
+            bytes=size,
             produced_by=produced_by,
             supersedes=None,
             created_at=datetime.now(UTC).isoformat(),

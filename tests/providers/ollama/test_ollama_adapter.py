@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from kernel.errors import ErrorCode, PaosError
 from kernel.registry.registry import Registry
 from providers.ollama.adapter import OllamaAdapter
 from sdk.provider import CallContext, ProviderError
@@ -41,23 +40,14 @@ def test_manifest_declares_text_generate(unreachable_adapter: OllamaAdapter) -> 
     assert unreachable_adapter.manifest.provider_id == "ollama.qwen2.5-14b"
 
 
-def test_load_adapter_via_registry_fails_by_design() -> None:
-    # provider.yaml CỐ Ý chưa khai `adapter:` (BL-004). apps/paosd/router.py::Router
-    # (P-M2-3) đã có fallback THẬT theo kết quả invoke() (không chỉ load() như trước
-    # P-M2-1) — về lý thuyết an toàn để bật `adapter:`. Đã THỬ THẬT trong lúc dựng
-    # P-M2-3: bật lên làm mọi test golden-path (dùng Registry trỏ tới providers/ thật)
-    # thử gọi Ollama thật (localhost:11434) trước khi rơi về stub — chậm, không tất
-    # định, vỡ assertion thứ tự event (`capability.fallback.triggered` xen vào). Router
-    # đúng, nhưng có 2 provider cùng đăng ký khiến test phụ thuộc network timing thật —
-    # cần hạ tầng test override CẢ HAI provider (không chỉ stub) hoặc cách khác để
-    # Registry test-mode bỏ qua provider cần dịch vụ ngoài, CHƯA có ở lát này. Revert,
-    # giữ nguyên hành vi cũ; test này khoá lại chủ đích — đỏ nếu ai bật `adapter:` lại
-    # mà chưa giải quyết vế hạ tầng test.
+def test_load_adapter_via_registry_works_since_router_checks_health() -> None:
+    # BL-004 đã trả (ADR-0039): provider.yaml khai `adapter:`; Router bỏ qua provider không khỏe
+    # (Ollama chưa bật) TRƯỚC khi gọi, và PAOS_STUB_ONLY (tests/conftest.py) tắt Ollama trong test,
+    # nên golden-path không còn phụ thuộc mạng/timing thật.
     registry = Registry(_REPO_ROOT / "capabilities", _REPO_ROOT / "providers")
     registry.load()
-    with pytest.raises(PaosError) as exc_info:
-        registry.load_adapter("ollama.qwen2.5-14b")
-    assert exc_info.value.code == ErrorCode.INTERNAL
+    assert isinstance(registry.load_adapter("ollama.qwen2.5-14b"), OllamaAdapter)
+    assert registry.load_adapter("ollama.qwen2.5-3b")._model == "qwen2.5:3b"
 
 
 async def test_health_reports_down_when_unreachable(unreachable_adapter: OllamaAdapter) -> None:

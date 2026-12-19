@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 import yaml
 
+from providers.media_common import stub_only
 from sdk.provider import CallContext, Estimate, Health, ProviderError, load_provider_manifest
 
 _MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
@@ -42,6 +43,8 @@ class OllamaEmbedAdapter:
         self._model = _load_model_tag()
 
     async def health(self) -> Health:
+        if stub_only():  # test/CI: không phụ thuộc Ollama cài trên máy
+            return Health(healthy=False, detail="PAOS_STUB_ONLY")
         try:
             async with httpx.AsyncClient(timeout=_HEALTH_TIMEOUT_S) as client:
                 resp = await client.get(f"{self._base_url}/api/tags")

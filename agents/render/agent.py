@@ -72,8 +72,13 @@ class RenderAgent:
 
     async def publish(self, result: ExecResult) -> list[Artifact]:
         video = result.data["video"]
-        content = video.get("placeholder_text", "")
-        artifact = await self._ctx.write_artifact("video", "video.txt", content)
+        if video.get("path"):  # provider thật: file .mp4 phát được
+            artifact = await self._ctx.write_artifact_file(
+                "video", "video.mp4", Path(video["path"]), mime="video/mp4"
+            )
+        else:
+            content = video.get("placeholder_text", "")
+            artifact = await self._ctx.write_artifact("video", "video.txt", content)
         await self._ctx.progress(100.0, "Hoàn tất")
         await self._ctx.emit(
             "video.rendered",

@@ -49,8 +49,13 @@ class VoiceAgent:
 
     async def publish(self, result: ExecResult) -> list[Artifact]:
         audio = result.data["audio"]
-        content = audio.get("placeholder_text", "")
-        artifact = await self._ctx.write_artifact("voice", "voice.txt", content)
+        if audio.get("path"):  # provider thật: file .wav trên máy
+            artifact = await self._ctx.write_artifact_file(
+                "voice", "voice.wav", Path(audio["path"]), mime="audio/wav"
+            )
+        else:
+            content = audio.get("placeholder_text", "")
+            artifact = await self._ctx.write_artifact("voice", "voice.txt", content)
         await self._ctx.emit(
             "voice.created",
             {"artifact_id": artifact.artifact_id, "duration_sec": audio["duration_sec"]},

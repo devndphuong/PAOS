@@ -28,7 +28,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Provider cần dịch vụ ngoài đang chạy thật (Ollama daemon) mới invoke() được — loại
 # khỏi make ci mặc định, giống tests/providers/ollama/ (đã có từ trước lát này).
-_REQUIRES_EXTERNAL_SERVICE = {"ollama.qwen2.5-14b"}
+_REQUIRES_EXTERNAL_SERVICE = {"ollama.qwen2.5-14b", "ollama.qwen2.5-3b"}
 
 
 def _load_json(name: str) -> Any:

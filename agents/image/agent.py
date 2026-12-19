@@ -21,6 +21,8 @@ from sdk.agent import (
 )
 from sdk.provider import ErrorCode
 
+_MAX_SCENES = 6
+_WORDS_PER_SCENE = 18  # ~7s lời đọc mỗi cảnh
 _MANIFEST_PATH = Path(__file__).parent / "manifest.yaml"
 
 
@@ -39,7 +41,9 @@ class ImageAgent:
         return Plan(prompt=f"Minh hoạ cho đoạn kịch bản: {inputs['script']}")
 
     async def execute(self, plan: Plan) -> ExecResult:
-        out = await self._ctx.call("image.generate@1", {"prompt": plan.prompt, "count": 1})
+        words = len(plan.prompt.split())
+        scenes = min(_MAX_SCENES, max(1, round(words / _WORDS_PER_SCENE)))
+        out = await self._ctx.call("image.generate@1", {"prompt": plan.prompt, "count": scenes})
         return ExecResult(data={"images": out["images"]})
 
     async def review(self, result: ExecResult) -> ReviewResult:
@@ -51,8 +55,13 @@ class ImageAgent:
     async def publish(self, result: ExecResult) -> list[Artifact]:
         artifacts = []
         for i, image in enumerate(result.data["images"]):
-            content = image.get("placeholder_text", "")
-            artifact = await self._ctx.write_artifact("image", f"image_{i}.txt", content)
+            if image.get("path"):  # provider thật: PNG trên máy, mỗi ảnh là một cảnh
+                artifact = await self._ctx.write_artifact_file(
+                    "image", f"scene_{i}.png", Path(image["path"]), mime="image/png"
+                )
+            else:
+                content = image.get("placeholder_text", "")
+                artifact = await self._ctx.write_artifact("image", f"image_{i}.txt", content)
             artifacts.append(artifact)
         await self._ctx.emit(
             "image.batch.created", {"artifact_ids": [a.artifact_id for a in artifacts]}

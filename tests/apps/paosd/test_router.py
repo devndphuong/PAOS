@@ -1345,3 +1345,57 @@ async def test_plugin_within_spend_max_per_job_does_not_trigger_callback(
         process = reg.plugin_process("paos.plugin.demo")
         if process is not None:
             await process.stop()
+
+
+class _UnhealthyAdapter(_FakeAdapter):
+    async def health(self) -> Health:
+        return Health(healthy=False, detail="Ollama chưa bật")
+
+
+async def test_unhealthy_provider_is_skipped_without_invoke_or_fallback_event(
+    two_provider_registry: Registry, events: EventBus, store: StateStore, tmp_path: Path
+) -> None:
+    """Provider báo không khỏe bị bỏ qua NGAY (không invoke, không chờ timeout, không phát
+    `capability.fallback.triggered`); provider kế tiếp phục vụ; Decision Record ghi lý do."""
+    first, second = (m.provider_id for m in two_provider_registry.providers_for("text.generate", 1))
+    down = _UnhealthyAdapter()
+    two_provider_registry.preload_adapter(first, down)
+    two_provider_registry.preload_adapter(second, _FakeAdapter())
+
+    router = _make_router(two_provider_registry, events, store, {}, tmp_path)
+    result, _ = await router.call("text.generate@1", {"prompt": "x"}, "proc_1")
+
+    assert result == {"text": "ok-1"}
+    assert down.calls == 0  # không bao giờ gọi invoke() vào provider hỏng
+
+    async def _count(conn: aiosqlite.Connection) -> int:
+        cur = await conn.execute(
+            "SELECT COUNT(*) FROM events WHERE type = 'capability.fallback.triggered'"
+        )
+        return int((await cur.fetchone())[0])  # type: ignore[index]
+
+    assert await store.read(_count) == 0
+    decision = await _latest_decision(store)
+    skipped = next(c for c in json.loads(decision["candidates_json"]) if c["id"] == first)
+    assert skipped["eligible"] is False
+    assert "HEALTH_FAIL: Ollama chưa bật" in skipped["reason"]
+    assert decision["chosen"] == second
+
+
+async def test_health_result_is_cached_between_calls(
+    two_provider_registry: Registry, events: EventBus, store: StateStore, tmp_path: Path
+) -> None:
+    first, second = (m.provider_id for m in two_provider_registry.providers_for("text.generate", 1))
+    probes = {"n": 0}
+
+    class _Counting(_UnhealthyAdapter):
+        async def health(self) -> Health:
+            probes["n"] += 1
+            return await super().health()
+
+    two_provider_registry.preload_adapter(first, _Counting())
+    two_provider_registry.preload_adapter(second, _FakeAdapter())
+    router = _make_router(two_provider_registry, events, store, {}, tmp_path)
+    for _ in range(3):
+        await router.call("text.generate@1", {"prompt": "x"}, "proc_1")
+    assert probes["n"] == 1  # dò 1 lần/20s, không dò mỗi lượt gọi

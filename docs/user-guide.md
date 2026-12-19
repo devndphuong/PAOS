@@ -54,7 +54,22 @@ paosctl config show      # xem đang dùng gì và lấy từ đâu (env / file 
 
 hoặc mở giao diện → **Cài đặt & lưu trữ** → sửa → **Lưu & khởi động lại**. Cũng đổi được `docs_dir`, `port`, `searxng_url`. File cấu hình: `%USERPROFILE%\.paos\config.json`; biến môi trường `PAOS_DATA_DIR`… thắng file. Đổi thư mục = bắt đầu dữ liệu trống ở nơi mới (dữ liệu cũ không bị xóa; muốn mang theo dùng `paosctl export`/`import`).
 
-Xem kết quả: màn **Sản phẩm** (hoặc bấm "Xem kết quả" ở màn Công việc) hiện nội dung ngay trên web, cho biết đường dẫn file thật, có nút Tải về / Mở thư mục. Tạo video: màn Công việc → "Tạo video". **Lưu ý thật thà:** máy chưa có ffmpeg/model dựng video nên `video.txt` hiện là bản MÔ TẢ giả lập, chưa phải file .mp4.
+Xem kết quả: màn **Sản phẩm** (hoặc bấm "Xem kết quả" ở màn Công việc) hiện nội dung ngay trên web, cho biết đường dẫn file thật, có nút Tải về / Mở thư mục. Tạo video: màn Công việc → "Tạo video" → ra file `video.mp4` thật (xem mục 1.1d).
+
+### 1.1d Dựng video thật trên máy + tắt hệ thống
+
+Từ ADR-0039, "Tạo video" cho ra **file .mp4 thật** (1280x720, H.264 + AAC) hoàn toàn offline: kịch bản (Ollama) → ảnh từng cảnh (ffmpeg) → giọng đọc tiếng Việt (Piper) → ghép + phụ đề đốt vào hình (ffmpeg). Phụ đề được co giãn khớp thời lượng giọng đọc thật.
+
+```powershell
+paosctl media status   # máy đã đủ công cụ chưa?
+paosctl media setup    # cài phần còn thiếu: ffmpeg, piper + giọng Việt, Ollama + model qwen2.5:3b
+```
+
+Một câu lệnh: `paosctl video "Giới thiệu PAOS là gì" --open` → in đường dẫn file .mp4 và mở thư mục chứa nó.
+
+Thiếu công cụ nào thì bước đó tự rơi về bản stub (chạy được nhưng không có file thật) — màn **Hệ thống** cho thấy provider nào đang sẵn sàng. Kịch bản hay hay dở tùy model: không có Ollama thì kịch bản chỉ là chữ lặp lại của stub.
+
+**Tắt hệ thống:** nút **■ Tắt PAOS** ở góc thanh bên, hoặc `paosctl stop` (dừng êm, ghi xong dữ liệu mới thoát). Bật lại: `paosctl app`. `paosctl stop --restart` để khởi động lại.
 
 ### 1.2 Những gì dùng được hôm nay
 

@@ -600,6 +600,27 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 
 ---
 
+## ADR-0039 — Dựng video thật offline: ffmpeg + Piper + Ollama nhỏ; artifact nhị phân; nút tắt hệ thống
+
+**Trạng thái:** Accepted · 2026-12-19
+
+**Bối cảnh:** Toàn bộ provider ảnh/giọng/dựng video chỉ là stub nên "tạo video" chỉ ra file `.txt` mô tả — không dùng được. Máy dev: Windows 10, GTX 1050 4GB, 17GB RAM, không có Python TTS tiếng Việt sẵn (Windows chỉ có giọng Anh/Nhật).
+
+**Quyết định:**
+- 3 provider mới (class local, privacy private): `local.tts` (Piper + giọng `vi_VN-vais1000-medium`, rơi về Windows SAPI), `local.card_image` (ảnh PNG 1280x720 dạng thẻ chữ từng cảnh, vẽ bằng ffmpeg — máy không đủ GPU cho Stable Diffusion), `local.ffmpeg` (ghép ảnh + giọng + phụ đề đốt vào hình thành `.mp4`; co giãn SRT theo thời lượng giọng đọc đo thật). Thêm `ollama.qwen2.5-3b` (model ~2GB chạy được trên 4GB VRAM) cạnh bản 14B; health của Ollama giờ kiểm tra model đã pull thật.
+- Router chọn theo `quality_hint` + sức khỏe: thiếu công cụ → provider không khỏe → tự rơi về stub (LOC-05 giữ nguyên). `PAOS_STUB_ONLY=1` (đặt trong `tests/conftest.py`) tắt provider thật để test luôn tất định.
+- `AgentContext.write_artifact_file()` (SDK): sao chép file nhị phân do provider sinh vào `artifacts/<pid>/`, băm sha256 theo khối 1MB, chặn thoát thư mục. Agent voice/image/render ghi `.wav`/`.png`/`.mp4` khi provider trả `path`, còn không thì ghi `.txt` như cũ. Schema capability KHÔNG đổi (đã có trường `path`).
+- Dependency mới: `piper-tts` (extra `media`, gọi qua `python -m piper` bằng subprocess, không import vào lõi). ffmpeg và Ollama là chương trình ngoài cài bằng winget; `paosctl media status|setup` kiểm tra/cài. Giọng Việt nằm ở `~/.paos/models/piper/`.
+- Tắt hệ thống: `paosctl stop [--restart]` và nút "Tắt PAOS" gọi `POST /v1/restart?stop_only=`; dừng êm (uvicorn đóng xong mới `daemon.stop()`).
+
+- Router kiểm `health()` (cache 20s) và bỏ qua provider không khỏe TRƯỚC khi gọi (không chờ timeout, không phát fallback); không lưu cache kết quả của provider `stub.*`. `providers/ollama/provider.yaml` trước đây thiếu `adapter:` nên Ollama chưa từng được daemon dùng (BL-004 mục 1, đã trả). Ollama gặp lỗi CUDA/llama-server (GTX 1050 Pascal: "PTX compiled with an unsupported toolchain") tự chuyển sang CPU (`num_gpu: 0`) và nhớ lựa chọn; `PAOS_OLLAMA_CPU=1` ép CPU.
+
+**Đã loại:** (1) edge-tts — cần internet/gửi văn bản lên Microsoft, trái cam kết local-first; (2) Stable Diffusion/ComfyUI — GTX 1050 4GB quá yếu, mỗi ảnh nhiều phút; để làm provider sau, có quality_hint cao hơn sẽ tự được chọn; (3) bundle ffmpeg vào repo — giấy phép + dung lượng; (4) gọi `asyncio.create_subprocess_exec` — lỗi `NotImplementedError` trên vòng lặp Selector của Windows, dùng `asyncio.to_thread(subprocess.run)`.
+
+**Hệ quả:** video hiện là thẻ chữ + giọng đọc + phụ đề (chưa có hình minh họa sinh từ AI); chất lượng kịch bản phụ thuộc model 3B; piper-tts kéo theo onnxruntime (~vài chục MB). Cần ADR riêng khi thêm provider ảnh AI thật.
+
+---
+
 ## Backlog ADR (chưa quyết định, cần trước milestone tương ứng)
 
 | Dự kiến | Chủ đề | Cần trước |

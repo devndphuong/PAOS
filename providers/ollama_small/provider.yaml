@@ -1,0 +1,11 @@
+id: ollama.qwen2.5-3b
+model: "qwen2.5:3b"
+implements: [text.generate@1]
+class: local
+privacy: private
+cost: {unit: token, in: 0, out: 0, currency: JPY}
+limits: {ctx: 32768, rpm: null, concurrent: 1}
+resources: [gpu:1]
+health_check: {type: http, url: "http://localhost:11434/api/tags", interval: 60}
+quality_hint: {default: 70}
+adapter: providers.ollama_small.adapter:OllamaSmallAdapter

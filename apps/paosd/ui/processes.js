@@ -19,7 +19,7 @@ async function costCell(p) {
 }
 
 const KINDS = {
-  video: { label: "Tạo video", hint: "Nhập chủ đề/ý tưởng. PAOS lập kế hoạch → viết kịch bản → ảnh + giọng đọc + phụ đề → dựng video. Kết quả xem ở màn Sản phẩm. (Máy chưa có ffmpeg/model nên bước dựng là bản mô tả giả lập.)", spec: (t) => ({ text: t }), ref: null, intent: "video.create" },
+  video: { label: "Tạo video", hint: "Nhập chủ đề/ý tưởng. PAOS lập kế hoạch → viết kịch bản → ảnh + giọng đọc + phụ đề → dựng video. Ra file .mp4 thật có hình, giọng đọc tiếng Việt và phụ đề (mất khoảng 1-3 phút). Xem và tải ở màn Sản phẩm.", spec: (t) => ({ text: t }), ref: null, intent: "video.create" },
   summarize: { label: "Tóm tắt văn bản", hint: "Dán một đoạn văn bản; PAOS tóm tắt bằng provider local.", spec: (t) => ({ text: t }), ref: "agent:summarize.agent@1", intent: "summarize" },
   research: { label: "Nghiên cứu chủ đề", hint: "Nhập chủ đề. Cần cài plugin paos_research (màn Hệ thống). Hỏi tri thức đã có trước, chỉ tìm mới khi chưa biết.", spec: (t) => ({ topic: t }), ref: null, intent: "research.topic" },
 };
@@ -43,7 +43,7 @@ function launcher(ctx) {
       const body = { intent: k.intent, spec: k.spec(text.value.trim()), name: k.label.toLowerCase() };
       if (k.ref) body.workflow_ref = k.ref;
       const out = await api("/v1/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      msg.textContent = `Đã giao việc, PID ${out.pid}.`; text.value = ""; launcherCtx.refresh();
+      msg.textContent = `Đã giao việc, PID ${out.pid} — xem tiến độ ở bảng bên dưới, kết quả ở màn Sản phẩm.`; text.value = ""; launcherCtx.refresh();
     } catch (e) { msg.textContent = `Không giao được: ${e.message}`; }
   };
   launcherBox = h("div", { class: "panel", style: "margin-bottom:16px" }, h("h3", {}, "Giao việc mới"),

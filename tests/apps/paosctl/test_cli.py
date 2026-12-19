@@ -653,3 +653,35 @@ def test_config_set_show_reset(
     assert "tuyệt đối" in bad.output
     assert runner.invoke(cli, ["config", "reset", "data_dir"]).exit_code == 0
     assert "[default]" in runner.invoke(cli, ["config", "show"]).output
+
+
+def test_stop_shuts_down_daemon_gracefully_or_reports_unsupported(
+    runner: CliRunner, api_url: str
+) -> None:
+    # daemon test không có hook request_exit -> 501, lệnh phải báo lỗi rõ ràng chứ không treo
+    result = runner.invoke(cli, ["--api-url", api_url, "stop"])
+    assert result.exit_code != 0
+    assert "501" in result.output or "không hỗ trợ" in result.output
+
+
+def test_stop_when_not_running_is_not_an_error(runner: CliRunner) -> None:
+    result = runner.invoke(cli, ["--api-url", "http://127.0.0.1:9", "stop"])
+    assert result.exit_code == 0
+    assert "không chạy" in result.output
+
+
+def test_video_command_runs_pipeline_and_prints_path(runner: CliRunner, api_url: str) -> None:
+    result = runner.invoke(
+        cli, ["--api-url", api_url, "video", "MongoDB là cơ sở dữ liệu NoSQL.", "--timeout", "60"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "✓ Video:" in result.output
+    assert "video.txt" in result.output  # test chạy stub-only → bản mô tả, lệnh phải nói rõ
+    assert "paosctl media status" in result.output
+
+
+def test_media_status_lists_tools(runner: CliRunner) -> None:
+    result = runner.invoke(cli, ["media", "status"])
+    assert result.exit_code == 0
+    for name in ("ffmpeg", "piper-tts", "Ollama"):
+        assert name in result.output
