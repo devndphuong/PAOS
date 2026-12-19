@@ -345,6 +345,29 @@ def _daemon_alive(url: str) -> bool:
         return False
 
 
+def _stale_daemon(url: str) -> bool:
+    """paosd đang chạy bằng mã cũ hơn mã trên đĩa (hoặc cũ tới mức chưa báo phiên bản)."""
+    from apps.paosd import build_id  # noqa: PLC0415
+
+    return httpx.get(f"{url}/v1/health", timeout=1.5).json().get("build") != build_id.current()
+
+
+def _replace_stale_daemon(url: str) -> None:
+    """Nhờ paosd cũ tự tắt. Bản quá cũ không có lệnh tắt thì dừng và chỉ cách tắt tay."""
+    click.echo("paosd đang chạy là BẢN CŨ — đang tắt để bật bản mới…")
+    resp = httpx.post(f"{url}/v1/restart", params={"stop_only": "true"}, timeout=10)
+    if resp.is_success:
+        for _ in range(40):
+            time.sleep(0.5)
+            if not _daemon_alive(url):
+                return
+    port = url.rsplit(":", 1)[-1]
+    raise click.ClickException(
+        "Không tắt được paosd cũ. Tắt tay bằng lệnh PowerShell sau rồi chạy lại `paosctl app`:\n"
+        f"  Stop-Process -Id (Get-NetTCPConnection -LocalPort {port} -State Listen).OwningProcess"
+    )
+
+
 @cli.command("app")
 @click.option(
     "--browser/--window", default=False, help="Mở trong trình duyệt thường thay vì cửa sổ app."
@@ -354,6 +377,8 @@ def open_app(ctx: click.Context, browser: bool) -> None:
     """Mở giao diện PAOS (khởi động paosd nếu chưa chạy). Mặc định: cửa sổ app riêng, không thanh
     địa chỉ — dùng Edge/Chrome có sẵn ở chế độ `--app`, không cài thêm gì. Mọi thứ chỉ ở máy bạn."""
     url = ctx.obj["api_url"]
+    if _daemon_alive(url) and _stale_daemon(url):
+        _replace_stale_daemon(url)
     if not _daemon_alive(url):
         click.echo("paosd chưa chạy — đang khởi động…")
         flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0  # DETACHED | NEW_GROUP

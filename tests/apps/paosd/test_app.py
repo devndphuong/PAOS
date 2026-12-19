@@ -133,7 +133,7 @@ async def client(  # noqa: PLR0917 — mỗi tham số là 1 fixture pytest cầ
 async def test_health(client: httpx.AsyncClient) -> None:
     resp = await client.get("/v1/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok"}
+    assert resp.json()["status"] == "ok"
 
 
 async def test_post_jobs_creates_process(client: httpx.AsyncClient) -> None:
@@ -664,7 +664,7 @@ async def test_ui_served_and_does_not_shadow_api(client: httpx.AsyncClient) -> N
     assert index.status_code == 200
     assert "<title>PAOS</title>" in index.text
     assert (await client.get("/app.js")).status_code == 200
-    assert (await client.get("/v1/health")).json() == {"status": "ok"}
+    assert (await client.get("/v1/health")).json()["status"] == "ok"
     assert (await client.get("/v1/khong-ton-tai")).status_code == 404
 
 

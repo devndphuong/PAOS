@@ -67,6 +67,8 @@ paosctl media setup    # cài phần còn thiếu: ffmpeg, piper + giọng Việ
 
 Một câu lệnh: `paosctl video "Giới thiệu PAOS là gì" --open` → in đường dẫn file .mp4 và mở thư mục chứa nó.
 
+**Ra `video.txt` thay vì `video.mp4`?** paosd đang chạy là bản cũ (hoặc thiếu công cụ). `paosctl app` tự phát hiện bản cũ và bật lại; bản quá cũ không tự tắt được thì lệnh in ra cách tắt tay.
+
 Thiếu công cụ nào thì bước đó tự rơi về bản stub (chạy được nhưng không có file thật) — màn **Hệ thống** cho thấy provider nào đang sẵn sàng. Kịch bản hay hay dở tùy model: không có Ollama thì kịch bản chỉ là chữ lặp lại của stub.
 
 **Tắt hệ thống:** nút **■ Tắt PAOS** ở góc thanh bên, hoặc `paosctl stop` (dừng êm, ghi xong dữ liệu mới thoát). Bật lại: `paosctl app`. `paosctl stop --restart` để khởi động lại.

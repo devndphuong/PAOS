@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from apps.paosd import build_id
 from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, ArtifactStore
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.dashboard import build_overview, build_registry, read_policies
@@ -868,9 +869,12 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         """Nội dung `policies/*.yaml` (chỉ đọc; sửa file là có hiệu lực ngay, hot reload)."""
         return read_policies()
 
+    # Chụp MỘT LẦN lúc khởi động: là mã mà tiến trình này đang thật sự chạy.
+    running_build = build_id.current()
+
     @app.get("/v1/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok"}
+        return {"status": "ok", "build": running_build}
 
     # UI v1 (ADR-0017, P-M8-4) — mount SAU mọi route /v1/* để không che API; cùng
     # origin nên fetch() không cần CORS. Thư mục tĩnh nằm cạnh file này.

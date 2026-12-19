@@ -25,7 +25,9 @@ import uvicorn
 import yaml
 from click.testing import CliRunner
 
+from apps.paosctl import __main__ as ctl
 from apps.paosctl.__main__ import cli
+from apps.paosd import build_id
 from apps.paosd.memory_store import MemoryStore
 from apps.paosd.wiring import Daemon, build_daemon
 from providers.stub_embed.adapter import _embed
@@ -685,3 +687,11 @@ def test_media_status_lists_tools(runner: CliRunner) -> None:
     assert result.exit_code == 0
     for name in ("ffmpeg", "piper-tts", "Ollama"):
         assert name in result.output
+
+
+def test_stale_daemon_is_detected_by_build_id(
+    api_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert ctl._stale_daemon(api_url) is False
+    monkeypatch.setattr(build_id, "current", lambda: "ma-nguon-moi-hon")
+    assert ctl._stale_daemon(api_url) is True
