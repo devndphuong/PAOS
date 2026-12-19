@@ -166,6 +166,12 @@
 **Vì sao chấp nhận tạm thời:** enforce `fs`/`network`/`exec` thật cần 1 trong: (a) sandbox OS thật (seccomp/AppArmor trên Linux, Job Object trên Windows — ADR-0005 đã cân nhắc container và từ chối vì "nặng, vi phạm cài đặt 1 lệnh", cùng lý do áp dụng cho seccomp/AppArmor riêng lẻ — phức tạp hơn hẳn 1 lát cắt), hoặc (b) chặn ở TẦNG SDK (một `paos.sdk` riêng cho request fs/network mà plugin BẮT BUỘC gọi qua thay vì gọi trực tiếp `open()`/`socket()` của ngôn ngữ — nhưng ADR-0032 đã chốt plugin có thể viết NGÔN NGỮ BẤT KỲ, không nhất thiết dùng `paos.sdk`, nên (b) chỉ hiệu lực với plugin Python tự nguyện tuân thủ, không phải hàng rào cưỡng chế được cho MỌI plugin). RSK-13 (doc 14) đã ghi nhận đây là rủi ro chấp nhận được ở v1: "v1 chỉ cài plugin do chính bạn viết" — mối đe dọa THẬT (plugin bên thứ ba độc hại) chưa xuất hiện tới khi có Marketplace (doc 12 §6 Giai đoạn 2+, chưa lên lịch).
 **Điều kiện trả nợ:** khi bắt đầu cho phép cài plugin từ nguồn KHÔNG tự viết (Marketplace, doc 12 §6 Giai đoạn 2) — bắt buộc chọn 1 trong 2 hướng (a)/(b) ở trên trước khi mở tính năng đó, không thể hoãn thêm lúc đó (đúng RSK-13 "v1 chỉ cài plugin tự viết" sẽ không còn đúng nữa). `rss_mb` (giới hạn RAM) cũng CHƯA enforce trên nền tảng nào (`kernel/plugin/process.py` — `RLIMIT_RSS`/`RLIMIT_AS` không đáng tin cậy trên Linux hiện đại, cần đo chủ động qua `psutil.Process(pid).memory_info()` định kỳ, cùng hướng `EnergyEngine` đã làm ở P-M7-2) — trả nợ khi có plugin THẬT tiêu tốn RAM đáng kể cần giới hạn (chưa ca dùng thật). Agent/Workflow chạy qua plugin (chỉ Provider chạy được qua RPC hôm nay, ADR-0032 §Đã loại #4) trả nợ khi Document plugin (P-M8-3) cần tới.
 
+### BL-026 · Plugin Document: `doc.ocr@1` là stub, `doc.parse@1` chỉ đọc .txt/.md; Agent plugin chạy ngoài sandbox
+
+**Phát sinh:** P-M8-3 (2026-12-19), ADR-0033.
+**Hiện trạng:** chưa có engine OCR/PDF cài sẵn (máy dev: không ffmpeg/Ollama, GPU 4GB) → `doc.ocr@1` trả nội dung `<file>.ocr.txt` cạnh file hoặc chuỗi giữ chỗ; PDF/ảnh luôn `has_text_layer=false`. Agent/Workflow của plugin chạy TRONG tiến trình daemon (chỉ Provider cách ly) — plugin chứa agent không an toàn hơn code gốc repo.
+**Điều kiện trả nợ:** có ca dùng thật cần đọc PDF/ảnh (thêm ADR cho thư viện) · hoặc khi mở nguồn plugin không tự viết (cùng BL-025).
+
 ---
 
 ## Mục chưa phân loại

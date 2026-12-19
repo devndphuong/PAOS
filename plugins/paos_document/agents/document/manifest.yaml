@@ -1,0 +1,8 @@
+id: document.agent
+version: 1
+needs: [file_path]
+produces: [summary]
+capabilities: [doc.parse@1, doc.ocr@1, text.generate@1]
+emits: [document.summarized]
+checkpointable: false
+entry: agents.document.agent:DocumentAgent

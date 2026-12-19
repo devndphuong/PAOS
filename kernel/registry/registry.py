@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import importlib
 import json
+import sys
+import types
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -163,6 +165,74 @@ def _load_and_check_plugin_manifest(plugin_dir: Path) -> PluginManifest:
     return manifest
 
 
+def _plugin_package_name(plugin_id: str) -> str:
+    return "_paos_plugin_" + "".join(c if c.isalnum() else "_" for c in plugin_id)
+
+
+def _import_plugin_attr(manifest: PluginManifest, entry: str) -> Any:
+    """Nạp `module.path:Attr` TƯƠNG ĐỐI thư mục plugin (ADR-0033). Thư mục
+    plugin được dựng thành 1 package ảo `_paos_plugin_<id>` (không cần
+    `__init__.py`, không đụng `sys.path`, không phụ thuộc TÊN thư mục cài) nên
+    2 plugin có module cùng tên (`agents.x.agent`) không đè nhau và gỡ plugin =
+    xoá package đó khỏi `sys.modules` (`_purge_plugin_package`)."""
+    package = _plugin_package_name(manifest.plugin_id)
+    if package not in sys.modules:
+        root = types.ModuleType(package)
+        root.__path__ = [str(manifest.plugin_dir)]
+        sys.modules[package] = root
+    module_path, _, attr = entry.partition(":")
+    module = importlib.import_module(f"{package}.{module_path}")
+    return getattr(module, attr)
+
+
+def _purge_plugin_package(plugin_id: str) -> None:
+    package = _plugin_package_name(plugin_id)
+    for name in [n for n in sys.modules if n == package or n.startswith(package + ".")]:
+        del sys.modules[name]
+
+
+def _scan_capability_specs(root: Path | None) -> dict[str, CapabilitySpec]:
+    result: dict[str, CapabilitySpec] = {}
+    if root is None or not root.exists():
+        return result
+    for cap_dir in root.iterdir():
+        if not cap_dir.is_dir():
+            continue
+        for version_dir in cap_dir.iterdir():
+            if not version_dir.is_dir() or not version_dir.name.isdigit():
+                continue
+            spec = _load_capability_spec(cap_dir.name, int(version_dir.name), version_dir)
+            result[_capability_key(spec.capability_id, spec.version)] = spec
+    return result
+
+
+def _load_capability_spec(capability_id: str, version: int, version_dir: Path) -> CapabilitySpec:
+    cache_meta = Registry._read_optional_json(version_dir / "cache.json") or {}
+    return CapabilitySpec(
+        capability_id=capability_id,
+        version=version,
+        input_schema=Registry._read_json(version_dir / "input.schema.json"),
+        output_schema=Registry._read_json(version_dir / "output.schema.json"),
+        errors=Registry._read_json(version_dir / "errors.json"),
+        cacheable=cache_meta.get("cacheable", False),
+        cache_key_fields=cache_meta.get("key_fields", []),
+    )
+
+
+def _scan_agent_entries(root: Path | None) -> dict[str, _AgentEntry]:
+    result: dict[str, _AgentEntry] = {}
+    if root is None or not root.exists():
+        return result
+    for agent_dir in root.iterdir():
+        manifest_path = agent_dir / "manifest.yaml"
+        if not manifest_path.is_file():
+            continue
+        data = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+        key = _capability_key(data["id"], int(data["version"]))
+        result[key] = _AgentEntry(entry=data.get("entry", ""), extra_dir=agent_dir)
+    return result
+
+
 class Registry:
     def __init__(
         self,
@@ -210,6 +280,12 @@ class Registry:
         self._plugin_processes: dict[str, PluginProcess] = {}
         self._plugin_provider_owner: dict[str, str] = {}
         self._plugin_load_errors: list[tuple[str, str]] = []
+        # Tài sản NGOÀI provider mà plugin cung cấp (ADR-0033) — nhớ khóa để
+        # reload_plugins() gỡ ĐÚNG phần của plugin trước khi quét lại, không
+        # đụng capability/agent gốc repo hay entry do preload_agent() đặt sẵn.
+        self._plugin_capability_keys: set[str] = set()
+        self._plugin_agent_owner: dict[str, PluginManifest] = {}
+        self._plugin_workflow_roots: list[Path] = []
 
     def load(self) -> None:
         """Quét capabilities/, providers/, agents/, plugins/, nạp toàn bộ vào bộ
@@ -254,6 +330,7 @@ class Registry:
         self._plugin_load_errors = []
         self._providers = list(self._builtin_providers)
         self._providers_by_id = {p.provider_id: p for p in self._providers}
+        self._drop_plugin_assets()
         if self._plugins_dir is None or not self._plugins_dir.exists():
             return
 
@@ -271,6 +348,7 @@ class Registry:
                 continue
 
             self._plugins.append(manifest)
+            self._merge_plugin_assets(manifest)
             for provider_manifest in _scan_provider_manifests(plugin_dir / "providers"):
                 self._providers.append(provider_manifest)
                 self._providers_by_id[provider_manifest.provider_id] = provider_manifest
@@ -287,6 +365,39 @@ class Registry:
                 open_files=manifest.runtime.limits.open_files,
                 on_crash=self._on_plugin_crash if self._events is not None else None,
             )
+
+    def _drop_plugin_assets(self) -> None:
+        for key in self._plugin_capability_keys:
+            self._capabilities.pop(key, None)
+        for key, owner in self._plugin_agent_owner.items():
+            self._agents.pop(key, None)
+            self._agent_class_cache.pop(key, None)
+            _purge_plugin_package(owner.plugin_id)
+        self._plugin_capability_keys = set()
+        self._plugin_agent_owner = {}
+        self._plugin_workflow_roots = []
+
+    def _merge_plugin_assets(self, manifest: PluginManifest) -> None:
+        """ADR-0033 — plugin cung cấp capability/agent/workflow qua đúng cấu
+        trúc thư mục như gốc repo (`capabilities/`, `agents/`, `workflows/`).
+        KHÔNG ghi đè tài sản đã có (gốc repo hay plugin khác): trùng khóa =
+        ghi lỗi + bỏ qua tài sản đó, không để plugin chiếm capability/agent
+        hệ thống (doc 09 §1 T3)."""
+        plugin_dir = manifest.plugin_dir
+        for key, spec in _scan_capability_specs(plugin_dir / "capabilities").items():
+            if key in self._capabilities:
+                self._plugin_load_errors.append((plugin_dir.name, f"capability {key} đã tồn tại"))
+                continue
+            self._capabilities[key] = spec
+            self._plugin_capability_keys.add(key)
+        for key, entry in _scan_agent_entries(plugin_dir / "agents").items():
+            if key in self._agents:
+                self._plugin_load_errors.append((plugin_dir.name, f"agent {key} đã tồn tại"))
+                continue
+            self._agents[key] = entry
+            self._plugin_agent_owner[key] = manifest
+        if (plugin_dir / "workflows").is_dir():
+            self._plugin_workflow_roots.append(plugin_dir / "workflows")
 
     async def _on_plugin_crash(self, plugin_id: str, detail: str) -> None:
         if self._events is None:  # chỉ gán làm on_crash khi self._events có giá trị — phòng thủ
@@ -347,7 +458,10 @@ class Registry:
         cache (khác capabilities/providers): số lượng workflow nhỏ, parse rẻ,
         và mỗi Process chỉ đọc 1 lần lúc PLANNING (P-M3-2). Thêm cache nếu đo
         được đây là nút thắt thật (P4 — chưa có bằng chứng cần)."""
-        if self._workflows_dir is None:
+        roots = ([self._workflows_dir] if self._workflows_dir is not None else []) + list(
+            self._plugin_workflow_roots
+        )
+        if not roots:
             raise PaosError(
                 ErrorCode.NOT_FOUND,
                 f"Registry chưa cấu hình workflows_dir — không tìm được workflow "
@@ -356,8 +470,15 @@ class Registry:
                 "workflow YAML",
                 context={"workflow_id": workflow_id, "version": version},
             )
-        path = self._workflows_dir / workflow_id / str(version) / "workflow.yaml"
-        if not path.is_file():
+        path = next(
+            (
+                candidate
+                for root in roots
+                if (candidate := root / workflow_id / str(version) / "workflow.yaml").is_file()
+            ),
+            None,
+        )
+        if path is None:
             raise PaosError(
                 ErrorCode.NOT_FOUND,
                 f"Workflow {workflow_id}@{version} chưa đăng ký",
@@ -516,9 +637,13 @@ class Registry:
         agent_cls = self._agent_class_cache.get(key)
         if agent_cls is None:
             module_path, _, class_name = entry_info.entry.partition(":")
+            plugin_owner = self._plugin_agent_owner.get(key)
             try:
-                module = importlib.import_module(module_path)
-                agent_cls = getattr(module, class_name)
+                if plugin_owner is not None:
+                    agent_cls = _import_plugin_attr(plugin_owner, entry_info.entry)
+                else:
+                    module = importlib.import_module(module_path)
+                    agent_cls = getattr(module, class_name)
             except (ImportError, AttributeError) as exc:
                 raise PaosError(
                     ErrorCode.INTERNAL,
@@ -554,48 +679,13 @@ class Registry:
         return entry_info.extra_dir
 
     def _scan_capabilities(self) -> dict[str, CapabilitySpec]:
-        result: dict[str, CapabilitySpec] = {}
-        if not self._capabilities_dir.exists():
-            return result
-        for cap_dir in self._capabilities_dir.iterdir():
-            if not cap_dir.is_dir():
-                continue
-            for version_dir in cap_dir.iterdir():
-                if not version_dir.is_dir() or not version_dir.name.isdigit():
-                    continue
-                spec = self._load_capability(cap_dir.name, int(version_dir.name), version_dir)
-                result[_capability_key(spec.capability_id, spec.version)] = spec
-        return result
-
-    def _load_capability(
-        self, capability_id: str, version: int, version_dir: Path
-    ) -> CapabilitySpec:
-        cache_meta = self._read_optional_json(version_dir / "cache.json") or {}
-        return CapabilitySpec(
-            capability_id=capability_id,
-            version=version,
-            input_schema=self._read_json(version_dir / "input.schema.json"),
-            output_schema=self._read_json(version_dir / "output.schema.json"),
-            errors=self._read_json(version_dir / "errors.json"),
-            cacheable=cache_meta.get("cacheable", False),
-            cache_key_fields=cache_meta.get("key_fields", []),
-        )
+        return _scan_capability_specs(self._capabilities_dir)
 
     def _scan_providers(self) -> list[ProviderManifest]:
         return _scan_provider_manifests(self._providers_dir)
 
     def _scan_agents(self) -> dict[str, _AgentEntry]:
-        result: dict[str, _AgentEntry] = {}
-        if self._agents_dir is None or not self._agents_dir.exists():
-            return result
-        for agent_dir in self._agents_dir.iterdir():
-            manifest_path = agent_dir / "manifest.yaml"
-            if not manifest_path.is_file():
-                continue
-            data = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
-            key = _capability_key(data["id"], int(data["version"]))
-            result[key] = _AgentEntry(entry=data.get("entry", ""), extra_dir=agent_dir)
-        return result
+        return _scan_agent_entries(self._agents_dir)
 
     @staticmethod
     def _read_json(path: Path) -> Any:

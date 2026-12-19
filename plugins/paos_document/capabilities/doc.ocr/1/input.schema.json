@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/doc.ocr/1/input.schema.json",
+  "title": "doc.ocr@1 input",
+  "description": "Nhận dạng chữ từ ảnh/PDF quét. Hiện là STUB tất định (chưa có engine OCR thật cài sẵn) — xem plugins/paos_document/README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["file_path"],
+  "properties": {"file_path": {"type": "string", "minLength": 1}}
+}

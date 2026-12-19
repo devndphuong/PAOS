@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import os
 import shlex
 import sys
 import time
@@ -46,6 +47,19 @@ try:
     _posix_resource = resource
 except ImportError:
     pass
+
+
+_PAOS_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _env_with_paos_root() -> dict[str, str]:
+    """Plugin con PHẢI chạy với đúng bản `sdk` của daemon đang chạy (ADR-0033):
+    thêm gốc PAOS vào `PYTHONPATH` thay vì tin vào bản cài editable của môi
+    trường (có thể trỏ checkout khác, vd worktree)."""
+    env = dict(os.environ)
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = str(_PAOS_ROOT) + (os.pathsep + existing if existing else "")
+    return env
 
 
 class PluginProcess:
@@ -112,6 +126,7 @@ class PluginProcess:
             "stdin": asyncio.subprocess.PIPE,
             "stdout": asyncio.subprocess.PIPE,
             "stderr": asyncio.subprocess.PIPE,
+            "env": _env_with_paos_root(),
         }
         preexec = self._preexec_limits()
         if preexec is not None and sys.platform != "win32":

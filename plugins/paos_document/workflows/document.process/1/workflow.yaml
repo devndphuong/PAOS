@@ -1,0 +1,14 @@
+id: document.process
+version: 1
+description: Đọc tài liệu (parse, OCR nếu thiếu text layer) rồi tóm tắt.
+inputs:
+  file_path: {type: string, required: true}
+
+steps:
+  - id: summarize
+    kind: agent
+    ref: document.agent@1
+    with: {file_path: "${inputs.file_path}"}
+
+outputs:
+  summary: "${steps.summarize.output}"

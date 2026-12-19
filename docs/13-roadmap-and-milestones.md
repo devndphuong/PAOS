@@ -141,7 +141,7 @@ Phạm vi: Cost Engine (estimate/record/budget 3 tầng) · Energy Engine (GPU/C
 Phạm vi: plugin loader + sandbox subprocess · quyền + duyệt · hot reload · Plugin thứ hai (Document) · Web UI 4 màn hình · export/import workspace.
 
 **Exit criteria**
-- [ ] Cài Plugin Document: **0 dòng sửa Kernel** (bằng chứng: diff git)
+- [ ] Cài Plugin Document: **0 dòng sửa Kernel** (bằng chứng: diff git) — **KHÔNG đạt ở P-M8-3**: Registry phải tổng quát hóa để nạp Agent/Workflow/Capability từ plugin (+~190 dòng `kernel/`, ADR-0033). Plugin chạy thật, test xanh; tiêu chí chờ Research Plugin (M9) kiểm lại với diff rỗng
 - [x] Plugin crash → Kernel sống, có `plugin.crashed` (P-M8-1 — `kernel/plugin/process.py`, tự restart tối đa 3 lần)
 - [x] Plugin vượt quyền khai báo → bị chặn, tự disable (P-M8-2 — CHỈ `spend.max_per_job` enforce được thật; `fs`/`network`/`exec` dừng ở khai báo, xem docs/backlog.md BL-025)
 - [ ] UI hiển thị Process thời gian thực + explain click được

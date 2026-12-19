@@ -55,6 +55,8 @@ class EventType(StrEnum):
 
     # Domain event do plugin/agent tự định nghĩa qua manifest.emits (doc 05 §3.4).
     SUMMARY_CREATED = "summary.created"
+    # Domain event của plugin paos.document (P-M8-3, ADR-0033).
+    DOCUMENT_SUMMARIZED = "document.summarized"
     # doc 05 §3.4 đã liệt tên này từ đầu dự án — agents/planning/, agents/script/
     # (P-M3-3) là caller thật đầu tiên.
     PLAN_CREATED = "plan.created"

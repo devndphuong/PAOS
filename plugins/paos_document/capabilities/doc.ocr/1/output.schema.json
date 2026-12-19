@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/doc.ocr/1/output.schema.json",
+  "title": "doc.ocr@1 output",
+  "type": "object",
+  "required": ["text", "engine"],
+  "properties": {
+    "text": {"type": "string"},
+    "engine": {"type": "string"},
+    "usage": {"type": "object"}
+  }
+}

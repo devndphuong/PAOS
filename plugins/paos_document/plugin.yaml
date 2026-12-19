@@ -1,0 +1,26 @@
+id: paos.document
+name: PAOS Document
+version: 1.0.0
+paos_api: ">=1.0,<2.0"
+provides:
+  agents: [document.agent@1]
+  workflows: [document.process@1]
+  capabilities: [doc.parse@1, doc.ocr@1]
+  providers: [paos.document.local@1]
+  rubrics: []
+permissions:
+  fs:
+    read: ["${workspace}/inbox"]
+    write: []
+  network:
+    allow: []
+  exec: []
+  spend:
+    max_per_job: 0
+    currency: JPY
+runtime:
+  type: process
+  entry: python main.py
+  isolation: subprocess
+  limits: {cpu_sec: 30, wall_sec: 60}
+signature: null

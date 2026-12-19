@@ -17,6 +17,7 @@ root_packages =
     providers
     agents
     apps
+    plugins
 include_external_packages = True
 
 # --- Hợp đồng 1: phân tầng -------------------------------------------------
@@ -95,9 +96,9 @@ forbidden_modules =
     agents
 
 # --- Hợp đồng 8: Plugin chỉ được dùng SDK ---------------------------------
-# Bật lại khi thư mục plugins/ ra đời ở M8.
-# [importlinter:contract:plugin-chi-dung-sdk]
-# name = Plugin không import kernel (doc 12 §5)
-# type = forbidden
-# source_modules = plugins
-# forbidden_modules = kernel
+# P-M8-3 (ADR-0033): bật lại khi plugin đầu tiên của repo (plugins/paos_document/) ra đời.
+[importlinter:contract:plugin-chi-dung-sdk]
+name = Plugin không import kernel (doc 12 §5)
+type = forbidden
+source_modules = plugins
+forbidden_modules = kernel

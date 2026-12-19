@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/doc.parse/1/input.schema.json",
+  "title": "doc.parse@1 input",
+  "description": "Đọc text layer của tài liệu (.txt/.md thuần; PDF/ảnh không có text layer trả has_text_layer=false để caller gọi doc.ocr@1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["file_path"],
+  "properties": {"file_path": {"type": "string", "minLength": 1}}
+}

@@ -478,6 +478,32 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 
 ---
 
+## ADR-0033 — Plugin cung cấp Agent/Workflow/Capability: Registry tổng quát hóa, "0 dòng sửa Kernel" KHÔNG đạt
+**Trạng thái:** Accepted · 2026-12-19
+
+**Bối cảnh:** P-M8-3 cài Plugin Document (`plugins/paos_document/`) — plugin thứ hai, có Agent + Workflow + 2 Capability + 1 Provider. Sau P-M8-1/P-M8-2 chỉ `provides.providers` chạy được; Registry chưa nạp Agent/Workflow/Capability từ thư mục plugin. Tiêu chí exit M8: "cài Plugin Document, 0 dòng sửa Kernel (bằng chứng: diff git)".
+
+**Quyết định:**
+- Registry quét thêm `<plugin>/capabilities/`, `<plugin>/agents/`, `<plugin>/workflows/` (cùng cấu trúc thư mục gốc repo). Trùng khóa với tài sản có sẵn → ghi lỗi vào `plugin_load_errors()` và BỎ QUA tài sản đó (plugin không được chiếm capability/agent hệ thống). Gỡ/tắt plugin xóa đúng phần tài sản của nó (hot reload).
+- Agent của plugin nạp qua package ảo `_paos_plugin_<id>` (thư mục plugin làm `__path__`) — không đụng `sys.path`, 2 plugin trùng tên module không đè nhau.
+- Agent/Workflow KHÔNG chạy qua RPC (giữ ADR-0032 §Đã loại #4): chỉ Provider chạy ở tiến trình con; agent chạy trong tiến trình daemon, nên **plugin có agent thì không được xem là đã cách ly** — chỉ provider mới cách ly. Hệ quả an ninh cho BL-025.
+- `PluginProcess` truyền `PYTHONPATH=<gốc PAOS>` cho tiến trình con để plugin chạy đúng bản `sdk` của daemon (không tin bản cài editable có thể trỏ checkout khác).
+- `sdk/plugin_runtime.py::serve_stdio()` — vòng lặp JSON-RPC phía plugin cho tác giả plugin Python.
+- Bật contract import-linter `plugin-chi-dung-sdk` (plugin cấm import `kernel`); mọi thư mục `.py` trong `plugins/` phải có `__init__.py` (có test), nếu không import-linter bỏ qua và contract vô hình.
+
+**Kết quả bài kiểm tra "0 dòng sửa Kernel": KHÔNG đạt.** `git diff 69bf2ed -- kernel/`: `registry.py` (+174/−42 gồm refactor tách hàm quét dùng chung), `plugin/process.py` (+15), `events/types.py` (+2). Không giấu: M8 exit criterion này để `[ ]` mở và chỉ đóng khi 1 plugin tiếp theo cài được với diff `kernel/` rỗng — Research Plugin (M9) là phép thử thật, giờ Registry đã tổng quát.
+
+**Lý do:** Kernel phải biết nạp tài sản từ plugin ít nhất 1 lần; đó là phần chung (không có chuỗi tên Document nào trong kernel/), nên các plugin sau không phải sửa nữa.
+
+**Hệ quả:** `doc.ocr@1` hiện là STUB tất định (chưa có engine OCR thật). Quyền `fs.read` của plugin chỉ khai báo (BL-025).
+
+**Đã loại:**
+1. **Đặt capability Document ở `capabilities/` gốc repo** — giữ Registry nguyên, nhưng khi đó "cài plugin" không còn tự chứa, gỡ plugin để lại capability mồ côi.
+2. **Chạy Agent trong tiến trình con qua RPC** — cách ly thật, nhưng cần proxy ngược cho `ctx.call/memory/write_artifact/...`; chưa có ca dùng thật cần cách ly agent (P4).
+3. **Hạ tiêu chí "0 dòng" cho khớp** — loại: sai sự thật, vi phạm P8.
+
+---
+
 ## Backlog ADR (chưa quyết định, cần trước milestone tương ứng)
 
 | Dự kiến | Chủ đề | Cần trước |

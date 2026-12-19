@@ -120,6 +120,9 @@ PAST_TENSE_OK = {
     "removed",
     "enabled",
     "disabled",
+    # P-M8-3 — "summarized" (document.summarized), thì quá khứ chuẩn, domain event
+    # của plugin paos.document (ADR-0033), cùng nhóm "created" của summary.created.
+    "summarized",
 }
 
 errors: list[str] = []
