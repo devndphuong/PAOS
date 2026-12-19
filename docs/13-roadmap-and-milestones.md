@@ -144,7 +144,7 @@ Phạm vi: plugin loader + sandbox subprocess · quyền + duyệt · hot reload
 - [ ] Cài Plugin Document: **0 dòng sửa Kernel** (bằng chứng: diff git) — **KHÔNG đạt ở P-M8-3**: Registry phải tổng quát hóa để nạp Agent/Workflow/Capability từ plugin (+~190 dòng `kernel/`, ADR-0033). Plugin chạy thật, test xanh; tiêu chí chờ Research Plugin (M9) kiểm lại với diff rỗng
 - [x] Plugin crash → Kernel sống, có `plugin.crashed` (P-M8-1 — `kernel/plugin/process.py`, tự restart tối đa 3 lần)
 - [x] Plugin vượt quyền khai báo → bị chặn, tự disable (P-M8-2 — CHỈ `spend.max_per_job` enforce được thật; `fs`/`network`/`exec` dừng ở khai báo, xem docs/backlog.md BL-025)
-- [ ] UI hiển thị Process thời gian thực + explain click được
+- [x] UI hiển thị Process thời gian thực + explain click được (P-M8-4 — `apps/paosd/ui/`, polling 2s; Tiến độ/Thời gian/Chi phí/confidence/provenance đều bấm ra lý do; chưa có pause/khôi phục/playbook, xem BL-027, ADR-0034)
 - [ ] `paosctl export` → mở được toàn bộ bằng tay, không cần PAOS
 
 ---

@@ -172,6 +172,12 @@
 **Hiện trạng:** chưa có engine OCR/PDF cài sẵn (máy dev: không ffmpeg/Ollama, GPU 4GB) → `doc.ocr@1` trả nội dung `<file>.ocr.txt` cạnh file hoặc chuỗi giữ chỗ; PDF/ảnh luôn `has_text_layer=false`. Agent/Workflow của plugin chạy TRONG tiến trình daemon (chỉ Provider cách ly) — plugin chứa agent không an toàn hơn code gốc repo.
 **Điều kiện trả nợ:** có ca dùng thật cần đọc PDF/ảnh (thêm ADR cho thư viện) · hoặc khi mở nguồn plugin không tự viết (cùng BL-025).
 
+### BL-027 · Web UI v1: thiếu pause, khôi phục phiên bản, playbook; polling N+1
+
+**Phát sinh:** P-M8-4 (2026-12-19), ADR-0034.
+**Hiện trạng:** doc 10 §8 liệt "nút pause/cancel/explain", "khôi phục", "playbook vận hành". UI v1 chỉ có cancel/explain, xem + so sánh phiên bản artifact, sở thích + KG + nút quên. Chưa có: API pause Process; API khôi phục artifact đúng nghĩa (dùng `/edited` sẽ bị tính là sửa tay); dữ liệu playbook. Bảng Processes gọi `/v1/processes/{pid}/cost` cho từng dòng mỗi 2 giây.
+**Điều kiện trả nợ:** pause khi Process có ca dùng thật cần tạm dừng (PAUSED đã có trong state machine) · khôi phục khi thêm endpoint riêng không ghi `artifact_edits` · polling N+1 khi >50 Process hoặc thấy lag.
+
 ---
 
 ## Mục chưa phân loại

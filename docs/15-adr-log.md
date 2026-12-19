@@ -504,6 +504,21 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 
 ---
 
+## ADR-0034 — UI v1: thêm 2 endpoint đọc cho Web UI, hoãn pause/khôi phục/playbook
+**Trạng thái:** Accepted · 2026-12-19
+
+**Bối cảnh:** P-M8-4 dựng 4 màn hình (ADR-0017). ADR-0017 viết "không thêm endpoint mới nào cho phần đọc", nhưng kiểm lại API thì thiếu 2 thứ UI cần để thỏa UX-03 (mọi con số bấm được để xem vì sao) và để duyệt Projects: không có cách liệt kê artifact, và "Chi phí" của 1 Process chỉ có tổng, không có các dòng tạo nên nó. Cũng không có endpoint `/trace` hay `/knowledge/graph` như ADR-0017 giả định: trace nằm trong `/v1/processes/{pid}/explain`, đồ thị là `/v1/knowledge/nodes` + `/nodes/{id}`.
+
+**Quyết định:**
+- Thêm `GET /v1/artifacts?process_id=&limit=` (metadata + `supersedes`, không đọc nội dung) và `GET /v1/processes/{pid}/cost` (từng dòng `cost_entries`, tổng = đúng số hiển thị). UI chỉ gọi `/v1/*`, không đụng DB (đúng ràng buộc P-M8-4).
+- UI = `apps/paosd/ui/` (HTML + ES modules thuần), `StaticFiles` mount ở `/` SAU mọi route API. Dữ liệu API chỉ vào DOM qua `textContent` (test cấm `innerHTML`/`eval`/URL ngoài).
+- Làm mới bằng polling 2 giây (không WebSocket/SSE): đủ "thời gian thực" cho 1 người dùng 1 máy, đơn giản hơn. Hệ quả: mỗi lượt vẽ lại bảng Processes gọi thêm 1 request chi phí cho mỗi Process (N+1) — chấp nhận ở quy mô v1, trả nợ khi danh sách dài (BL-027).
+- Hoãn có chủ đích (BL-027): nút pause (chưa có API pause), khôi phục phiên bản artifact (ghi qua `/edited` sẽ bị tính là sửa tay, làm sai tín hiệu chất lượng doc 08 §5), playbook vận hành (chưa có dữ liệu).
+
+**Đã loại:** (1) đọc DB/file trực tiếp từ JS hay server-side render — phá ràng buộc "UI chỉ qua API"; (2) framework/CDN — ADR-0017; (3) mở rộng ProcessResponse thêm `cost` — kéo CostEngine vào mọi lần liệt kê Process dù UI/CLI khác không cần.
+
+---
+
 ## Backlog ADR (chưa quyết định, cần trước milestone tương ứng)
 
 | Dự kiến | Chủ đề | Cần trước |

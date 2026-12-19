@@ -45,6 +45,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["kernel", "sdk", "capabilities", "providers", "agents", "apps"]
 
+[tool.setuptools.package-data]
+apps = ["paosd/ui/*"]  # UI tĩnh của paosd (ADR-0017/0034), không phải code Python
+
 # ---------------------------------------------------------------------------
 # Lint & format — doc 17 §3
 # ---------------------------------------------------------------------------

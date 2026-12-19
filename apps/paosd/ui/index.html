@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PAOS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <strong class="brand">PAOS</strong>
+    <nav id="nav">
+      <a href="#processes" data-screen="processes">Processes</a>
+      <a href="#explain" data-screen="explain">Explain</a>
+      <a href="#projects" data-screen="projects">Projects</a>
+      <a href="#knowledge" data-screen="knowledge">Knowledge</a>
+    </nav>
+    <span id="status" class="status" title="Trạng thái kết nối tới paosd">…</span>
+  </header>
+  <main id="view"></main>
+  <dialog id="why"><div id="why-body"></div><form method="dialog"><button>Đóng</button></form></dialog>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

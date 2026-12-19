@@ -8,6 +8,8 @@ vĩnh viễn (2 vòng lặp không chia sẻ được các primitive này). Asyn
 trong CÙNG vòng lặp với test nên không có vấn đề này.
 """
 
+import shutil
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -588,3 +590,106 @@ async def test_plugin_install_incompatible_paos_api_returns_400(
 async def test_plugin_uninstall_unknown_returns_404(client: httpx.AsyncClient) -> None:
     resp = await client.delete("/v1/plugins/khong.ton.tai")
     assert resp.status_code == 404
+
+
+# --- P-M8-4: API phục vụ Web UI (ADR-0017) ----------------------------------
+
+
+async def _new_process(client: httpx.AsyncClient) -> dict[str, Any]:
+    return (
+        await client.post("/v1/jobs", json={"intent": "x", "name": "ui", "workflow_ref": "wf@1"})
+    ).json()
+
+
+async def test_process_cost_total_equals_sum_of_real_entries(
+    client: httpx.AsyncClient, store: StateStore
+) -> None:
+    created = await _new_process(client)
+    process_id = created["process_id"]
+
+    async def _insert(conn: Any) -> None:
+        await conn.execute(
+            "INSERT INTO cost_entries(process_id, provider_id, capability, unit, qty, amount, "
+            "currency, estimated, at) VALUES (?, 'p.one', 'text.generate@1', 'token', 10, 2.5, "
+            "'JPY', 0, 't1'), (?, 'p.two', 'text.generate@1', 'token', 5, 1.0, 'JPY', 0, 't2'), "
+            "(?, 'p.three', 'text.generate@1', 'token', 1, 99, 'JPY', 1, 't3')",
+            (process_id, process_id, process_id),
+        )
+
+    await store.write(_insert)
+    resp = await client.get(f"/v1/processes/{created['pid']}/cost")
+    body = resp.json()
+    assert resp.status_code == 200
+    assert body["total"] == pytest.approx(3.5)
+    assert [e["provider_id"] for e in body["entries"]] == ["p.one", "p.two", "p.three"]
+
+
+async def test_process_cost_404_and_empty(client: httpx.AsyncClient) -> None:
+    assert (await client.get("/v1/processes/99999/cost")).status_code == 404
+    created = await _new_process(client)
+    body = (await client.get(f"/v1/processes/{created['pid']}/cost")).json()
+    assert body["total"] == 0
+    assert body["entries"] == []
+
+
+async def test_list_artifacts_includes_supersedes(
+    client: httpx.AsyncClient, store: StateStore, tmp_path: Path
+) -> None:
+    created = await _new_process(client)
+    workspace = tmp_path / "workspace"
+    (workspace / "a").mkdir(parents=True)
+    (workspace / "a" / "x.txt").write_text("goc", encoding="utf-8")
+
+    async def _insert(conn: Any) -> None:
+        await conn.execute(
+            "INSERT INTO artifacts(artifact_id, process_id, type, path, mime, supersedes, "
+            "created_at) VALUES ('art_1', ?, 'summary', 'a/x.txt', 'text/plain', NULL, "
+            "'2026-01-01'),"
+            " ('art_2', ?, 'summary', 'a/x.txt', 'text/plain', 'art_1', '2026-01-02')",
+            (created["process_id"], created["process_id"]),
+        )
+
+    await store.write(_insert)
+    body = (await client.get("/v1/artifacts", params={"process_id": created["process_id"]})).json()
+    assert [a["artifact_id"] for a in body] == ["art_2", "art_1"]
+    assert body[0]["supersedes"] == "art_1"
+    assert body[1]["supersedes"] is None
+    assert (await client.get("/v1/artifacts", params={"process_id": "khong-co"})).json() == []
+
+
+async def test_ui_served_and_does_not_shadow_api(client: httpx.AsyncClient) -> None:
+    index = await client.get("/")
+    assert index.status_code == 200
+    assert "<title>PAOS</title>" in index.text
+    assert (await client.get("/app.js")).status_code == 200
+    assert (await client.get("/v1/health")).json() == {"status": "ok"}
+    assert (await client.get("/v1/khong-ton-tai")).status_code == 404
+
+
+def test_ui_has_no_external_resources_and_no_innerhtml() -> None:
+    """ADR-0017: offline (không CDN) và dữ liệu API không được chèn bằng innerHTML (XSS)."""
+    ui = _REPO_ROOT / "apps" / "paosd" / "ui"
+    for path in ui.iterdir():
+        text = path.read_text(encoding="utf-8")
+        assert "http://" not in text
+        assert "https://" not in text
+        assert "innerHTML" not in text, path.name
+        assert "eval(" not in text, path.name
+
+
+def test_ui_javascript_modules_parse() -> None:
+    """Luật tự động: lỗi cú pháp JS (thiếu 1 dấu ngoặc) làm trắng cả màn hình mà pytest
+    thuần Python không thấy. Bỏ qua nếu máy không có node (CI vẫn chạy ở nơi có)."""
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("không có node để kiểm cú pháp UI")
+    for path in sorted((_REPO_ROOT / "apps" / "paosd" / "ui").glob("*.js")):
+        result = subprocess.run(  # noqa: S603 - đối số cố định, không từ người dùng
+            [node, "--input-type=module", "--check"],
+            input=path.read_text(encoding="utf-8"),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, f"{path.name}: {result.stderr}"

@@ -8,6 +8,7 @@ from typing import Any
 
 import aiosqlite
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, ArtifactStore
@@ -53,6 +54,9 @@ class ReplayRequest(BaseModel):
 
 class ReplayResponse(BaseModel):
     replayed: int
+
+
+_UI_DIR = Path(__file__).parent / "ui"
 
 
 class ProcessResponse(BaseModel):
@@ -101,6 +105,36 @@ class DecisionResponse(BaseModel):
     rationale: str
     policy_version: str | None
     created_at: str
+
+
+class CostEntryResponse(BaseModel):
+    provider_id: str | None
+    capability: str | None
+    unit: str | None
+    qty: float | None
+    amount: float
+    currency: str
+    estimated: bool
+    at: str | None
+
+
+class ProcessCostResponse(BaseModel):
+    """`total` = tổng các dòng THỰC (estimated=False) — đúng con số hiện ở bảng Processes."""
+
+    process_id: str
+    currency: str
+    total: float
+    entries: list[CostEntryResponse]
+
+
+class ArtifactSummaryResponse(BaseModel):
+    artifact_id: str
+    process_id: str
+    type: str
+    mime: str
+    path: str
+    created_at: str
+    supersedes: str | None
 
 
 class ExplainResponse(BaseModel):
@@ -494,6 +528,41 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
             raise HTTPException(status_code=400, detail=exc.to_dict()) from exc
         return ReplayResponse(replayed=count)
 
+    @app.get("/v1/processes/{pid}/cost", response_model=ProcessCostResponse)
+    async def process_cost(pid: int) -> ProcessCostResponse:
+        """P-M8-4 — nguồn cho ô "Chi phí" của UI: từng dòng cost_entries, tổng = số hiển thị."""
+        process = await manager.get_by_pid(pid)
+        if process is None:
+            raise HTTPException(status_code=404, detail=f"Process pid={pid} không tồn tại")
+        entries = await cost_engine.entries_for_process(process.process_id)
+        real = [e for e in entries if not e["estimated"]]
+        currency = real[0]["currency"] if real else (entries[0]["currency"] if entries else "JPY")
+        return ProcessCostResponse(
+            process_id=process.process_id,
+            currency=currency,
+            total=sum(e["amount"] for e in real),
+            entries=[CostEntryResponse(**e) for e in entries],
+        )
+
+    @app.get("/v1/artifacts", response_model=list[ArtifactSummaryResponse])
+    async def list_artifacts(
+        process_id: str | None = None, limit: int = 100
+    ) -> list[ArtifactSummaryResponse]:
+        """P-M8-4 — màn Projects: metadata artifact + `supersedes` (cây phiên bản)."""
+        pairs = await artifacts.list_for(process_id, limit=min(max(limit, 1), 500))
+        return [
+            ArtifactSummaryResponse(
+                artifact_id=r.artifact_id,
+                process_id=r.process_id,
+                type=r.type,
+                mime=r.mime,
+                path=r.path,
+                created_at=r.created_at,
+                supersedes=sup,
+            )
+            for r, sup in pairs
+        ]
+
     @app.get("/v1/artifacts/{artifact_id}", response_model=ArtifactResponse)
     async def get_artifact(artifact_id: str) -> ArtifactResponse:
         record = await artifacts.get(artifact_id)
@@ -701,5 +770,9 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     @app.get("/v1/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    # UI v1 (ADR-0017, P-M8-4) — mount SAU mọi route /v1/* để không che API; cùng
+    # origin nên fetch() không cần CORS. Thư mục tĩnh nằm cạnh file này.
+    app.mount("/", StaticFiles(directory=_UI_DIR, html=True), name="ui")
 
     return app

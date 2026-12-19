@@ -222,6 +222,34 @@ class CostEngine:
             saved_local=saved_local,
         )
 
+    async def entries_for_process(self, process_id: str) -> list[dict[str, Any]]:
+        """Từng dòng chi phí của 1 Process (cả ước lượng lẫn thực) — để UI (P-M8-4)
+        trả lời "con số chi phí này từ đâu ra" (UX-03). Số tiền trong UI = tổng các
+        dòng THỰC (`estimated=0`) trả về ở đây, không con số nào mồ côi."""
+
+        async def _select(conn: aiosqlite.Connection) -> list[Any]:
+            cursor = await conn.execute(
+                "SELECT provider_id, capability, unit, qty, amount, currency, estimated, at "
+                "FROM cost_entries WHERE process_id = ? ORDER BY id",
+                (process_id,),
+            )
+            return list(await cursor.fetchall())
+
+        rows = await self._store.read(_select)
+        return [
+            {
+                "provider_id": r[0],
+                "capability": r[1],
+                "unit": r[2],
+                "qty": r[3],
+                "amount": r[4],
+                "currency": r[5],
+                "estimated": bool(r[6]),
+                "at": r[7],
+            }
+            for r in rows
+        ]
+
     async def check_budget(self, process_id: str, estimated_cost: float) -> BudgetCheck:
         """doc 06 §3.2 mốc 2 — kiểm TRƯỚC 1 lượt gọi cụ thể, không phải ước
         lượng tổng cả Job (mốc 1, chưa làm — cần duyệt DAG với input các bước

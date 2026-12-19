@@ -104,6 +104,30 @@ class ArtifactStore:
         row = await self._store.read(_select)
         return _row_to_record(row) if row is not None else None
 
+    async def list_for(
+        self, process_id: str | None = None, limit: int = 100
+    ) -> list[tuple[ArtifactRecord, str | None]]:
+        """Liệt kê artifact (mới nhất trước) kèm `supersedes` (bản gốc mà bản này
+        thay thế, ADR-0013) — nguồn cho màn hình Projects của UI (P-M8-4). Chỉ
+        metadata, KHÔNG đọc nội dung file (UI gọi `get()` + `read_content()` khi cần)."""
+
+        async def _select(conn: aiosqlite.Connection) -> list[Any]:
+            sql = (
+                "SELECT artifact_id, process_id, type, path, mime, created_at, "
+                "produced_by_json, supersedes FROM artifacts"
+            )
+            params: tuple[Any, ...] = ()
+            if process_id is not None:
+                sql += " WHERE process_id = ?"
+                params = (process_id,)
+            cursor = await conn.execute(
+                sql + " ORDER BY created_at DESC, rowid DESC LIMIT ?", (*params, limit)
+            )
+            return list(await cursor.fetchall())
+
+        rows = await self._store.read(_select)
+        return [(_row_to_record(row), row[7]) for row in rows]
+
     async def read_content(self, record: ArtifactRecord) -> str:
         if not record.mime.startswith("text/") and record.mime != "application/json":
             raise ArtifactNotEditable(record.artifact_id, record.mime)
