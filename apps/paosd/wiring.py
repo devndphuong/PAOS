@@ -20,6 +20,7 @@ from apps.paosd.app import create_app
 from apps.paosd.artifact_store import ArtifactStore
 from apps.paosd.decision_engine import DecisionEngine
 from apps.paosd.knowledge_extractor import KnowledgeExtractor
+from apps.paosd.knowledge_provider import KnowledgeProviderAdapter
 from apps.paosd.knowledge_store import KnowledgeStore
 from apps.paosd.memory_store import MemoryStore
 from apps.paosd.memory_writer import MemoryWriter
@@ -112,6 +113,16 @@ async def build_daemon(
     registry.load()
     for provider_id, adapter in (adapter_overrides or {}).items():
         registry.preload_adapter(provider_id, adapter)
+    # local.knowledge (P-M9-2, ADR-0036) — adapter cần KnowledgeStore/MemoryStore nên preload
+    # tại đây thay vì Registry nạp động. Mục Memory L4 đã hết hạn được dọn mỗi lần khởi động
+    # (BL-014, P-M9-3).
+    memory_for_knowledge = MemoryStore(store, events)
+    if "local.knowledge" not in (adapter_overrides or {}):
+        registry.preload_adapter(
+            "local.knowledge",
+            KnowledgeProviderAdapter(KnowledgeStore(store, events), memory_for_knowledge),
+        )
+    await memory_for_knowledge.purge_expired()
     manager = ProcessManager(store, events)
     # PluginManager dựng TRƯỚC Runner (P-M8-2) — Router cần 1 callback gọi
     # thẳng `plugin_manager.disable()` khi phát hiện vượt `spend.max_per_job`

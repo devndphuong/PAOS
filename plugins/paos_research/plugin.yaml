@@ -1,0 +1,26 @@
+id: paos.research
+name: PAOS Research
+version: 1.0.0
+paos_api: ">=1.0,<2.0"
+provides:
+  agents: [research.agent@1]
+  workflows: [research.topic@1]
+  capabilities: []
+  providers: []
+  rubrics: []
+permissions:
+  fs:
+    read: []
+    write: []
+  network:
+    allow: []
+  exec: []
+  spend:
+    max_per_job: 0
+    currency: JPY
+runtime:
+  type: process
+  entry: python main.py
+  isolation: subprocess
+  limits: {wall_sec: 60}
+signature: null

@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, ArtifactStore
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.decision_engine import DecisionEngine
+from apps.paosd.knowledge_provider import query_topic
 from apps.paosd.knowledge_store import KGEdge, KGNode, KnowledgeStore
 from apps.paosd.memory_retriever import MemoryRetriever, RetrievedMemory
 from apps.paosd.memory_store import MemoryItem, MemoryStore
@@ -226,6 +227,12 @@ class KGEdgeResponse(BaseModel):
 class KGNodeDetailResponse(BaseModel):
     node: KGNodeResponse
     edges: list[KGEdgeResponse]
+
+
+class KnowledgeSearchResponse(BaseModel):
+    matched_topics: list[dict[str, Any]]
+    findings: list[dict[str, Any]]
+    snippets: list[dict[str, Any]]
 
 
 class KGExportResponse(BaseModel):
@@ -693,6 +700,14 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         """doc 07 §4 — duyệt Knowledge Graph. `paosctl knowledge list`."""
         nodes = await knowledge_store.list_nodes(type=type, limit=limit)
         return [_kg_node_response(n) for n in nodes]
+
+    @app.get("/v1/knowledge/search", response_model=KnowledgeSearchResponse)
+    async def search_knowledge(topic: str, limit: int = 10) -> KnowledgeSearchResponse:
+        """P-M9-3 — hỏi KG + Memory L4 (chưa hết hạn) theo chủ đề: tri thức đã biết, mỗi ý kèm
+        nguồn và thời điểm lấy. Đây cũng là lệnh Research Agent dùng để KHÔNG nghiên cứu lại.
+        `paosctl knowledge search`."""
+        result = await query_topic(knowledge_store, memory_store, topic, limit)
+        return KnowledgeSearchResponse(**result)
 
     @app.get("/v1/knowledge/nodes/{node_id}", response_model=KGNodeDetailResponse)
     async def get_kg_node(node_id: str) -> KGNodeDetailResponse:

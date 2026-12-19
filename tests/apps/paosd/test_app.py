@@ -718,3 +718,32 @@ async def test_job_without_workflow_ref_gets_workflow_prefix_from_decision_engin
     created = (await client.post("/v1/jobs", json={"intent": "video.create", "name": "v"})).json()
     process = (await client.get(f"/v1/processes/{created['pid']}")).json()
     assert process["workflow_ref"] == "workflow:video.plan_and_script@3"
+
+
+async def test_knowledge_search_endpoint_returns_findings_with_sources(
+    client: httpx.AsyncClient, store: StateStore, events: EventBus
+) -> None:
+    """P-M9-3: `GET /v1/knowledge/search` — tri thức theo chủ đề, mỗi ý kèm nguồn + thời điểm."""
+    from apps.paosd.knowledge_provider import KnowledgeProviderAdapter  # noqa: PLC0415
+    from apps.paosd.knowledge_store import KnowledgeStore  # noqa: PLC0415
+    from apps.paosd.memory_store import MemoryStore  # noqa: PLC0415
+
+    adapter = KnowledgeProviderAdapter(KnowledgeStore(store, events), MemoryStore(store, events))
+    await adapter._record(
+        {
+            "topic": "Docker volume backup",
+            "findings": ["Dùng docker run --volumes-from để sao lưu"],
+            "sources": [{"url": "https://d.example/v", "title": "Volumes", "snippet": "backup"}],
+        },
+        None,
+    )
+    body = (
+        await client.get("/v1/knowledge/search", params={"topic": "backup volume docker"})
+    ).json()
+    assert [t["label"] for t in body["matched_topics"]] == ["Docker volume backup"]
+    assert body["findings"][0]["sources"][0]["url"] == "https://d.example/v"
+    assert body["findings"][0]["retrieved_at"]
+    assert body["snippets"][0]["expires_at"]
+
+    empty = (await client.get("/v1/knowledge/search", params={"topic": "kubernetes"})).json()
+    assert empty["matched_topics"] == [] and empty["findings"] == []

@@ -105,6 +105,35 @@ def run(ctx: click.Context, text: str, timeout: float) -> None:
 
 
 @cli.command()
+@click.argument("topic")
+@click.option("--timeout", default=60.0, show_default=True, help="Giây tối đa chờ nghiên cứu xong.")
+@click.pass_context
+def research(ctx: click.Context, topic: str, timeout: float) -> None:
+    """Nghiên cứu TOPIC (UC3): dùng lại tri thức đã có, chỉ tìm mới khi chưa biết.
+    Cần cài plugin: `paosctl plugin install plugins/paos_research`."""
+    with _client(ctx) as client:
+        body = _post(
+            client,
+            "/v1/jobs",
+            json={"intent": "research.topic", "spec": {"topic": topic}, "name": "research"},
+        ).json()
+        pid = body["pid"]
+        click.echo(f"Đã tạo process pid={pid}")
+        deadline = time.monotonic() + timeout
+        state = "CREATED"
+        while time.monotonic() < deadline:
+            state = _get(client, f"/v1/processes/{pid}").json()["state"]
+            if state in _TERMINAL_STATES:
+                break
+            time.sleep(0.2)
+    if state == "SUCCEEDED":
+        click.echo(f'✓ Xong — xem tri thức: paosctl knowledge search "{topic}"')
+        return
+    click.echo(f"✗ Trạng thái {state} — xem: paosctl explain {pid}")
+    raise SystemExit(1)
+
+
+@cli.command()
 @click.option("--state", default=None, help="Lọc theo trạng thái, vd RUNNING.")
 @click.pass_context
 def ps(ctx: click.Context, state: str | None) -> None:
@@ -472,6 +501,28 @@ def knowledge_list(ctx: click.Context, node_type: str | None, limit: int) -> Non
         return
     for n in nodes:
         click.echo(f"{n['node_id']}  [{n['type']}]  {n['label']}  confidence={n['confidence']:.2f}")
+
+
+@knowledge.command("search")
+@click.argument("topic")
+@click.option("--limit", default=10, show_default=True, type=int)
+@click.pass_context
+def knowledge_search(ctx: click.Context, topic: str, limit: int) -> None:
+    """Xem PAOS đã biết gì về một chủ đề (KG + cache L4 chưa hết hạn), kèm nguồn."""
+    with _client(ctx) as client:
+        body = _get(client, "/v1/knowledge/search", params={"topic": topic, "limit": limit}).json()
+    if not body["matched_topics"]:
+        click.echo(f"Chưa có tri thức nào về '{topic}'. Chạy: paosctl run research.topic")
+        return
+    click.echo("Chủ đề liên quan: " + ", ".join(t["label"] for t in body["matched_topics"]))
+    for f in body["findings"]:
+        click.echo(
+            f"- {f['text']}  (độ tin cậy {f['confidence']:.2f}, lấy lúc {f['retrieved_at']})"
+        )
+        for s in f["sources"]:
+            click.echo(f"    nguồn: {s.get('title') or s['url']} — {s['url']}")
+    if body["snippets"]:
+        click.echo(f"Đoạn trích còn hạn (L4): {len(body['snippets'])}")
 
 
 @knowledge.command("show")

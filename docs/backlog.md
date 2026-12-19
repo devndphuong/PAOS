@@ -91,6 +91,8 @@
 **Vì sao chấp nhận tạm thời:** chưa có caller thật nào ghi L4 với `expires_at` (P-M5-1 chỉ dựng hạ tầng lưu trữ/truy hồi, chưa có KnowledgeExtractor/ingestion pipeline thật ghi L4 — đó là P-M5-3). Xây job dọn rác cho dữ liệu chưa từng được ghi là trừu tượng hoá sớm.
 **Điều kiện trả nợ:** khi có caller thật ghi L4 (P-M5-3 KnowledgeExtractor, hoặc M9 Research Plugin) — thêm vào Consolidation Job hàng đêm (P-M5-2, doc 07 §5.2) một bước "xoá `memory_items` WHERE `tier='L4' AND expires_at < now`", cùng chỗ đã có `consolidation job chạy mỗi đêm`.
 
+**Đã trả MỘT PHẦN (P-M9-3, 2026-12-19, ADR-0036):** Research Plugin là caller thật đầu tiên ghi L4 có TTL. Mục hết hạn bị LOẠI khỏi `list_by_tier`/`get_by_key`/truy hồi vector (test `test_expired_l4_is_not_used_and_can_be_purged`) và `MemoryStore.purge_expired()` xóa cứng mỗi lần `paosd` khởi động. CÒN NỢ: chưa có job dọn định kỳ khi daemon chạy liên tục nhiều ngày (chỉ dọn lúc khởi động).
+
 ### BL-015 · Chưa Agent nào đọc lại sở thích đã học từ `MemoryWriter`
 **Phát sinh:** P-M5-2 (2026-08-16, doc 19).
 **Hiện trạng:** `apps/paosd/memory_writer.py` học sở thích thật (confidence tăng/giảm theo quan sát, chạy qua Event thật) nhưng KHÔNG Agent nào (`PlanningAgent`, `ScriptAgent`...) đọc lại `memory_items` tầng L3 để áp dụng — "học" xong nhưng chưa "dùng". Đây là lý do doc 13 M5 exit criterion #1 ("sau 3 job không hỏi lại sở thích") chỉ đạt MỘT PHẦN: không có gì "hỏi" (chưa có UI, M8) nên cũng không có gì để "không hỏi lại" — và ngay cả khi có UI, chưa Agent nào biết đọc `GET /v1/memory?tier=L3&key=pref.duration_sec` để điền sẵn giá trị đã học.
@@ -183,6 +185,11 @@
 **Phát sinh:** P-M8-5 (2026-12-19), ADR-0035.
 **Hiện trạng:** bản xuất có đủ process/event/chi phí/quyết định/audit để ĐỌC, nhưng `paosctl import` chỉ nạp memory, KG, artifact. Vector memory không xuất → sau import phải embed lại mới truy hồi ngữ nghĩa được. Plugin phải cài lại bằng `paosctl plugin install`. Không có lệnh "embed lại" riêng.
 **Điều kiện trả nợ:** có ca dùng thật cần chuyển lịch sử sang máy khác (hiện chuyển máy = copy thư mục `workspace/`, POR-05) · hoặc khi cần lệnh re-embed.
+
+### BL-029 · Research: khớp chủ đề theo từ khóa, searxng chưa thử với instance thật, stub generator
+**Phát sinh:** P-M9-1/2 (2026-12-19), ADR-0036.
+**Hiện trạng:** (1) "chủ đề liên quan" dựa trùng từ khóa — câu hỏi diễn đạt rất khác (đồng nghĩa, ngôn ngữ khác) sẽ bị coi là chủ đề mới và tìm kiếm lại; (2) `searxng.local` mới được test bằng mock HTTP, chưa chạy với SearxNG thật (máy dev không có Docker); (3) máy dev không có Ollama nên `text.generate` là stub `[stub:text.generate]` lặp lại prompt — finding ghi vào KG khi đó là văn bản stub, chỉ đúng chất lượng khi có model thật; (4) chưa có provider cloud (Brave) cho `web.search`; (5) `local.docsearch` chỉ đếm từ khóa, không xếp hạng ngữ nghĩa.
+**Điều kiện trả nợ:** có SearxNG/Ollama trên máy → chạy lại UC3 thật và ghi nhận chất lượng · embedding khi có `bge-m3` (đã có provider `ollama_bge_m3`) để khớp chủ đề theo nghĩa.
 
 ---
 

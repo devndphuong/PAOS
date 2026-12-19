@@ -1,0 +1,10 @@
+id: searxng.local
+implements: [web.search@1]
+class: local
+privacy: private
+cost: {unit: query, in: 0, out: 0, currency: JPY}
+limits: {ctx: null, rpm: 30, concurrent: 2}
+resources: []
+health_check: {type: http, url: "http://127.0.0.1:8888/healthz", interval: 60}
+quality_hint: {default: 85}
+adapter: providers.searxng.adapter:SearxngAdapter

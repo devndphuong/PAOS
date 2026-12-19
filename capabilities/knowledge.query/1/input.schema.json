@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/knowledge.query/1/input.schema.json",
+  "title": "knowledge.query@1 input",
+  "description": "doc 07 §4, doc 19 P-M9-2 — hỏi Knowledge Graph + Memory L4 (chưa hết hạn) về 1 chủ đề (khớp chủ đề liên quan theo từ khóa chung).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["topic"],
+  "properties": {
+    "topic": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+  }
+}

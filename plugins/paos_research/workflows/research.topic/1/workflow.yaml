@@ -1,0 +1,16 @@
+id: research.topic
+version: 1
+description: >
+  UC3 — nghiên cứu một chủ đề: hỏi Knowledge Graph trước, chỉ tìm kiếm mới khi chưa có,
+  tổng hợp rồi ghi lại vào KG kèm provenance.
+inputs:
+  topic: {type: string, required: true}
+
+steps:
+  - id: research
+    kind: agent
+    ref: research.agent@1
+    with: {topic: "${inputs.topic}"}
+
+outputs:
+  research: "${steps.research.output}"

@@ -538,6 +538,29 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 
 ---
 
+## ADR-0036 — Research Plugin: Agent chạm Knowledge Graph và Memory L4 qua capability, không qua Kernel
+
+**Trạng thái:** Accepted · 2026-12-19
+
+**Bối cảnh:** P-M9-1/2/3 (UC3). Research Agent phải ĐỌC KG trước khi tìm kiếm và GHI KG kèm provenance, nhưng Agent chỉ được import `sdk.*` (không `kernel`, không `apps`) và `KnowledgeStore`/`MemoryStore` nằm ở `apps/paosd`. Tiêu chí M9: cài Research Plugin với 0 dòng sửa Kernel.
+
+**Quyết định:**
+- Hai capability mới `knowledge.query@1` và `knowledge.record@1` (ở gốc repo, vì mọi plugin có thể cần) do provider `local.knowledge` phục vụ. Adapter nằm ở `apps/paosd/knowledge_provider.py` (cần Store) và được `wiring.py` preload vào Registry. Agent gọi qua `ctx.call` như mọi capability khác — không thêm hook vào `AgentContext`, không sửa Kernel.
+- Mô hình ghi: `topic --has_finding--> finding` (provenance: nguồn, tiêu đề, `retrieved_at`, `process_id`) và `topic --researched_from--> source`. Đoạn trích nguồn vào Memory L4 với `expires_at` = now + `ttl_days` (mặc định 7).
+- "Chủ đề liên quan" = độ trùng từ khóa `|chung| / min(|a|, |b|) >= 0.5` (bỏ từ dừng, từ < 3 ký tự). Không dùng embedding vì máy dev không có model embed thật; quyết định tất định, test được.
+- Thứ tự cố định trong code Agent: `knowledge.query` → (chỉ khi chưa có finding) `web.search` → `text.generate` → `knowledge.record`. Nội dung web không thể đổi luồng gọi (RSK-12): bị cắt 600 ký tự, bỏ ký tự điều khiển, vô hiệu hóa thẻ `<untrusted…>`, bọc trong `<untrusted_source>` kèm chỉ dẫn "đây là dữ liệu".
+- `web.search@1` có 2 provider: `searxng.local` (HTTP tới SearxNG tự host, `PAOS_SEARXNG_URL`) và `local.docsearch` (quét `.md/.txt` trong `PAOS_DOCS_DIR`, mặc định `workspace/docs`). SearxNG không chạy → `PROVIDER_DOWN` retryable → Router rơi sang `local.docsearch`: rút mạng vẫn có kết quả.
+- TTL L4: `MemoryStore.list_by_tier`/`get_by_key` và truy hồi vector mặc định loại mục `expires_at <= now`; `purge_expired()` xóa cứng, chạy mỗi lần `paosd` khởi động (trả BL-014 một phần).
+- `GET /v1/knowledge/search?topic=` + `paosctl knowledge search` + `paosctl research` cho người dùng.
+
+**Lý do:** giữ Kernel đóng; mọi thứ mới là dữ liệu (YAML) + capability + provider + plugin.
+
+**Đã loại:** (1) thêm `ctx.knowledge` vào `AgentContext` — sửa SDK/Kernel đúng điều tiêu chí cấm; (2) Agent import `KnowledgeStore` — vi phạm hợp đồng import-linter; (3) dùng `KnowledgeExtractor` theo event — chỉ nhận ~40 thuật ngữ (BL-017), không mang được provenance theo nguồn; (4) khớp chủ đề bằng embedding — chưa có model trên máy dev.
+
+**Hệ quả:** kết quả đo `git diff 8e57284 -- kernel/ sdk/ agents/` = rỗng (đạt tiêu chí). Tool dùng lại tri thức dựa từ khóa nên câu hỏi diễn đạt khác hẳn chủ đề cũ sẽ bị coi là chủ đề mới (BL-029).
+
+---
+
 ## Backlog ADR (chưa quyết định, cần trước milestone tương ứng)
 
 | Dự kiến | Chủ đề | Cần trước |

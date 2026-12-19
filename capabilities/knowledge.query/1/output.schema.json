@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/knowledge.query/1/output.schema.json",
+  "title": "knowledge.query@1 output",
+  "type": "object",
+  "required": ["matched_topics", "findings", "snippets"],
+  "properties": {
+    "matched_topics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["node_id", "label", "overlap"],
+        "properties": {
+          "node_id": { "type": "string" },
+          "label": { "type": "string" },
+          "overlap": { "type": "number" }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["text", "topic", "confidence", "sources", "retrieved_at"],
+        "properties": {
+          "text": { "type": "string" },
+          "topic": { "type": "string" },
+          "confidence": { "type": "number" },
+          "retrieved_at": { "type": ["string", "null"] },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["url"],
+              "properties": { "url": { "type": "string" }, "title": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "snippets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["url", "text"],
+        "properties": {
+          "url": { "type": "string" },
+          "text": { "type": "string" },
+          "expires_at": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "usage": { "type": "object" }
+  }
+}

@@ -158,11 +158,11 @@ Phạm vi: plugin loader + sandbox subprocess · quyền + duyệt · hot reload
 Phạm vi: capability `web.search` + provider (`searxng` local là provider bắt buộc theo ADR-0007; provider cloud là tùy chọn) · Research Agent (workflow `research.topic@1`: tìm kiếm/đọc tài liệu local → tổng hợp → ghi Knowledge Graph có provenance) · Memory L4 (World Cache, TTL) đưa vào dùng thật lần đầu tiên · `paosctl knowledge` mở rộng để truy vấn KG theo chủ đề.
 
 **Exit criteria**
-- [ ] UC3 chạy hoàn chỉnh: nghiên cứu 1 chủ đề → KG có node/edge mới, mỗi edge có provenance
-- [ ] Hỏi lại một chủ đề liên quan → PAOS dùng lại tri thức đã có trong KG, chỉ ra được nguồn gốc (doc 01 UC3 tiêu chí đạt)
-- [ ] Cài Research Plugin: **0 dòng sửa Kernel** (plugin thứ 3 — tiếp nối bằng chứng P4 từ Document ở M8)
-- [ ] Memory L4 có TTL hoạt động thật: mục hết hạn không còn được dùng ở truy hồi (doc 07 §1)
-- [ ] `web.search` có ít nhất 1 provider local; rút mạng vẫn trả kết quả từ tài liệu local đã có trong Project (P2)
+- [x] UC3 chạy hoàn chỉnh: nghiên cứu 1 chủ đề → KG có node/edge mới, mỗi edge có provenance
+- [x] Hỏi lại một chủ đề liên quan → PAOS dùng lại tri thức đã có trong KG, chỉ ra được nguồn gốc (doc 01 UC3 tiêu chí đạt)
+- [x] Cài Research Plugin: **0 dòng sửa Kernel** (plugin thứ 3 — tiếp nối bằng chứng P4 từ Document ở M8)
+- [x] Memory L4 có TTL hoạt động thật: mục hết hạn không còn được dùng ở truy hồi (doc 07 §1)
+- [x] `web.search` có ít nhất 1 provider local; rút mạng vẫn trả kết quả từ tài liệu local đã có trong Project (P2)
 
 ---
 

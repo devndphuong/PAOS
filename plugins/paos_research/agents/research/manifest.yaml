@@ -1,0 +1,8 @@
+id: research.agent
+version: 1
+needs: [topic]
+produces: [research]
+capabilities: [knowledge.query@1, web.search@1, text.generate@1, knowledge.record@1]
+emits: []
+checkpointable: false
+entry: agents.research.agent:ResearchAgent

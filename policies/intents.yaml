@@ -13,3 +13,6 @@ intents:
   video.create:
     - workflow_id: video.plan_and_script
       version: 3
+  research.topic:
+    - workflow_id: research.topic
+      version: 1

@@ -84,7 +84,7 @@ async def env(tmp_path: Path):
 
 def test_plugin_assets_are_merged_into_registry(env: Any) -> None:
     registry, *_ = env
-    assert [m.plugin_id for m in registry.plugins()] == [_PLUGIN_ID]
+    assert _PLUGIN_ID in [m.plugin_id for m in registry.plugins()]  # có thể còn plugin khác
     assert registry.get_capability("doc.parse", 1).capability_id == "doc.parse"
     assert registry.get_capability("doc.ocr", 1).capability_id == "doc.ocr"
     assert registry.get_workflow("document.process", 1).workflow_id == "document.process"

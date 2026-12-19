@@ -166,8 +166,9 @@ class MemoryStore:
 
         async def _select(conn: aiosqlite.Connection) -> Any:
             cursor = await conn.execute(
-                _SELECT_ITEM + "WHERE tier = ? AND key = ? ORDER BY created_at DESC LIMIT 1",
-                (tier, key),
+                _SELECT_ITEM + "WHERE tier = ? AND key = ? "
+                "AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 1",
+                (tier, key, clock.now().isoformat()),
             )
             return await cursor.fetchone()
 
@@ -175,24 +176,51 @@ class MemoryStore:
         return row_to_item(row) if row is not None else None
 
     async def list_by_tier(
-        self, tier: str, *, scope_id: str | None = None, limit: int = 100
+        self,
+        tier: str,
+        *,
+        scope_id: str | None = None,
+        limit: int = 100,
+        include_expired: bool = False,
     ) -> list[MemoryItem]:
+        """Mặc định KHÔNG trả mục đã hết hạn (`expires_at <= now`, doc 07 §1 TTL, P-M9-3):
+        mục hết hạn không còn được dùng khi truy hồi. `include_expired=True` cho việc cần
+        thấy hết (export, dọn dẹp)."""
+        now = clock.now().isoformat()
+
         async def _select(conn: aiosqlite.Connection) -> Any:
-            if scope_id is None:
-                cursor = await conn.execute(
-                    _SELECT_ITEM + "WHERE tier = ? ORDER BY created_at DESC LIMIT ?",
-                    (tier, limit),
-                )
-            else:
-                cursor = await conn.execute(
-                    _SELECT_ITEM
-                    + "WHERE tier = ? AND scope_id = ? ORDER BY created_at DESC LIMIT ?",
-                    (tier, scope_id, limit),
-                )
+            where = "WHERE tier = ?"
+            params: list[Any] = [tier]
+            if scope_id is not None:
+                where += " AND scope_id = ?"
+                params.append(scope_id)
+            if not include_expired:
+                where += " AND (expires_at IS NULL OR expires_at > ?)"
+                params.append(now)
+            cursor = await conn.execute(
+                _SELECT_ITEM + where + " ORDER BY created_at DESC LIMIT ?", (*params, limit)
+            )
             return await cursor.fetchall()
 
         rows = await self._store.read(_select)
         return [row_to_item(r) for r in rows]
+
+    async def purge_expired(self) -> int:
+        """Xóa cứng mục đã hết hạn (BL-014) — cùng cơ chế `forget()` (ADR-0029). Trả số mục xóa."""
+        now = clock.now().isoformat()
+
+        async def _find(conn: aiosqlite.Connection) -> list[str]:
+            cursor = await conn.execute(
+                "SELECT memory_id FROM memory_items "
+                "WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                (now,),
+            )
+            return [r[0] for r in await cursor.fetchall()]
+
+        expired = await self._store.read(_find)
+        for memory_id in expired:
+            await self.forget(memory_id)
+        return len(expired)
 
     async def touch(self, memory_id: str) -> None:
         """Cập nhật `last_used_at`/`use_count` khi 1 mục được truy hồi thật

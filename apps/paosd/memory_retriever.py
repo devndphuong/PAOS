@@ -46,7 +46,7 @@ _VECTOR_SEARCH_SQL = (
     "         mi.last_used_at, mi.use_count,"
     "         vec_distance_cosine(mv.embedding, ?) AS distance"
     "  FROM memory_vectors mv JOIN memory_items mi ON mi.memory_id = mv.memory_id"
-    "{tier_filter}"
+    "  WHERE (mi.expires_at IS NULL OR mi.expires_at > ?){tier_filter}"
     ") SELECT * FROM scored WHERE distance <= ? ORDER BY distance LIMIT ?"
 )
 
@@ -153,11 +153,13 @@ class MemoryRetriever:
     async def _vector_search(
         self, query_vector: list[float], *, tier: str | None
     ) -> list[RetrievedMemory]:
-        sql = _VECTOR_SEARCH_SQL.format(tier_filter="  WHERE mi.tier = ?" if tier else "")
+        sql = _VECTOR_SEARCH_SQL.format(tier_filter=" AND mi.tier = ?" if tier else "")
+        # Mục hết hạn (TTL, doc 07 §1, P-M9-3) không bao giờ vào kết quả truy hồi.
+        now_iso = datetime.now(UTC).isoformat()
         params: tuple[Any, ...] = (
-            (serialize_float32(query_vector), tier, _MAX_DISTANCE, _TOP_K)
+            (serialize_float32(query_vector), now_iso, tier, _MAX_DISTANCE, _TOP_K)
             if tier
-            else (serialize_float32(query_vector), _MAX_DISTANCE, _TOP_K)
+            else (serialize_float32(query_vector), now_iso, _MAX_DISTANCE, _TOP_K)
         )
 
         async def _select(conn: Any) -> Any:

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/web.search/1/output.schema.json",
+  "title": "web.search@1 output",
+  "type": "object",
+  "required": ["results", "source"],
+  "properties": {
+    "source": { "type": "string", "enum": ["web", "local_docs"] },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["title", "url", "snippet"],
+        "properties": {
+          "title": { "type": "string" },
+          "url": { "type": "string" },
+          "snippet": { "type": "string" }
+        }
+      }
+    },
+    "usage": { "type": "object" }
+  }
+}

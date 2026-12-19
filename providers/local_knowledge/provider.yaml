@@ -1,0 +1,12 @@
+id: local.knowledge
+implements: [knowledge.query@1, knowledge.record@1]
+class: local
+privacy: private
+cost: {unit: call, in: 0, out: 0, currency: JPY}
+limits: {ctx: null, rpm: null, concurrent: 4}
+resources: []
+health_check: {}
+quality_hint: {default: 90}
+# Adapter nằm ở tầng apps (cần KnowledgeStore/MemoryStore); wiring.py preload instance —
+# không nạp động được vì cần dependency (providers/ không được import apps/).
+adapter: apps.paosd.knowledge_provider:KnowledgeProviderAdapter

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/knowledge.record/1/output.schema.json",
+  "title": "knowledge.record@1 output",
+  "type": "object",
+  "required": ["topic_node_id", "findings_recorded", "sources_recorded", "snippets_cached"],
+  "properties": {
+    "topic_node_id": { "type": "string" },
+    "findings_recorded": { "type": "integer" },
+    "sources_recorded": { "type": "integer" },
+    "snippets_cached": { "type": "integer" },
+    "usage": { "type": "object" }
+  }
+}
