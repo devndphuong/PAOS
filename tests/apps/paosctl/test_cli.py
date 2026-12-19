@@ -11,7 +11,9 @@ kiểm bằng HTTP THẬT — đúng ràng buộc doc 04 §1 "CLI chỉ nói chu
 from __future__ import annotations
 
 import asyncio
+import os
 import socket
+import subprocess
 import sys
 import threading
 from collections.abc import Awaitable, Callable, Iterator
@@ -706,3 +708,17 @@ def test_killall_dry_run_lists_without_killing(
     result = runner.invoke(cli, ["killall", "--dry-run"])
     assert result.exit_code == 0, result.output
     assert "sẽ tắt PID 999999" in result.output
+
+
+def test_cli_survives_a_legacy_windows_codepage() -> None:
+    """Nút "Tắt toàn bộ" chạy `killall` với đầu ra chuyển hướng: bảng mã cp1258 không được làm
+    lệnh chết trước khi kịp tắt."""
+    result = subprocess.run(
+        [sys.executable, "-m", "apps.paosctl", "killall", "--dry-run"],
+        cwd=Path(__file__).resolve().parents[3],
+        env={**os.environ, "PYTHONIOENCODING": "cp1258", "PYTHONUTF8": "0"},
+        capture_output=True,
+        timeout=90,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")

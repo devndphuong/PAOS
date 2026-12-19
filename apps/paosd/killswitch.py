@@ -11,12 +11,15 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 _PAOSD = re.compile(r'(-m\s+apps\.paosd(\s|$))|([\\/]paosd(\.exe|-script\.py)?"?(\s|$))')
 _PAOSD_HOSTS = ("python", "paosd")
 _OLLAMA_HOSTS = ("ollama", "llama-server")
+_EXIT_CHECKS = 10
 _PS_COLUMNS = 4  # pid, ppid, tên, dòng lệnh
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _DETACHED = (0x00000008 | 0x00000200) if sys.platform == "win32" else 0  # DETACHED | NEW_GROUP
@@ -39,7 +42,12 @@ def list_processes() -> list[Proc]:
         )
         cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
         out = subprocess.run(  # noqa: S603
-            cmd, capture_output=True, timeout=60, check=True, creationflags=_NO_WINDOW
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=60,
+            check=True,
+            creationflags=_NO_WINDOW,
         ).stdout.decode("utf-8", errors="replace")
         rows = list(csv.reader(io.StringIO(out)))[1:]
     else:
@@ -78,6 +86,7 @@ def kill(targets: list[Proc]) -> list[Proc]:
         if sys.platform == "win32":
             subprocess.run(  # noqa: S603
                 ["taskkill", "/F", "/PID", str(p.pid)],  # noqa: S607
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=30,
                 check=False,
@@ -88,20 +97,33 @@ def kill(targets: list[Proc]) -> list[Proc]:
                 os.kill(p.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-    alive = {p.pid for p in list_processes()}
-    return [p for p in targets if p.pid in alive]
+    left = targets
+    for _ in range(_EXIT_CHECKS):  # Windows cần một lúc để giải phóng tiến trình vừa bị tắt
+        alive = {p.pid for p in list_processes()}
+        left = [p for p in left if p.pid in alive]
+        if not left:
+            break
+        time.sleep(1)
+    return left
+
+
+KILL_LOG = Path(tempfile.gettempdir()) / "paos-killall.log"
 
 
 def spawn_killall() -> None:
-    """Chạy `paosctl killall` tách rời — sống tiếp sau khi chính paosd này bị tắt."""
-    subprocess.Popen(
-        [sys.executable, "-m", "apps.paosctl", "killall"],
-        cwd=Path(__file__).resolve().parents[2],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        creationflags=_DETACHED | _NO_WINDOW,
-        close_fds=True,
-    )
+    """Chạy `paosctl killall` tách rời — sống tiếp sau khi chính paosd này bị tắt. Đầu ra ghi
+    vào `KILL_LOG` để khi tắt không được còn biết vì sao."""
+    with KILL_LOG.open("wb") as log:
+        subprocess.Popen(
+            [sys.executable, "-X", "faulthandler", "-m", "apps.paosctl", "killall"],
+            cwd=Path(__file__).resolve().parents[2],
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            creationflags=_DETACHED | _NO_WINDOW,
+            close_fds=True,
+        )
 
 
 def start_ollama() -> bool:
@@ -114,6 +136,7 @@ def start_ollama() -> bool:
         return False
     subprocess.Popen(  # noqa: S603
         [exe, "serve"],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         creationflags=(0x00000200 | _NO_WINDOW) if sys.platform == "win32" else 0,

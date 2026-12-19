@@ -71,7 +71,17 @@ def _delete(client: httpx.Client, path: str, **kwargs: Any) -> httpx.Response:
 )
 @click.pass_context
 def cli(ctx: click.Context, api_url: str) -> None:
+    _use_utf8_output()
     ctx.obj = {"api_url": api_url}
+
+
+def _use_utf8_output() -> None:
+    """Windows chuyển hướng đầu ra theo bảng mã vùng (vd cp1258) làm chữ tiếng Việt ném
+    UnicodeEncodeError — lệnh chết giữa chừng (nút tắt toàn bộ chạy lệnh này ở chế độ nền)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
 
 
 def _client(ctx: click.Context) -> httpx.Client:
@@ -397,6 +407,8 @@ def _ensure_ollama() -> None:
     """`killall` tắt cả Ollama — bật lại khi mở app, nếu không kịch bản sẽ rơi về bản giả lập."""
     from apps.paosd import killswitch  # noqa: PLC0415
 
+    if os.environ.get("PAOS_STUB_ONLY", "") not in ("", "0"):
+        return  # chế độ giả lập (test): không đụng tới Ollama của máy
     try:
         httpx.get("http://localhost:11434/api/tags", timeout=1.5)
     except httpx.HTTPError:
