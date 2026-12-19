@@ -168,7 +168,7 @@ Phạm vi: capability `web.search` + provider (`searxng` local là provider bắ
 
 ## Hardening (liên tục, chốt trước v1.0)
 
-- [ ] Toàn bộ NFR ở doc 11 đạt ngưỡng
+- [ ] Toàn bộ NFR ở doc 11 đạt ngưỡng — **đã đo lần 1 (P-HARD-1, 2026-12-19): 27/49 đạt, 11 một phần, 4 không đạt, 7 chưa đo được**; chi tiết và thứ tự sửa ở [nfr-report.md](nfr-report.md), nợ ở BL-030
 - [ ] Chaos suite pass 100%
 - [ ] `paosctl doctor` sạch
 - [ ] Tài liệu 00–19 khớp với thực tế code (doc 20 là suy đoán, không cần "khớp code" — xem doc 20 §7)

@@ -265,3 +265,15 @@ async def test_replay_unknown_subscriber_raises_not_found(bus: EventBus) -> None
     with pytest.raises(PaosError) as exc_info:
         await bus.replay("0001-01-01T00:00:00", "9999-12-31T23:59:59", "chua_dang_ky")
     assert exc_info.value.code == ErrorCode.NOT_FOUND
+
+
+async def test_payload_validator_is_compiled_once_per_type(bus: EventBus) -> None:
+    """Hồi quy PERF-02 (P-HARD-1): `jsonschema.validate()` kiểm lại schema mỗi lần gọi (~8ms/event);
+    validator phải được tạo MỘT lần cho mỗi (type, version) rồi dùng lại."""
+    payload = {"pid": 1, "workflow_ref": "agent:x@1", "spec": {}, "priority": 5}
+    await bus.publish("kernel.process.created", "t", payload)
+    first = bus._validators[("kernel.process.created", 1)]
+    await bus.publish("kernel.process.created", "t", payload)
+    assert bus._validators[("kernel.process.created", 1)] is first
+    with pytest.raises(PaosError):  # vẫn chặn payload sai sau khi cache
+        await bus.publish("kernel.process.created", "t", {"pid": "x"})

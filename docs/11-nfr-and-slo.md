@@ -8,12 +8,12 @@
 
 | ID | Yêu cầu | Ngưỡng | Cách đo |
 |---|---|---|---|
-| PERF-01 | Kernel overhead mỗi Task (không tính thời gian provider) | < 50ms p95 | span `task:*` trừ span con |
+| PERF-01 | Kernel overhead mỗi Task (không tính thời gian provider) | < 50ms p95 | span `task:*` trừ span con *(span CHƯA hiện thực — hiện chỉ đo được cận trên toàn Process, xem [nfr-report](nfr-report.md))* |
 | PERF-02 | Độ trễ dispatch Event | < 20ms p95 | span nội bộ Event Bus |
 | PERF-03 | Khởi động `paosd` | < 2s | đo lạnh, 10 lần |
 | PERF-04 | Phản hồi API cục bộ (đọc) | < 100ms p95 | benchmark |
 | PERF-05 | Resume sau crash | < 5s tới khi Task đầu tiên chạy lại | chaos test |
-| PERF-06 | Truy vấn memory (retrieval hoàn chỉnh) | < 300ms p95 với 100k mục | benchmark |
+| PERF-06 | Truy vấn memory (retrieval hoàn chỉnh) | < 300ms p95 với 100k mục | benchmark (`scripts/nfr_bench.py mem` đo riêng phần quét vector DB; embed câu hỏi bằng model đo riêng) |
 | PERF-07 | `paosctl explain` với Process 200 task | < 1s | benchmark |
 | PERF-08 | Số Process song song hỗ trợ | ≥ 8 | load test |
 
@@ -58,10 +58,10 @@
 | ID | Yêu cầu | Ngưỡng |
 |---|---|---|
 | SCL-01 | Số Event trong DB | ≥ 5.000.000 vẫn truy vấn < 300ms |
-| SCL-02 | Số Project | ≥ 1.000 |
+| SCL-02 | Số Process có artifact (schema chưa có thực thể Project riêng — doc 03 §3) | ≥ 1.000 |
 | SCL-03 | Số Artifact | ≥ 200.000 |
 | SCL-04 | Số node KG | ≥ 100.000 |
-| SCL-05 | Kích thước `state.db` sau 3 năm | < 5GB (nhờ nén event progress) |
+| SCL-05 | Kích thước `state.db` sau 3 năm | < 5GB (đo: ~286 B/event; nén event progress chưa cần, chưa hiện thực) |
 
 ## 6. Bảo mật (SLO đo được)
 
@@ -93,7 +93,11 @@
 | POR-04 | Gỡ cài đặt = xóa 1 thư mục, không để lại rác trong hệ thống |
 | POR-05 | Di chuyển workspace sang máy khác chỉ bằng copy thư mục |
 
-## 9. Ma trận đánh đổi đã chấp nhận
+## 9. Kết quả đo thực tế
+
+Bảng đo từng mục ở [nfr-report.md](nfr-report.md) (P-HARD-1, công cụ `scripts/nfr_bench.py`): 49 mục → 27 đạt · 11 đạt một phần · 4 không đạt · 7 chưa đo được.
+
+## 10. Ma trận đánh đổi đã chấp nhận
 
 | Ưu tiên cao | Hy sinh có ý thức |
 |---|---|

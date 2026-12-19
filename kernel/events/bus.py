@@ -75,6 +75,7 @@ class EventBus:
     ) -> None:
         self._store = store
         self._schema_dir = schema_dir
+        self._validators: dict[tuple[str, int], Any] = {}
         self._subscribers: dict[str, tuple[str, Subscriber]] = {}
         self._max_retries = max_retries
 
@@ -360,9 +361,22 @@ class EventBus:
         schema: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
         return schema
 
+    def _validator_for(self, type: str, version: int) -> Any | None:
+        """Validator đã kiểm schema MỘT lần cho mỗi (type, version). `jsonschema.validate()` kiểm
+        lại cả schema ở mỗi lần gọi (~8ms/event, đo ở P-HARD-1) — gấp ~4 lần ngưỡng PERF-02."""
+        key = (type, version)
+        if key not in self._validators:
+            schema = self._load_schema(type, version)
+            if schema is None:
+                return None
+            cls = jsonschema.validators.validator_for(schema)
+            cls.check_schema(schema)
+            self._validators[key] = cls(schema)
+        return self._validators[key]
+
     def _validate_payload(self, type: str, version: int, payload: dict[str, Any]) -> None:
-        schema = self._load_schema(type, version)
-        if schema is None:
+        validator = self._validator_for(type, version)
+        if validator is None:
             raise PaosError(
                 ErrorCode.INVALID_INPUT,
                 f"Không có schema đã đăng ký cho event '{type}' v{version}",
@@ -370,7 +384,7 @@ class EventBus:
                 context={"type": type, "version": version},
             )
         try:
-            jsonschema.validate(payload, schema)
+            validator.validate(payload)
         except jsonschema.ValidationError as exc:
             raise PaosError(
                 ErrorCode.INVALID_INPUT,

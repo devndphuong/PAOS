@@ -191,6 +191,12 @@
 **Hiện trạng:** (1) "chủ đề liên quan" dựa trùng từ khóa — câu hỏi diễn đạt rất khác (đồng nghĩa, ngôn ngữ khác) sẽ bị coi là chủ đề mới và tìm kiếm lại; (2) `searxng.local` mới được test bằng mock HTTP, chưa chạy với SearxNG thật (máy dev không có Docker); (3) máy dev không có Ollama nên `text.generate` là stub `[stub:text.generate]` lặp lại prompt — finding ghi vào KG khi đó là văn bản stub, chỉ đúng chất lượng khi có model thật; (4) chưa có provider cloud (Brave) cho `web.search`; (5) `local.docsearch` chỉ đếm từ khóa, không xếp hạng ngữ nghĩa.
 **Điều kiện trả nợ:** có SearxNG/Ollama trên máy → chạy lại UC3 thật và ghi nhận chất lượng · embedding khi có `bge-m3` (đã có provider `ollama_bge_m3`) để khớp chủ đề theo nghĩa.
 
+### BL-030 · NFR chưa đạt sau P-HARD-1 (49 mục: 27 đạt · 11 một phần · 4 không đạt · 7 chưa đo)
+**Phát sinh:** P-HARD-1 (2026-12-19), chi tiết ở [nfr-report.md](nfr-report.md).
+**Hiện trạng — 4 mục không đạt:** (1) **REL-07** không có cài đặt tự khởi động (chặn P-HARD-4); (2) **MNT-08** `kernel/registry/registry.py` 705 dòng + không có lint cảnh báo; (3) **PERF-06** quét vector 100k × 1024d = 695ms (> 300ms), cần lượng tử hóa int8 khi vượt ~30k mục; (4) **SEC-04** = BL-025.
+**Chưa đo đúng định nghĩa:** PERF-01/02/05 cần span trace thật (doc 10 chưa hiện thực); REL-03, LOC-02 cần chạy thật dài; MNT-04, POR-05, UX-02 chưa thử; SEC-01/03 thiếu bộ quét/đối kháng tự động; MNT-09 gate 6 mới chỉ cảnh báo.
+**Điều kiện trả nợ:** theo thứ tự ở nfr-report §10; REL-07 trước P-HARD-4, MNT-08 và span trace trước v1.0.
+
 ---
 
 ## Mục chưa phân loại

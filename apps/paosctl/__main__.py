@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -131,6 +134,42 @@ def research(ctx: click.Context, topic: str, timeout: float) -> None:
         return
     click.echo(f"✗ Trạng thái {state} — xem: paosctl explain {pid}")
     raise SystemExit(1)
+
+
+@cli.command()
+@click.argument("pid", type=int)
+@click.pass_context
+def cost(ctx: click.Context, pid: int) -> None:
+    """Chi phí của một Process — từng dòng cost_entries, tổng chỉ cộng dòng THỰC (UX-03/04)."""
+    with _client(ctx) as client:
+        body = _get(client, f"/v1/processes/{pid}/cost").json()
+    if not body["entries"]:
+        click.echo("(chưa có dòng chi phí nào)")
+    for e in body["entries"]:
+        kind = "ước tính" if e["estimated"] else "thực"
+        click.echo(
+            f"  {e['provider_id'] or '-'}  {e['capability'] or '-'}  {e['amount']} "
+            f"{e['currency']}  [{kind}]"
+        )
+    click.echo(f"Tổng thực: {body['total']} {body['currency']}")
+
+
+@cli.command()
+@click.option("--process-id", default=None, help="Chỉ liệt kê artifact của process này.")
+@click.option("--limit", default=50, show_default=True, type=int)
+@click.pass_context
+def artifacts(ctx: click.Context, process_id: str | None, limit: int) -> None:
+    """Liệt kê artifact (mới nhất trước), kèm bản gốc mà nó thay thế (UX-04)."""
+    params: dict[str, Any] = {"limit": limit}
+    if process_id:
+        params["process_id"] = process_id
+    with _client(ctx) as client:
+        items = _get(client, "/v1/artifacts", params=params).json()
+    if not items:
+        click.echo("(chưa có artifact nào)")
+    for a in items:
+        sup = f"  thay thế {a['supersedes']}" if a["supersedes"] else ""
+        click.echo(f"{a['artifact_id']}  {a['type']:<10} {a['path']}{sup}")
 
 
 @cli.command()
@@ -597,6 +636,20 @@ def plugin_install(ctx: click.Context, source: str, yes: bool) -> None:
     """Cài plugin từ đường dẫn local hoặc git URL — hiện TOÀN BỘ quyền yêu cầu
     trước khi cài (doc 09 §2 CONFIRM "Cài/bật plugin")."""
     local_path = _resolve_plugin_source(source)
+    try:
+        _install_from_path(ctx, local_path, yes)
+    finally:
+        if local_path != Path(source).resolve():  # bản clone tạm từ git URL — không để rác (POR-04)
+            shutil.rmtree(local_path, onexc=_force_remove)
+
+
+def _force_remove(func: Any, path: str, _exc: BaseException) -> None:
+    """`.git/objects` là file chỉ-đọc trên Windows — gỡ cờ rồi xóa lại."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def _install_from_path(ctx: click.Context, local_path: Path, yes: bool) -> None:
     with _client(ctx) as client:
         preview = _get(client, "/v1/plugins/inspect", params={"path": str(local_path)}).json()
 

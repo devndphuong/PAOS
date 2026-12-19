@@ -565,3 +565,48 @@ def test_import_foreign_directory_fails_clean(
 ) -> None:
     result = runner.invoke(cli, ["--api-url", api_url, "import", str(tmp_path)])
     assert result.exit_code != 0
+
+
+def test_cost_and_artifacts_commands_exist_for_ui_endpoints(
+    runner: CliRunner, api_url: str
+) -> None:
+    """UX-04: mọi endpoint UI dùng đều có lệnh CLI (CLI đủ chức năng trước UI)."""
+    made = runner.invoke(cli, ["--api-url", api_url, "run", "tóm tắt: PAOS chạy cục bộ."])
+    assert made.exit_code == 0
+    pid = made.output.split("pid=")[1].split()[0]
+    cost = runner.invoke(cli, ["--api-url", api_url, "cost", pid])
+    assert cost.exit_code == 0
+    assert "Tổng thực:" in cost.output
+    listed = runner.invoke(cli, ["--api-url", api_url, "artifacts", "--limit", "5"])
+    assert listed.exit_code == 0
+    assert "summary" in listed.output or "chưa có artifact" in listed.output
+
+
+def test_plugin_install_removes_temp_git_clone_but_keeps_local_source(
+    runner: CliRunner, api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POR-04 (P-HARD-1): bản clone tạm từ git URL phải bị xóa (kể cả file chỉ-đọc kiểu .git);
+    thư mục local do người dùng đưa vào thì tuyệt đối không được xóa."""
+    import apps.paosctl.__main__ as cli_module  # noqa: PLC0415
+
+    clone = tmp_path / "clone"
+    (clone / ".git").mkdir(parents=True)
+    locked = clone / ".git" / "pack.idx"
+    locked.write_text("x")
+    locked.chmod(0o444)
+    monkeypatch.setattr(cli_module, "_resolve_plugin_source", lambda _s: clone)
+    monkeypatch.setattr(cli_module, "_install_from_path", lambda *_a: None)
+    assert (
+        runner.invoke(cli, ["--api-url", api_url, "plugin", "install", "https://x/y.git"]).exit_code
+        == 0
+    )
+    assert not clone.exists()
+
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    monkeypatch.setattr(cli_module, "_resolve_plugin_source", lambda _s: mine.resolve())
+    assert (
+        runner.invoke(cli, ["--api-url", api_url, "plugin", "install", str(mine), "-y"]).exit_code
+        == 0
+    )
+    assert mine.exists()

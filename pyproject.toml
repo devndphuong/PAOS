@@ -82,6 +82,7 @@ ignore = [
 "tests/**" = ["S101", "PLR2004", "ASYNC240"]  # assert, magic number, Path I/O đồng bộ đều bình thường trong test
 "apps/paosctl/**" = ["T20"]               # CLI được phép in ra stdout
 "scripts/**" = ["T20"]                    # script CI độc lập, không có trace_id để log qua
+"scripts/nfr_bench.py" = ["PLR2004", "PLR0915", "S101", "S311", "ASYNC220", "ASYNC240", "ASYNC251", "PLC0415", "RUF001"]  # công cụ đo NFR: số ngưỡng/ngẫu nhiên giả lập/dữ liệu thử là bản chất, không phải mã sản phẩm
 "tests/kernel/fixtures/plugin_process/fake_plugin.py" = ["T20"]  # subprocess giả — print() LÀ giao thức JSON-RPC stdout (ADR-0032), không phải debug log
 
 [tool.ruff.lint.pylint]
