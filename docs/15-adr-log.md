@@ -561,6 +561,26 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 
 ---
 
+## ADR-0037 — Giao diện v2: bảng điều khiển 8 màn hình, mở thành cửa sổ app bằng trình duyệt có sẵn
+
+**Trạng thái:** Accepted · 2026-12-19
+
+**Bối cảnh:** Người dùng chỉ chạy được PAOS nền và không thấy ứng dụng đang làm gì. UI v1 (ADR-0017/0034) chỉ có 4 màn hình kỹ thuật, không có tổng quan, bộ nhớ, sự kiện, danh sách provider/plugin, và không giao việc được từ giao diện.
+
+**Quyết định:**
+- Giữ nguyên nền tảng của UI v1 (HTML + ES modules phục vụ từ `apps/paosd/ui/`, không CDN, không `innerHTML`/`eval`, chỉ gọi `/v1/*`) và mở rộng thành 8 màn hình: Tổng quan, Công việc (có khung giao việc), Giải thích, Sản phẩm, Tri thức (có hỏi theo chủ đề), Bộ nhớ (5 tầng, TTL), Sự kiện, Hệ thống (provider + sức khỏe, capability, agent, workflow, plugin, chính sách, chi phí).
+- Thêm 3 endpoint CHỈ ĐỌC: `GET /v1/overview`, `GET /v1/registry?health=`, `GET /v1/policies`; `GET /v1/events?tail=N`; `expires_at` trong phản hồi memory. Logic gom số liệu nằm ở `apps/paosd/dashboard.py`, không ở `app.py`; Kernel không đổi.
+- "Cửa sổ app" = `paosctl app`: khởi động `paosd` nếu chưa chạy, rồi mở Edge/Chrome có sẵn với `--app=<url>` (không thanh địa chỉ); không có thì mở trình duyệt mặc định. `paosctl demo` nạp dữ liệu mẫu có nhãn `[demo]`, chỉ thêm.
+- Màn hình tự làm mới nhưng KHÔNG vẽ lại khi người dùng đang gõ vào ô nhập; khung giao việc là một phần tử dùng lại, không dựng lại mỗi lần làm mới.
+
+**Lý do:** không thêm dependency nào (không cần ADR dependency), không thêm tiến trình thứ hai, giữ nguyên cam kết local-first và bảo mật UI v1; cửa sổ app của Edge/Chrome đủ giống ứng dụng desktop.
+
+**Đã loại:** (1) `pywebview`/Electron/Tauri — thêm dependency nặng + bước build, không mang lại gì cần thiết cho 1 người dùng; (2) framework JS (React/Vue) — cần bước build và CDN/npm; (3) WebSocket/SSE — polling 2–3s đủ cho quy mô này, đơn giản hơn nhiều.
+
+**Hệ quả:** cửa sổ app cần Edge hoặc Chrome (Windows 10 có sẵn Edge); chưa có thông báo đẩy khi việc xong; chưa có pause/khôi phục phiên bản/playbook (BL-027); nội dung tri thức do Research Agent tạo chỉ có ý nghĩa khi có model thật (BL-029).
+
+---
+
 ## Backlog ADR (chưa quyết định, cần trước milestone tương ứng)
 
 | Dự kiến | Chủ đề | Cần trước |

@@ -1,12 +1,12 @@
 // Màn 2 — Explain (doc 10 §8): cây trace tương tác + Decision Record.
-import { api, h, empty, kv } from "./lib.js";
+import { intro, api, h, empty, kv } from "./lib.js";
 
 export async function render(root, ctx) {
   const pid = ctx.arg;
   const input = h("input", { type: "number", min: "1", placeholder: "PID", value: pid ?? "" });
   const go = () => { if (input.value) location.hash = `#explain/${input.value}`; };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
-  const head = h("div", {}, h("h2", {}, "Explain"), h("p", { class: "hint" }, "Nhập PID, hoặc bấm Explain ở màn Processes. Bấm một sự kiện để xem payload."),
+  const head = h("div", {}, ...intro("Giải thích", "Vì sao PAOS làm như vậy: toàn bộ sự kiện của một việc theo thứ tự, cùng các quyết định (chọn workflow, chọn provider) và lý do. Nhập PID hoặc bấm “Giải thích” ở màn Công việc."),
     h("p", {}, input, " ", h("button", { class: "btn", onclick: go }, "Xem")));
   if (!pid) { root.replaceChildren(head, empty("Chưa chọn Process.")); return; }
   const ex = await api(`/v1/processes/${pid}/explain`);

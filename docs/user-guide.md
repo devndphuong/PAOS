@@ -23,6 +23,26 @@ paosctl doctor
 # ✓ paosd OK tại http://127.0.0.1:8787
 ```
 
+### 1.1b Xem PAOS bằng giao diện (cửa sổ app, không cần terminal)
+
+```powershell
+paosctl app      # tự bật paosd nếu chưa chạy, rồi mở cửa sổ PAOS (Edge/Chrome ở chế độ app)
+paosctl demo     # (tùy chọn) nạp vài dữ liệu mẫu để các màn hình có gì để xem
+```
+
+Giao diện là trang web phục vụ ngay từ `paosd` tại `http://127.0.0.1:8787/` — chạy hoàn toàn trên máy, không CDN, không gửi dữ liệu đi đâu. 8 màn hình ở thanh bên:
+
+| Màn hình | Cho bạn thấy |
+|---|---|
+| **Tổng quan** | PAOS có đang chạy không, bao nhiêu việc đang chạy/đã xong/lỗi, số sự kiện, sản phẩm, tri thức, bộ nhớ, chi phí tháng; sơ đồ một yêu cầu đi qua các bước; việc và hoạt động mới nhất |
+| **Công việc** | Bảng tiến trình tự làm mới; **khung “Giao việc mới”** (tóm tắt văn bản, nghiên cứu chủ đề); nút Hủy; bấm số bất kỳ để xem vì sao |
+| **Giải thích** | Toàn bộ sự kiện của một việc theo thứ tự + các quyết định (chọn workflow/provider) và lý do |
+| **Sản phẩm** | Mọi thứ PAOS đã tạo; so sánh bản gốc với bản bạn sửa tay |
+| **Tri thức** | Hỏi “PAOS đã biết gì về…”, sở thích đã học, đồ thị tri thức kèm nguồn gốc từng liên kết, nút Quên |
+| **Bộ nhớ** | 5 tầng L0–L4, mục nào hết hạn lúc nào (L4 tự hết hạn), nút Quên |
+| **Sự kiện** | Nhật ký mọi việc PAOS làm, có lọc, bấm để xem chi tiết; sự kiện không giao được |
+| **Hệ thống** | Provider (có sẵn sàng không — ví dụ Ollama chưa bật sẽ báo rõ), capability, agent, workflow, plugin (bật/tắt), chính sách YAML, chi phí tháng |
+
 ### 1.2 Những gì dùng được hôm nay
 
 **Tóm tắt văn bản**

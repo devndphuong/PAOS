@@ -7,18 +7,22 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="bar">
-    <strong class="brand">PAOS</strong>
+  <aside class="side">
+    <div class="brand"><span class="logo">P</span><div><strong>PAOS</strong><small>chạy hoàn toàn trên máy bạn</small></div></div>
     <nav id="nav">
-      <a href="#processes" data-screen="processes">Processes</a>
-      <a href="#explain" data-screen="explain">Explain</a>
-      <a href="#projects" data-screen="projects">Projects</a>
-      <a href="#knowledge" data-screen="knowledge">Knowledge</a>
+      <a href="#overview" data-screen="overview"><i>◎</i> Tổng quan</a>
+      <a href="#processes" data-screen="processes"><i>▶</i> Công việc</a>
+      <a href="#explain" data-screen="explain"><i>?</i> Giải thích</a>
+      <a href="#projects" data-screen="projects"><i>▤</i> Sản phẩm</a>
+      <a href="#knowledge" data-screen="knowledge"><i>✦</i> Tri thức</a>
+      <a href="#memory" data-screen="memory"><i>◐</i> Bộ nhớ</a>
+      <a href="#events" data-screen="events"><i>≋</i> Sự kiện</a>
+      <a href="#system" data-screen="system"><i>⚙</i> Hệ thống</a>
     </nav>
-    <span id="status" class="status" title="Trạng thái kết nối tới paosd">…</span>
-  </header>
+    <div id="status" class="status" title="Trạng thái kết nối tới paosd">…</div>
+  </aside>
   <main id="view"></main>
-  <dialog id="why"><div id="why-body"></div><form method="dialog"><button>Đóng</button></form></dialog>
+  <dialog id="why"><div id="why-body"></div><form method="dialog"><button class="btn">Đóng</button></form></dialog>
   <script type="module" src="app.js"></script>
 </body>
 </html>

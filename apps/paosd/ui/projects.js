@@ -1,5 +1,5 @@
 // Màn 3 — Projects (doc 10 §8): xem artifact, so sánh phiên bản (supersedes).
-import { api, h, empty } from "./lib.js";
+import { intro, api, h, empty } from "./lib.js";
 
 export async function render(root, ctx) {
   const list = await api("/v1/artifacts?limit=200");
@@ -18,7 +18,6 @@ export async function render(root, ctx) {
     detail.replaceChildren(...parts);
   };
   const items = list.map((a) => h("li", { onclick: () => open(a) }, a.path, h("small", {}, `${a.type}${a.supersedes ? " · bản sửa" : ""}`)));
-  root.replaceChildren(h("h2", {}, "Projects"),
-    h("p", { class: "hint" }, "Artifact do các Process tạo ra. Khôi phục phiên bản cũ chưa có (BL-027)."),
+  root.replaceChildren(...intro("Sản phẩm", "Mọi thứ các việc đã tạo ra (kịch bản, tóm tắt, nghiên cứu…). Nếu bạn sửa tay một sản phẩm, bản gốc được giữ lại để so sánh. Khôi phục phiên bản cũ chưa có (BL-027)."),
     list.length === 0 ? empty("Chưa có artifact nào.") : h("div", { class: "cols" }, h("ul", { class: "list panel" }, ...items), detail));
 }

@@ -1,5 +1,5 @@
 // Màn 1 — Processes (doc 10 §8): bảng như Task Manager, làm mới liên tục.
-import { api, h, empty, fmtDuration, money, whyNumber, kv } from "./lib.js";
+import { api, h, empty, fmtDuration, money, whyNumber, kv, intro } from "./lib.js";
 
 const ACTIVE = new Set(["CREATED", "PLANNING", "QUEUED", "RUNNING", "WAITING", "PAUSED", "COMPENSATING"]);
 
@@ -18,32 +18,66 @@ async function costCell(p) {
   } catch { return "—"; }
 }
 
+const KINDS = {
+  summarize: { label: "Tóm tắt văn bản", hint: "Dán một đoạn văn bản; PAOS tóm tắt bằng provider local.", spec: (t) => ({ text: t }), ref: "agent:summarize.agent@1", intent: "summarize" },
+  research: { label: "Nghiên cứu chủ đề", hint: "Nhập chủ đề. Cần cài plugin paos_research (màn Hệ thống). Hỏi tri thức đã có trước, chỉ tìm mới khi chưa biết.", spec: (t) => ({ topic: t }), ref: null, intent: "research.topic" },
+};
+
+// Dựng MỘT lần rồi dùng lại: làm mới 2s không được xóa chữ người dùng đang gõ dở.
+let launcherBox = null;
+let launcherCtx = null;
+
+function launcher(ctx) {
+  launcherCtx = ctx;
+  if (launcherBox) return launcherBox;
+  const kind = h("select", {}, ...Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v.label)));
+  const text = h("textarea", { placeholder: "Nội dung / chủ đề…" });
+  const hint = h("p", { class: "hint" }, KINDS.summarize.hint);
+  const msg = h("span", { class: "hint" });
+  kind.addEventListener("change", () => { hint.textContent = KINDS[kind.value].hint; });
+  const go = async () => {
+    const k = KINDS[kind.value];
+    if (!text.value.trim()) { msg.textContent = "Hãy nhập nội dung."; return; }
+    try {
+      const body = { intent: k.intent, spec: k.spec(text.value.trim()), name: k.label.toLowerCase() };
+      if (k.ref) body.workflow_ref = k.ref;
+      const out = await api("/v1/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      msg.textContent = `Đã giao việc, PID ${out.pid}.`; text.value = ""; launcherCtx.refresh();
+    } catch (e) { msg.textContent = `Không giao được: ${e.message}`; }
+  };
+  launcherBox = h("div", { class: "panel", style: "margin-bottom:16px" }, h("h3", {}, "Giao việc mới"),
+    h("div", { class: "row" }, kind, h("button", { class: "btn primary", onclick: go }, "Giao việc"), msg), hint, text);
+  return launcherBox;
+}
+
 export async function render(root, ctx) {
   const processes = await api("/v1/processes");
-  if (processes.length === 0) { root.replaceChildren(h("h2", {}, "Processes"), empty("Chưa có Process nào. Chạy: paosctl run …")); return; }
+  const box = launcher(ctx);
+  if (processes.length === 0) { root.replaceChildren(...intro("Công việc", "Mỗi việc bạn giao là một tiến trình (Process) như trong Task Manager."), box, empty("Chưa có việc nào — giao việc đầu tiên ở khung trên.")); return; }
+  const pctOf = (p) => (p.state === "SUCCEEDED" ? 100 : Math.round(p.progress * 100));
   const rows = await Promise.all(processes.map(async (p) => h("tr", {},
     h("td", { class: "num" }, p.pid),
     h("td", {}, p.name),
     h("td", {}, h("span", { class: `pill ${p.state}` }, p.state)),
-    h("td", {}, whyNumber(`${Math.round(p.progress * 100)}%`, `Tiến độ của PID ${p.pid}`, async () => {
+    h("td", {}, whyNumber(`${pctOf(p)}%`, `Tiến độ của PID ${p.pid}`, async () => {
       const ex = await api(`/v1/processes/${p.pid}/explain`);
       const done = ex.trace.filter((e) => e.type.startsWith("task.") || e.type.startsWith("workflow.step"));
-      return h("div", {}, h("p", {}, `Tiến độ ${Math.round(p.progress * 100)}% tính từ các bước đã hoàn tất. ${done.length} sự kiện bước/task đã ghi:`),
+      return h("div", {}, h("p", {}, `Tiến độ ${pctOf(p)}% tính từ các bước đã hoàn tất. ${done.length} sự kiện bước/task đã ghi:`),
         h("ul", {}, ...done.map((e) => h("li", { class: "num" }, `${e.type} — ${JSON.stringify(e.payload.step_id ?? e.payload.task_id ?? "")}`))));
     })),
     h("td", {}, whyNumber(fmtDuration(p.started_at, p.ended_at), `Thời gian của PID ${p.pid}`, async () =>
       kv({ bat_dau: p.started_at, ket_thuc: p.ended_at, trang_thai: p.state, ma_loi: p.error_code }))),
     h("td", {}, await costCell(p)),
     h("td", {},
-      h("a", { class: "why", href: `#explain/${p.pid}` }, "Explain"), " ",
+      h("a", { class: "why", href: `#explain/${p.pid}` }, "Giải thích"), " ",
       ACTIVE.has(p.state) && h("button", { class: "btn danger", onclick: async () => {
         if (!confirm(`Hủy Process PID ${p.pid}?`)) return;
         await api(`/v1/processes/${p.pid}/cancel`, { method: "POST" });
         ctx.refresh();
-      } }, "Cancel")))));
+      } }, "Hủy")))));
   root.replaceChildren(
-    h("h2", {}, "Processes"),
-    h("p", { class: "hint" }, "Tự làm mới mỗi 2 giây. Bấm vào bất kỳ con số nào để xem vì sao. (Nút pause chưa có — API chưa hỗ trợ, xem BL-027.)"),
+    ...intro("Công việc", "Mỗi việc là một tiến trình (Process). Tự làm mới mỗi 2 giây. Bấm vào bất kỳ con số nào để xem vì sao. (Chưa có nút tạm dừng — BL-027.)"),
+    box,
     h("table", {}, h("tr", {}, ...["PID", "Tên", "Trạng thái", "Tiến độ", "Thời gian", "Chi phí", ""].map((t) => h("th", {}, t))), ...rows));
 }
 export const refreshMs = 2000;

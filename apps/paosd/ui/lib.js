@@ -55,3 +55,30 @@ export function whyNumber(label, title, explain) {
 export function kv(obj) {
   return h("pre", {}, JSON.stringify(obj, null, 2));
 }
+
+export function pill(text, kind = "") { return h("span", { class: `pill ${kind || text}` }, text); }
+
+export function table(headers, rows) {
+  return h("table", {}, h("tr", {}, ...headers.map((t) => h("th", {}, t))), ...rows);
+}
+
+export function intro(title, text) { return [h("h2", {}, title), h("p", { class: "lede" }, text)]; }
+
+export function shortTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("vi-VN");
+}
+
+export function bytes(n) {
+  if (n == null) return "—";
+  const u = ["B", "KB", "MB", "GB"]; let i = 0; let v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+
+export function duration(sec) {
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ${sec % 60}s`;
+  return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`;
+}

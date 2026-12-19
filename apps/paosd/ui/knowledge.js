@@ -1,5 +1,5 @@
 // Màn 4 — Knowledge (doc 10 §8): sở thích đã học, đồ thị tri thức, NÚT QUÊN.
-import { api, h, empty, kv, whyNumber } from "./lib.js";
+import { api, h, empty, kv, whyNumber, intro } from "./lib.js";
 
 export async function render(root, ctx) {
   const prefs = await api("/v1/memory?tier=L3&limit=100");
@@ -21,7 +21,20 @@ export async function render(root, ctx) {
       d.edges.length === 0 ? h("p", {}, "Chưa có cạnh nào.") : h("ul", { class: "tree" }, ...d.edges.map((e) =>
         h("li", {}, `${label(e.src)} —${e.rel}→ ${label(e.dst)} `, whyNumber(e.confidence.toFixed(2), `Nguồn gốc của cạnh ${e.rel}`, async () => kv(e.provenance))))));
   };
-  root.replaceChildren(h("h2", {}, "Knowledge"),
+  const q = h("input", { placeholder: "Hỏi PAOS đã biết gì về… (vd: MongoDB index)", style: "width:340px" });
+  const answer = h("div", {});
+  const ask = async () => {
+    if (!q.value.trim()) return;
+    const r = await api(`/v1/knowledge/search?topic=${encodeURIComponent(q.value.trim())}`);
+    answer.replaceChildren(r.matched_topics.length === 0
+      ? h("p", { class: "hint" }, "Chưa có tri thức nào về chủ đề này. Giao việc “Nghiên cứu chủ đề” để PAOS học.")
+      : h("div", { class: "panel" }, h("p", {}, `Chủ đề liên quan: ${r.matched_topics.map((t) => t.label).join(", ")}`),
+        h("ul", {}, ...r.findings.map((f) => h("li", {}, f.text, h("div", { class: "hint" },
+          `độ tin cậy ${f.confidence.toFixed(2)} · lấy lúc ${f.retrieved_at} · nguồn: ${f.sources.map((s) => s.title || s.url).join(", ")}`))))));
+  };
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter") ask(); });
+  root.replaceChildren(...intro("Tri thức", "Những gì PAOS đã học: sở thích của bạn (tự học từ cách bạn sửa) và đồ thị tri thức — mỗi liên kết ghi rõ nguồn gốc."),
+    h("h3", {}, "Hỏi theo chủ đề"), h("div", { class: "row" }, q, h("button", { class: "btn", onclick: ask }, "Hỏi")), answer,
     h("h3", {}, "Sở thích đã học"),
     prefs.length === 0 ? empty("Chưa học được sở thích nào.") : h("table", {}, h("tr", {}, ...["Khóa", "Nội dung", "Confidence", ""].map((t) => h("th", {}, t))), ...prefRows),
     h("h3", {}, "Đồ thị tri thức"),

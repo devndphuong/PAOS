@@ -610,3 +610,29 @@ def test_plugin_install_removes_temp_git_clone_but_keeps_local_source(
         == 0
     )
     assert mine.exists()
+
+
+def test_demo_seeds_data_visible_in_overview(runner: CliRunner, api_url: str) -> None:
+    result = runner.invoke(cli, ["--api-url", api_url, "demo"])
+    assert result.exit_code == 0, result.output
+    assert "Đã nạp dữ liệu mẫu" in result.output
+    body = httpx.get(f"{api_url}/v1/overview", timeout=10).json()
+    assert body["memory_by_tier"]["L4"]["expired"] == 1  # mục mẫu đã hết hạn để minh họa TTL
+    assert sum(body["processes_by_state"].values()) >= 3
+    listed = runner.invoke(cli, ["--api-url", api_url, "memory", "list", "--tier", "L4"])
+    assert "đã hết hạn" not in listed.output  # mục hết hạn không còn được liệt kê
+
+
+def test_app_command_does_not_start_second_daemon_when_alive(
+    runner: CliRunner, api_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import apps.paosctl.__main__ as cli_module  # noqa: PLC0415
+
+    opened: list[str] = []
+    monkeypatch.setattr(cli_module.webbrowser, "open", opened.append)
+    spawned: list[Any] = []
+    monkeypatch.setattr(cli_module.subprocess, "Popen", lambda *a, **k: spawned.append(a))
+    result = runner.invoke(cli, ["--api-url", api_url, "app", "--browser"])
+    assert result.exit_code == 0, result.output
+    assert opened == [api_url]
+    assert spawned == []  # daemon đã chạy → không khởi động thêm

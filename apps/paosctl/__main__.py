@@ -8,8 +8,11 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
+import webbrowser
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +108,126 @@ def run(ctx: click.Context, text: str, timeout: float) -> None:
     else:
         click.echo(f"Chưa xong sau {timeout}s (state={state}) — thử lại: paosctl status {pid}")
         raise SystemExit(1)
+
+
+_APP_URL_DEFAULT = "http://127.0.0.1:8787"
+_BROWSER_CANDIDATES = (
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+)
+
+
+def _daemon_alive(url: str) -> bool:
+    try:
+        return httpx.get(f"{url}/v1/health", timeout=1.5).json().get("status") == "ok"
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+@cli.command("app")
+@click.option(
+    "--browser/--window", default=False, help="Mở trong trình duyệt thường thay vì cửa sổ app."
+)
+@click.pass_context
+def open_app(ctx: click.Context, browser: bool) -> None:
+    """Mở giao diện PAOS (khởi động paosd nếu chưa chạy). Mặc định: cửa sổ app riêng, không thanh
+    địa chỉ — dùng Edge/Chrome có sẵn ở chế độ `--app`, không cài thêm gì. Mọi thứ chỉ ở máy bạn."""
+    url = ctx.obj["api_url"]
+    if not _daemon_alive(url):
+        click.echo("paosd chưa chạy — đang khởi động…")
+        flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0  # DETACHED | NEW_GROUP
+        subprocess.Popen(
+            [sys.executable, "-m", "apps.paosd"],
+            creationflags=flags,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+        for _ in range(40):
+            time.sleep(0.5)
+            if _daemon_alive(url):
+                break
+        else:
+            click.echo("✗ paosd không lên được sau 20s — chạy `python -m apps.paosd` để xem lỗi.")
+            raise SystemExit(1)
+    exe = next((c for c in _BROWSER_CANDIDATES if Path(c).is_file()), None)
+    if exe and not browser:
+        subprocess.Popen([exe, f"--app={url}"])  # noqa: S603
+        click.echo(f"✓ Đã mở cửa sổ PAOS ({url})")
+    else:
+        webbrowser.open(url)
+        click.echo(f"✓ Đã mở {url} trong trình duyệt")
+
+
+_DEMO_TEXTS = (
+    "PAOS là hệ điều hành AI cá nhân chạy cục bộ. Nó dùng Python, FastAPI và SQLite để lưu mọi thứ "
+    "trên máy của bạn, không gửi dữ liệu ra ngoài.",
+    "Để tăng tốc truy vấn trong MongoDB, hãy tạo compound index và đặt trường so sánh bằng trước "
+    "trường khoảng. Redis có thể làm bộ đệm phía trước.",
+    "Docker giúp đóng gói ứng dụng cùng môi trường. Với dữ liệu quan trọng, hãy sao lưu "
+    "volume định kỳ và kiểm tra việc khôi phục.",
+)
+
+
+@cli.command()
+@click.option("--timeout", default=60.0, show_default=True)
+@click.pass_context
+def demo(ctx: click.Context, timeout: float) -> None:
+    """Nạp DỮ LIỆU MẪU để giao diện có gì để xem: vài việc tóm tắt, vài mục bộ nhớ (kể cả một mục L4
+    đã hết hạn để thấy TTL). Mọi mục mẫu có chữ [demo]. Chỉ thêm, không xóa/sửa dữ liệu hiện có."""
+    now = datetime.now(UTC)
+    items = [
+        {
+            "tier": "L3",
+            "kind": "preference",
+            "key": "demo.pref.duration_sec",
+            "content": "[demo] Video ngắn ~60 giây",
+            "confidence": 0.8,
+        },
+        {
+            "tier": "L3",
+            "kind": "preference",
+            "key": "demo.pref.language",
+            "content": "[demo] Ưu tiên tiếng Việt",
+            "confidence": 0.9,
+        },
+        {
+            "tier": "L4",
+            "kind": "web_snippet",
+            "key": "https://docs.example/demo-con-han",
+            "content": "[demo] Đoạn trích còn hạn 3 ngày",
+            "expires_at": (now + timedelta(days=3)).isoformat(),
+        },
+        {
+            "tier": "L4",
+            "kind": "web_snippet",
+            "key": "https://docs.example/demo-het-han",
+            "content": "[demo] Đoạn trích ĐÃ hết hạn (sẽ bị dọn khi khởi động lại)",
+            "expires_at": (now - timedelta(days=1)).isoformat(),
+        },
+    ]
+    with _client(ctx) as client:
+        _post(client, "/v1/memory/import", json={"items": items})
+        pids = []
+        for i, text in enumerate(_DEMO_TEXTS, start=1):
+            body = {
+                "intent": "summarize",
+                "spec": {"text": text},
+                "name": f"[demo] tóm tắt {i}",
+                "workflow_ref": _SUMMARIZE_WORKFLOW_REF,
+            }
+            pids.append(_post(client, "/v1/jobs", json=body).json()["pid"])
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            states = [_get(client, f"/v1/processes/{pid}").json()["state"] for pid in pids]
+            if all(st in _TERMINAL_STATES for st in states):
+                break
+            time.sleep(0.3)
+    click.echo(
+        f"✓ Đã nạp dữ liệu mẫu ({len(items)} mục nhớ, {len(pids)} việc). Mở giao diện: paosctl app"
+    )
 
 
 @cli.command()

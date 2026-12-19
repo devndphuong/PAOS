@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, ArtifactStore
 from apps.paosd.cost_engine import CostEngine
+from apps.paosd.dashboard import build_overview, build_registry, read_policies
 from apps.paosd.decision_engine import DecisionEngine
 from apps.paosd.knowledge_provider import query_topic
 from apps.paosd.knowledge_store import KGEdge, KGNode, KnowledgeStore
@@ -198,6 +199,7 @@ class MemoryItemResponse(BaseModel):
     created_at: str
     last_used_at: str | None
     promotion: str
+    expires_at: str | None = None
     score: float | None = None
     matched_via: str | None = None
 
@@ -393,6 +395,7 @@ def _memory_item_response(
         created_at=item.created_at,
         last_used_at=item.last_used_at,
         promotion=decide_promotion(item.confidence).value,
+        expires_at=item.expires_at,
         score=score,
         matched_via=matched_via,
     )
@@ -535,7 +538,9 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         return _to_response(updated)
 
     @app.get("/v1/events", response_model=list[EventResponse])
-    async def list_events(pid: int | None = None, since_seq: int = 0) -> list[EventResponse]:
+    async def list_events(
+        pid: int | None = None, since_seq: int = 0, tail: int | None = None
+    ) -> list[EventResponse]:
         process_id: str | None = None
         if pid is not None:
             process = await manager.get_by_pid(pid)
@@ -543,6 +548,8 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
                 raise HTTPException(status_code=404, detail=f"Process pid={pid} không tồn tại")
             process_id = process.process_id
         trace = await events.events_since(since_seq, process_id)
+        if tail is not None:  # `tail=N` → N event MỚI NHẤT (giao diện Sự kiện, ADR-0037)
+            trace = trace[-max(tail, 0) :] if tail else []
         return [_to_event_response(e) for e in trace]
 
     @app.get("/v1/events/dead-letters", response_model=list[DeadLetterResponse])
@@ -836,6 +843,23 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
             skipped=result.skipped,
             plugins_not_installed=result.plugins_not_installed,
         )
+
+    @app.get("/v1/overview")
+    async def overview() -> dict[str, Any]:
+        """Số liệu tổng quan cho màn hình đầu tiên của giao diện (ADR-0037) — chỉ đọc."""
+        monthly = await monthly_report()
+        return await build_overview(store, registry, workspace_root, monthly.model_dump())
+
+    @app.get("/v1/registry")
+    async def registry_view(health: bool = False) -> dict[str, Any]:
+        """Capability / provider / agent / workflow / plugin đang nạp. `health=true` hỏi sức khỏe
+        từng provider (timeout 2s mỗi cái) — mặc định tắt để trang mở nhanh."""
+        return await build_registry(registry, with_health=health)
+
+    @app.get("/v1/policies")
+    async def policies() -> dict[str, str]:
+        """Nội dung `policies/*.yaml` (chỉ đọc; sửa file là có hiệu lực ngay, hot reload)."""
+        return read_policies()
 
     @app.get("/v1/health")
     async def health() -> dict[str, str]:

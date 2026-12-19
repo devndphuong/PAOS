@@ -8,6 +8,7 @@ vĩnh viễn (2 vòng lặp không chia sẻ được các primitive này). Asyn
 trong CÙNG vòng lặp với test nên không có vấn đề này.
 """
 
+import re
 import shutil
 import subprocess
 import sys
@@ -747,3 +748,56 @@ async def test_knowledge_search_endpoint_returns_findings_with_sources(
 
     empty = (await client.get("/v1/knowledge/search", params={"topic": "kubernetes"})).json()
     assert empty["matched_topics"] == [] and empty["findings"] == []
+
+
+async def test_overview_registry_policies_endpoints(client: httpx.AsyncClient) -> None:
+    """Giao diện Tổng quan/Hệ thống (ADR-0037): chỉ đọc, đủ các trường UI cần."""
+    await client.post("/v1/jobs", json={"intent": "x", "name": "a", "workflow_ref": "agent:y@1"})
+    o = (await client.get("/v1/overview")).json()
+    for key in (
+        "events",
+        "artifacts",
+        "kg_nodes",
+        "memory_by_tier",
+        "recent_events",
+        "system",
+        "monthly",
+    ):
+        assert key in o
+    assert o["events"] >= 1
+    assert o["recent_events"][0]["seq"] >= o["recent_events"][-1]["seq"]  # mới nhất trước
+    assert o["system"]["workspace"]
+    assert o["monthly"]["currency"]
+
+    reg = (await client.get("/v1/registry")).json()  # không health: nhanh, không gọi provider
+    assert {c["id"] for c in reg["capabilities"]} >= {"text.generate"}
+    stub = next(p for p in reg["providers"] if p["id"] == "stub.deterministic")
+    assert "text.generate@1" in stub["implements"]
+    assert "health" not in stub
+
+    pol = (await client.get("/v1/policies")).json()
+    assert "routing" in pol
+    assert "version" in pol["routing"]
+
+
+async def test_events_tail_returns_newest_n(client: httpx.AsyncClient) -> None:
+    for i in range(3):
+        await client.post(
+            "/v1/jobs", json={"intent": "x", "name": f"t{i}", "workflow_ref": "agent:y@1"}
+        )
+    everything = (await client.get("/v1/events")).json()
+    tail = (await client.get("/v1/events", params={"tail": 2})).json()
+    assert [e["seq"] for e in tail] == [e["seq"] for e in everything[-2:]]
+    assert (await client.get("/v1/events", params={"tail": 0})).json() == []
+
+
+def test_ui_has_a_screen_for_each_nav_entry() -> None:
+    """Mỗi mục thanh bên phải có module JS và được đăng ký trong app.js (không có link chết)."""
+    ui = _REPO_ROOT / "apps" / "paosd" / "ui"
+    index = (ui / "index.html").read_text(encoding="utf-8")
+    app_js = (ui / "app.js").read_text(encoding="utf-8")
+    screens = re.findall(r'data-screen="(\w+)"', index)
+    assert len(screens) >= 8
+    for name in screens:
+        assert (ui / f"{name}.js").is_file(), name
+        assert f"./{name}.js" in app_js, name
