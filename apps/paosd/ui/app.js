@@ -19,10 +19,17 @@ let generation = 0;
 // Đang gõ vào ô nhập thì KHÔNG vẽ lại (làm mới tự động sẽ xóa chữ đang gõ).
 const typing = () => root.contains(document.activeElement) && ["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement.tagName);
 
+// Đang phát video/âm thanh thì không làm mới.
+const playing = () => [...root.querySelectorAll("video, audio")].some((m) => !m.paused && !m.ended);
+
 async function show(auto = false) {
-  if (auto === true && typing()) { timer = setTimeout(() => show(true), 1000); return; }
+  if (auto === true && (typing() || playing())) { timer = setTimeout(() => show(true), 1000); return; }
   const [name = "overview", arg] = location.hash.slice(1).split("/");
   const screen = SCREENS[name] ?? overview;
+  if (auto === true && screen.changed && !(await screen.changed().catch(() => true))) {
+    timer = setTimeout(() => show(true), screen.refreshMs);
+    return;
+  }
   for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("active", a.dataset.screen === name);
   const mine = ++generation;
   const ctx = { arg, refresh: () => show() };
@@ -42,12 +49,15 @@ async function show(auto = false) {
 addEventListener("hashchange", () => show());
 show();
 
-// Nút tắt hệ thống: dừng êm paosd (POST /v1/restart?stop_only=true), rồi báo cách bật lại.
+// Nút tắt TOÀN BỘ: mọi paosd ở mọi cổng + Ollama (POST /v1/shutdown-all, ADR-0040).
 document.getElementById("power").addEventListener("click", async () => {
-  if (!confirm("Tắt PAOS? Các việc đang chạy sẽ dừng. Bật lại bằng lệnh: paosctl app")) return;
-  try { await fetch("/v1/restart?stop_only=true", { method: "POST" }); } catch { /* đã tắt */ }
+  if (!confirm("Tắt TOÀN BỘ PAOS (mọi cổng, cả Ollama)? Việc đang chạy sẽ dừng. Bật lại bằng: paosctl app")) return;
+  try {
+    const res = await fetch("/v1/shutdown-all", { method: "POST", headers: { "x-paos-action": "shutdown-all" } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch (e) { alert(`Không tắt được: ${e.message}. Hãy chạy file TatPAOS.cmd.`); return; }
   clearTimeout(timer); generation++;
-  root.replaceChildren(h("div", { class: "empty" }, h("h2", {}, "PAOS đã tắt"),
-    h("p", {}, "Toàn bộ dữ liệu đã được ghi an toàn. Để bật lại, chạy trong PowerShell:"), h("code", {}, "paosctl app")));
+  root.replaceChildren(h("div", { class: "empty" }, h("h2", {}, "Đang tắt toàn bộ PAOS"),
+    h("p", {}, "Sau vài giây không còn gì chạy ở cổng nào. Để bật lại, chạy file BatPAOS.cmd hoặc lệnh:"), h("code", {}, "paosctl app")));
   statusEl.textContent = "● đã tắt"; statusEl.className = "status err";
 });

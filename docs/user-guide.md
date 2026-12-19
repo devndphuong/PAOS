@@ -69,6 +69,16 @@ Một câu lệnh: `paosctl video "Giới thiệu PAOS là gì" --open` → in �
 
 **Ra `video.txt` thay vì `video.mp4`?** paosd đang chạy là bản cũ (hoặc thiếu công cụ). `paosctl app` tự phát hiện bản cũ và bật lại; bản quá cũ không tự tắt được thì lệnh in ra cách tắt tay.
 
+**Dùng ảnh sản phẩm / clip người thật của bạn:** màn Công việc → Tạo video → khung "Ảnh sản phẩm / clip" → chọn file, xem trước, bấm "Chọn" theo đúng thứ tự cảnh → Giao việc. PAOS không tự tạo người thật.
+
+```mermaid
+flowchart LR
+  U[Ảnh / clip của bạn] --> K[(Kho media)] --> P[Xem trước, chọn thứ tự]
+  P --> R[ffmpeg: ảnh chuyển động + clip + giọng đọc + phụ đề] --> V[video.mp4]
+```
+
+**Tắt toàn bộ:** nút "■ Tắt toàn bộ", file `TatPAOS.cmd`, hoặc `paosctl killall` (mọi cổng, cả Ollama; `--keep-ollama` để giữ). Bật lại: `BatPAOS.cmd` hoặc `paosctl app`.
+
 Thiếu công cụ nào thì bước đó tự rơi về bản stub (chạy được nhưng không có file thật) — màn **Hệ thống** cho thấy provider nào đang sẵn sàng. Kịch bản hay hay dở tùy model: không có Ollama thì kịch bản chỉ là chữ lặp lại của stub.
 
 **Tắt hệ thống:** nút **■ Tắt PAOS** ở góc thanh bên, hoặc `paosctl stop` (dừng êm, ghi xong dữ liệu mới thoát). Bật lại: `paosctl app`. `paosctl stop --restart` để khởi động lại.

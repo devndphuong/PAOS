@@ -1,5 +1,6 @@
 // Màn 1 — Processes (doc 10 §8): bảng như Task Manager, làm mới liên tục.
 import { api, h, empty, fmtDuration, money, whyNumber, kv, intro, table } from "./lib.js";
+import { mediaPicker, pickedMedia } from "./media.js";
 
 const ACTIVE = new Set(["CREATED", "PLANNING", "QUEUED", "RUNNING", "WAITING", "PAUSED", "COMPENSATING"]);
 
@@ -19,7 +20,7 @@ async function costCell(p) {
 }
 
 const KINDS = {
-  video: { label: "Tạo video", hint: "Nhập chủ đề/ý tưởng. PAOS lập kế hoạch → viết kịch bản → ảnh + giọng đọc + phụ đề → dựng video. Ra file .mp4 thật có hình, giọng đọc tiếng Việt và phụ đề (mất khoảng 1-3 phút). Xem và tải ở màn Sản phẩm.", spec: (t) => ({ text: t }), ref: null, intent: "video.create" },
+  video: { label: "Tạo video", hint: "Nhập chủ đề/ý tưởng. PAOS lập kế hoạch → viết kịch bản → ảnh + giọng đọc + phụ đề → dựng video. Ra file .mp4 thật có hình, giọng đọc tiếng Việt và phụ đề (mất khoảng 1-3 phút). Xem và tải ở màn Sản phẩm.", spec: (t) => (pickedMedia().length ? { text: t, media: pickedMedia() } : { text: t }), ref: null, intent: "video.create" },
   summarize: { label: "Tóm tắt văn bản", hint: "Dán một đoạn văn bản; PAOS tóm tắt bằng provider local.", spec: (t) => ({ text: t }), ref: "agent:summarize.agent@1", intent: "summarize" },
   research: { label: "Nghiên cứu chủ đề", hint: "Nhập chủ đề. Cần cài plugin paos_research (màn Hệ thống). Hỏi tri thức đã có trước, chỉ tìm mới khi chưa biết.", spec: (t) => ({ topic: t }), ref: null, intent: "research.topic" },
 };
@@ -35,7 +36,8 @@ function launcher(ctx) {
   const text = h("textarea", { placeholder: "Nội dung / chủ đề…" });
   const hint = h("p", { class: "hint" }, KINDS.video.hint);
   const msg = h("span", { class: "hint" });
-  kind.addEventListener("change", () => { hint.textContent = KINDS[kind.value].hint; });
+  const picker = mediaPicker();
+  kind.addEventListener("change", () => { hint.textContent = KINDS[kind.value].hint; picker.hidden = kind.value !== "video"; });
   const go = async () => {
     const k = KINDS[kind.value];
     if (!text.value.trim()) { msg.textContent = "Hãy nhập nội dung."; return; }
@@ -47,12 +49,21 @@ function launcher(ctx) {
     } catch (e) { msg.textContent = `Không giao được: ${e.message}`; }
   };
   launcherBox = h("div", { class: "panel", style: "margin-bottom:16px" }, h("h3", {}, "Giao việc mới"),
-    h("div", { class: "row" }, kind, h("button", { class: "btn primary", onclick: go }, "Giao việc"), msg), hint, text);
+    h("div", { class: "row" }, kind, h("button", { class: "btn primary", onclick: go }, "Giao việc"), msg), hint, text, picker);
   return launcherBox;
+}
+
+let drawn = "";
+const signature = (list) => list.map((p) => `${p.pid}:${p.state}:${p.progress}`).join("|");
+// Đang có việc chạy thì vẽ lại (đồng hồ thời gian nhảy); đứng yên thì không đụng màn hình.
+export async function changed() {
+  const list = await api("/v1/processes");
+  return list.some((p) => ACTIVE.has(p.state)) || signature(list) !== drawn;
 }
 
 export async function render(root, ctx) {
   const processes = await api("/v1/processes");
+  drawn = signature(processes);
   const box = launcher(ctx);
   if (processes.length === 0) { root.replaceChildren(...intro("Công việc", "Mỗi việc bạn giao là một tiến trình (Process) như trong Task Manager."), box, empty("Chưa có việc nào — giao việc đầu tiên ở khung trên.")); return; }
   const pctOf = (p) => (p.state === "SUCCEEDED" ? 100 : Math.round(p.progress * 100));

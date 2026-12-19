@@ -27,7 +27,7 @@ from click.testing import CliRunner
 
 from apps.paosctl import __main__ as ctl
 from apps.paosctl.__main__ import cli
-from apps.paosd import build_id
+from apps.paosd import build_id, killswitch
 from apps.paosd.memory_store import MemoryStore
 from apps.paosd.wiring import Daemon, build_daemon
 from providers.stub_embed.adapter import _embed
@@ -695,3 +695,14 @@ def test_stale_daemon_is_detected_by_build_id(
     assert ctl._stale_daemon(api_url) is False
     monkeypatch.setattr(build_id, "current", lambda: "ma-nguon-moi-hon")
     assert ctl._stale_daemon(api_url) is True
+
+
+def test_killall_dry_run_lists_without_killing(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    procs = [killswitch.Proc(999999, 1, "python.exe", "python -m apps.paosd")]
+    monkeypatch.setattr(killswitch, "list_processes", lambda: procs)
+    monkeypatch.setattr(killswitch, "kill", lambda _: pytest.fail("dry-run không được tắt gì"))
+    result = runner.invoke(cli, ["killall", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "sẽ tắt PID 999999" in result.output

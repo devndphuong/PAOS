@@ -210,3 +210,23 @@ async def _persist_via_store(store: StateStore, artifact: Artifact) -> None:
         )
 
     await store.write(_insert)
+
+
+async def test_user_media_is_used_instead_of_generating_images(tmp_path: Path) -> None:
+    photo, clip = tmp_path / "anh.JPG", tmp_path / "nguoi.mp4"
+    photo.write_bytes(b"jpg")
+    clip.write_bytes(b"mp4")
+
+    async def _no_call(*args: object, **kwargs: object) -> tuple[dict, str | None]:
+        raise AssertionError("có tư liệu của người dùng thì không gọi image.generate")
+
+    agent = ImageAgent()
+    await agent.initialize(_bare_ctx(tmp_path, call_capability=_no_call))
+    plan = await agent.think({"script": "x", "media": [str(photo), str(clip)]})
+    result = await agent.execute(plan)
+    assert [i["kind"] for i in result.data["images"]] == ["photo", "clip"]
+    artifacts = await agent.publish(result)
+    assert [(Path(a.path).name, a.mime) for a in artifacts] == [
+        ("scene_0.jpg", "image/jpeg"),
+        ("scene_1.mp4", "video/mp4"),
+    ]

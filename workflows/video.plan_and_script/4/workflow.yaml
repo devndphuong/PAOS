@@ -1,0 +1,50 @@
+# version=4 (ADR-0040): nhận thêm `media` — ảnh/clip của người dùng làm cảnh quay thay cho
+# thẻ chữ. Các version 1-3 giữ nguyên (đóng băng, doc 04 §6).
+id: video.plan_and_script
+version: 4
+description: >
+  UC1 end-to-end offline (doc 01 §3): Planning -> Script -> media song song
+  -> Render. Toàn bộ provider hôm nay là stub/local (chưa cần ComfyUI/edge-
+  tts/ffmpeg cài sẵn) — xem docs/environment-baseline.md.
+inputs:
+  text: {type: string, required: true}
+  media: {type: array, required: false}  # ảnh/clip của người dùng (ADR-0040)
+
+steps:
+  - id: plan
+    kind: agent
+    ref: planning.agent@1
+    with: {text: "${inputs.text}"}
+
+  - id: script
+    kind: agent
+    ref: script.agent@1
+    with: {plan: "${steps.plan.output.plan}"}
+
+  - id: media
+    kind: parallel
+    steps:
+      - id: image
+        kind: agent
+        ref: image.agent@1
+        with: {script: "${steps.script.output.text}", media: "${inputs.media}"}
+        required: false
+      - id: voice
+        kind: agent
+        ref: voice.agent@1
+        with: {script: "${steps.script.output.text}"}
+      - id: subtitle
+        kind: agent
+        ref: subtitle.agent@1
+        with: {script: "${steps.script.output.text}"}
+
+  - id: render
+    kind: agent
+    ref: render.agent@1
+    with:
+      images: "${steps.media.image.output.images}"
+      voice: "${steps.media.voice.output.audio}"
+      subtitle: "${steps.media.subtitle.output.text}"
+
+outputs:
+  video: "${steps.render.output.video}"

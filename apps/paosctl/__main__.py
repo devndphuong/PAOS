@@ -282,6 +282,31 @@ def stop(ctx: click.Context, restart: bool) -> None:
     raise click.ClickException("paosd chưa tắt sau 10s — thử lại, hoặc đóng tiến trình python.")
 
 
+@cli.command("killall")
+@click.option("--keep-ollama", is_flag=True, help="Giữ Ollama chạy (nếu việc khác còn dùng).")
+@click.option("--dry-run", is_flag=True, help="Chỉ liệt kê những gì sẽ bị tắt.")
+def killall(keep_ollama: bool, dry_run: bool) -> None:
+    """Tắt TOÀN BỘ PAOS: mọi paosd ở mọi cổng, ffmpeg/Piper đang chạy và Ollama."""
+    from apps.paosd import killswitch  # noqa: PLC0415
+
+    targets = killswitch.select_targets(
+        killswitch.list_processes(), os.getpid(), ollama=not keep_ollama
+    )
+    if not targets:
+        click.echo("Không có gì đang chạy.")
+        return
+    for p in targets:
+        click.echo(f"  {'sẽ tắt' if dry_run else 'tắt'} PID {p.pid} {p.name}")
+    if dry_run:
+        return
+    left = killswitch.kill(targets)
+    if left:
+        raise click.ClickException(
+            f"Còn {len(left)} tiến trình chưa tắt được: {[p.pid for p in left]}"
+        )
+    click.echo("✓ Đã tắt toàn bộ PAOS. Bật lại: paosctl app")
+
+
 @cli.group("config")
 def config_group() -> None:
     """Xem/đổi nơi lưu dữ liệu và các đường dẫn (ADR-0038). Đổi xong cần khởi động lại paosd."""
@@ -368,6 +393,17 @@ def _replace_stale_daemon(url: str) -> None:
     )
 
 
+def _ensure_ollama() -> None:
+    """`killall` tắt cả Ollama — bật lại khi mở app, nếu không kịch bản sẽ rơi về bản giả lập."""
+    from apps.paosd import killswitch  # noqa: PLC0415
+
+    try:
+        httpx.get("http://localhost:11434/api/tags", timeout=1.5)
+    except httpx.HTTPError:
+        if killswitch.start_ollama():
+            click.echo("Đang bật Ollama…")
+
+
 @cli.command("app")
 @click.option(
     "--browser/--window", default=False, help="Mở trong trình duyệt thường thay vì cửa sổ app."
@@ -379,6 +415,7 @@ def open_app(ctx: click.Context, browser: bool) -> None:
     url = ctx.obj["api_url"]
     if _daemon_alive(url) and _stale_daemon(url):
         _replace_stale_daemon(url)
+    _ensure_ollama()
     if not _daemon_alive(url):
         click.echo("paosd chưa chạy — đang khởi động…")
         flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0  # DETACHED | NEW_GROUP

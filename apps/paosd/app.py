@@ -19,6 +19,8 @@ from apps.paosd.data_routes import register_data_routes
 from apps.paosd.decision_engine import DecisionEngine
 from apps.paosd.knowledge_provider import query_topic
 from apps.paosd.knowledge_store import KGEdge, KGNode, KnowledgeStore
+from apps.paosd.media_routes import register_media_routes
+from apps.paosd.media_store import MediaError, MediaStore
 from apps.paosd.memory_retriever import MemoryRetriever, RetrievedMemory
 from apps.paosd.memory_store import MemoryItem, MemoryStore
 from apps.paosd.plugin_manager import PluginManager, PluginSummary
@@ -458,6 +460,8 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     app = FastAPI(title="paosd")
     artifacts = ArtifactStore(store, workspace_root)
     register_data_routes(app, artifacts, workspace_root)
+    media = MediaStore(workspace_root)
+    register_media_routes(app, media)
     memory_store = MemoryStore(store, events)
     knowledge_store = KnowledgeStore(store, events)
     memory_retriever = MemoryRetriever(store, memory_store, runner.router, knowledge_store)
@@ -470,6 +474,10 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     @app.post("/v1/jobs", response_model=CreateJobResponse)
     async def create_job(body: CreateJobRequest) -> CreateJobResponse:
         try:
+            spec = media.resolve_spec(body.spec)
+        except MediaError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
             workflow_ref = body.workflow_ref
             selection = None
             if workflow_ref is None:
@@ -477,15 +485,13 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
                 # §1.1 bước 1-3). Chấm điểm TRƯỚC khi process_id tồn tại — ghi
                 # Decision Record (bước 5) chỉ sau khi manager.create() xong,
                 # xem docstring apps/paosd/decision_engine.py.
-                selection = await decision_engine.choose_workflow(
-                    intent=body.intent, spec=body.spec
-                )
+                selection = await decision_engine.choose_workflow(intent=body.intent, spec=spec)
                 # Runner chỉ đi đường DAG khi workflow_ref có tiền tố "workflow:" (runner.py);
                 # Decision Record vẫn lưu dạng trần `<id>@<version>` (selection.chosen.ref).
                 workflow_ref = f"workflow:{selection.chosen.ref}"
             process = await manager.create(
                 intent=body.intent,
-                spec=body.spec,
+                spec=spec,
                 name=body.name,
                 workflow_ref=workflow_ref,
                 priority=body.priority,

@@ -20,7 +20,7 @@ import httpx
 import pytest
 import yaml
 
-from apps.paosd import config
+from apps.paosd import config, killswitch
 from apps.paosd.app import create_app
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.decision_engine import DecisionEngine
@@ -719,7 +719,7 @@ async def test_job_without_workflow_ref_gets_workflow_prefix_from_decision_engin
     registry._workflows_dir = _REPO_ROOT / "workflows"
     created = (await client.post("/v1/jobs", json={"intent": "video.create", "name": "v"})).json()
     process = (await client.get(f"/v1/processes/{created['pid']}")).json()
-    assert process["workflow_ref"] == "workflow:video.plan_and_script@3"
+    assert process["workflow_ref"] == "workflow:video.plan_and_script@4"
 
 
 async def test_knowledge_search_endpoint_returns_findings_with_sources(
@@ -865,3 +865,30 @@ async def test_artifact_raw_location_and_binary(
     assert (await client.get("/v1/artifacts/art_t")).json()["content"] == "xin chào"
     assert (await client.get("/v1/artifacts/art_bad/raw")).status_code == 400  # chặn thoát thư mục
     assert (await client.get("/v1/artifacts/khong-co/raw")).status_code == 404
+
+
+async def test_media_upload_preview_and_job_validation(client: httpx.AsyncClient) -> None:
+    up = await client.put("/v1/media/anh-1.png", content=b"png-bytes")
+    assert up.status_code == 200
+    assert [m["name"] for m in (await client.get("/v1/media")).json()] == ["anh-1.png"]
+    assert (await client.get("/v1/media/anh-1.png/raw")).content == b"png-bytes"
+    assert (await client.put("/v1/media/x.exe", content=b"1")).status_code == 400
+    bad = await client.post(
+        "/v1/jobs",
+        json={"intent": "video.create", "name": "v", "spec": {"text": "t", "media": ["C:/x.png"]}},
+    )
+    assert bad.status_code == 400
+    assert (await client.delete("/v1/media/anh-1.png")).status_code == 200
+    assert (await client.get("/v1/media/anh-1.png/raw")).status_code == 404
+
+
+async def test_shutdown_all_requires_header(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr(killswitch, "spawn_killall", lambda: calls.append(1))
+    assert (await client.post("/v1/shutdown-all")).status_code == 403
+    assert calls == []
+    ok = await client.post("/v1/shutdown-all", headers={"X-PAOS-Action": "shutdown-all"})
+    assert ok.json() == {"status": "stopping"}
+    assert calls == [1]

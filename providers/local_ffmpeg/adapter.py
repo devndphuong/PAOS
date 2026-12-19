@@ -1,6 +1,7 @@
 """LocalFfmpegAdapter — DỰNG VIDEO THẬT (.mp4, H.264 + AAC, 1280x720) bằng ffmpeg trên máy.
 
-Ghép: các ảnh cảnh (chia đều thời lượng giọng đọc) + file giọng đọc + phụ đề ĐỐT VÀO hình.
+Ghép: các cảnh (chia đều thời lượng giọng đọc) + file giọng đọc + phụ đề ĐỐT VÀO hình. Cảnh là
+ảnh của người dùng (phóng/thu nhẹ), clip của người dùng (lặp nếu ngắn) hoặc thẻ chữ.
 Phụ đề do provider phụ đề ước lượng theo tốc độ đọc trung bình nên khi dựng được CO GIÃN lại cho
 khớp thời lượng THẬT của giọng đọc. Không có ảnh (chế độ degraded, LOC-05) → nền trơn có chữ."""
 
@@ -54,39 +55,81 @@ def rescale_srt(srt: str, target_sec: float) -> str:
     return _TS.sub(lambda m: _fmt(_to_sec(m) * factor), srt)
 
 
-def _build(ffmpeg: str, work: Path, images: list[Path], audio: Path, dur: float) -> list[str]:
+def _input_args(scene: tuple[Path, str], per: float) -> list[str]:
+    path, kind = scene
+    if kind == "clip":  # lặp lại nếu clip ngắn hơn thời lượng cảnh
+        return ["-stream_loop", "-1", "-t", f"{per:.3f}", "-i", path.name]
+    if kind == "photo":  # 1 khung hình, zoompan sinh ra chuyển động
+        return ["-i", path.name]
+    return ["-loop", "1", "-t", f"{per:.3f}", "-i", path.name]
+
+
+def _fit_blurred(i: int, width: int, height: int) -> str:
+    """Đặt trọn khung hình gốc lên nền chính nó được làm mờ: ảnh dọc/vuông không bị cắt mất
+    sản phẩm, cũng không có viền đen."""
+    return (
+        f"[{i}:v]split[a{i}][b{i}];"
+        f"[a{i}]scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},boxblur=24:2,eq=brightness=-0.12[bg{i}];"
+        f"[b{i}]scale={width}:{height}:force_original_aspect_ratio=decrease[fg{i}];"
+        f"[bg{i}][fg{i}]overlay=(W-w)/2:(H-h)/2"
+    )
+
+
+def _scene_filter(i: int, kind: str, per: float) -> str:
+    tail = f"setsar=1,format=yuv420p,trim=duration={per:.3f},setpts=PTS-STARTPTS[v{i}]"
+    if kind == "clip":
+        return f"{_fit_blurred(i, _W, _H)},fps={_FPS},{tail}"
+    if kind == "photo":
+        # Dựng khung ở độ phân giải gấp đôi rồi mới zoom: zoompan không bị rung hình.
+        frames = max(2, round(per * _FPS) + 1)
+        step = 0.12 / frames  # phóng tối đa ~12% trong suốt cảnh
+        zoom = f"1+{step:.6f}*on" if i % 2 == 0 else f"1.12-{step:.6f}*on"  # xen kẽ vào/ra
+        return (
+            f"{_fit_blurred(i, _W * 2, _H * 2)},"
+            f"zoompan=z='{zoom}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+            f":s={_W}x{_H}:fps={_FPS},{tail}"
+        )
+    return (
+        f"[{i}:v]scale={_W}:{_H}:force_original_aspect_ratio=decrease,"
+        f"pad={_W}:{_H}:(ow-iw)/2:(oh-ih)/2,fps={_FPS},{tail}"
+    )
+
+
+def _build(
+    ffmpeg: str, work: Path, scenes: list[tuple[Path, str]], audio: Path, dur: float
+) -> list[str]:
     cmd = [ffmpeg, "-y", "-v", "error"]
-    n = max(len(images), 1)
+    n = max(len(scenes), 1)
     per = dur / n
-    if images:
-        for img in images:
-            cmd += ["-loop", "1", "-t", f"{per:.3f}", "-i", img.name]
+    if scenes:
+        for scene in scenes:
+            cmd += _input_args(scene, per)
     else:
         cmd += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", f"color=c=0x16213e:s={_W}x{_H}"]
     cmd += ["-i", audio.name]
-    scale = (
-        f"scale={_W}:{_H}:force_original_aspect_ratio=decrease,"
-        f"pad={_W}:{_H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={_FPS},format=yuv420p"
-    )
-    parts = [f"[{i}:v]{scale}[v{i}]" for i in range(n)]
+    kinds = [kind for _, kind in scenes] or ["card"]
+    parts = [_scene_filter(i, kind, per) for i, kind in enumerate(kinds)]
     chain = "".join(f"[v{i}]" for i in range(n))
     parts.append(f"{chain}concat=n={n}:v=1:a=0[vc]")
     parts.append(f"[vc]subtitles=sub.srt:force_style='{_STYLE}'[v]")
     cmd += ["-filter_complex", ";".join(parts), "-map", "[v]", "-map", f"{n}:a"]
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
+    # Khóa khung mỗi 2 giây: tua/xem trên trình duyệt mượt, không phải chờ.
+    cmd += ["-g", str(_FPS * 2)]
     cmd += ["-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", "video.mp4"]
     return cmd
 
 
-def _collect_images(items: list[dict[str, Any]], work: Path) -> list[Path]:
-    images: list[Path] = []
-    for i, img in enumerate(items):
-        src = Path(img["path"]) if img.get("path") else None
+def _collect_scenes(items: list[dict[str, Any]], work: Path) -> list[tuple[Path, str]]:
+    scenes: list[tuple[Path, str]] = []
+    for i, item in enumerate(items):
+        src = Path(item["path"]) if item.get("path") else None
         if src is not None and src.is_file():
-            dst = work / f"img{i}{src.suffix}"
+            dst = work / f"img{i}{src.suffix.lower()}"
             shutil.copyfile(src, dst)
-            images.append(dst)
-    return images
+            scenes.append((dst, str(item.get("kind") or "card")))
+    return scenes
 
 
 class LocalFfmpegAdapter:
@@ -116,12 +159,12 @@ class LocalFfmpegAdapter:
         audio = work / "audio.wav"
         shutil.copyfile(voice["path"], audio)
         dur = float(voice["duration_sec"])
-        images = await asyncio.to_thread(_collect_images, payload.get("images") or [], work)
+        scenes = await asyncio.to_thread(_collect_scenes, payload.get("images") or [], work)
         (work / "sub.srt").write_text(
             rescale_srt(payload["subtitle"]["text"], dur), encoding="utf-8"
         )
         code, err = await asyncio.to_thread(
-            mc.run, _build(ffmpeg, work, images, audio, dur), cwd=work, timeout=900
+            mc.run, _build(ffmpeg, work, scenes, audio, dur), cwd=work, timeout=900
         )
         out = work / "video.mp4"
         if code != 0 or not out.is_file():
@@ -134,7 +177,7 @@ class LocalFfmpegAdapter:
             "video": {
                 "path": str(out),
                 "duration_sec": dur,
-                "image_count": len(images),
+                "image_count": len(scenes),
                 "bytes": out.stat().st_size,
             },
             "meta": {"engine": "ffmpeg", "deterministic": False},

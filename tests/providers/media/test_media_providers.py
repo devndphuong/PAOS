@@ -4,6 +4,7 @@ tests/conftest.py đặt PAOS_STUB_ONLY=1 (test luôn dùng stub); ở đây ch�
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
 from pathlib import Path
 
@@ -103,3 +104,40 @@ async def test_render_without_real_voice_file_fails_cleanly(real_media: None) ->
             {"voice": {"duration_sec": 3.0}, "subtitle": {"text": "x"}},
             None,  # type: ignore[arg-type]
         )
+
+
+def _ffmpeg(*args: str) -> None:
+    ffmpeg = mc.find_tool("ffmpeg")
+    assert ffmpeg is not None
+    subprocess.run([ffmpeg, "-y", "-v", "error", *args], check=True)  # noqa: S603
+
+
+@needs_ffmpeg
+async def test_render_from_user_photo_and_clip(real_media: None, tmp_path: Path) -> None:
+    wav, photo, clip = tmp_path / "v.wav", tmp_path / "anh.jpg", tmp_path / "nguoi.mp4"
+    await asyncio.to_thread(_ffmpeg, "-f", "lavfi", "-i", "sine=duration=4", str(wav))
+    # ảnh DỌC và clip VUÔNG, ngắn hơn thời lượng cảnh
+    await asyncio.to_thread(
+        _ffmpeg, "-f", "lavfi", "-i", "testsrc=s=600x900", "-frames:v", "1", str(photo)
+    )
+    await asyncio.to_thread(
+        _ffmpeg, "-f", "lavfi", "-i", "testsrc2=s=480x480:d=1", "-pix_fmt", "yuv420p", str(clip)
+    )
+    out = await LocalFfmpegAdapter().invoke(
+        "video.render@1",
+        {
+            "images": [{"path": str(photo), "kind": "photo"}, {"path": str(clip), "kind": "clip"}],
+            "voice": {"path": str(wav), "duration_sec": 4.0},
+            "subtitle": {"text": "1\n00:00:00,000 --> 00:00:02,000\nXin chào\n"},
+        },
+        None,  # type: ignore[arg-type]
+    )
+    ffprobe = mc.find_tool("ffprobe")
+    assert ffprobe is not None
+    probe = [ffprobe, "-v", "error", "-show_entries", "stream=width,height,duration"]
+    info = await asyncio.to_thread(
+        subprocess.check_output, [*probe, "-of", "csv=p=0", out["video"]["path"]], text=True
+    )
+    width, height, duration = info.splitlines()[0].split(",")
+    assert (width, height) == ("1280", "720")
+    assert 3.8 < float(duration) < 4.3  # hai cảnh mỗi cảnh đủ 2s, clip 1s được lặp

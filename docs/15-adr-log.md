@@ -633,3 +633,15 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 **ADR-0017/0018 đã chốt (P-M8-0, 2026-08-16)** — xem đầy đủ ở trên, đúng lúc cần trước M8.
 
 **Về thứ tự số:** ADR-0015→0020 được đánh số trước (đặt chỗ khi backlog được nhận diện) nhưng quyết định sau, đúng lúc milestone cần. ADR-0021→0024 lại được **quyết định sớm hơn** — chúng là các quyết định kỹ thuật bắt buộc phải chốt ngay ở Ngày 0 để M0 có nền để đứng ([doc 18 §3](18-day0-implementation-playbook.md)), nên số ADR không đơn điệu theo thời gian chốt. Số ADR chỉ là định danh duy nhất, không phải thứ tự thời gian — đọc **Trạng thái** và ngày để biết cái nào đã Accepted.
+
+## ADR-0040 — Video từ tư liệu của người dùng, nút tắt toàn bộ (2026-12-19)
+
+**Bối cảnh:** video chỉ có thẻ chữ; người dùng muốn thấy người thật và sản phẩm, xem trước trước khi agent xử lý. Trình phát bị quay tròn vì màn Sản phẩm vẽ lại mỗi 5 giây. Nút "Tắt PAOS" chỉ tắt một paosd ở một cổng.
+
+**Quyết định:**
+- Kho `<data_dir>/media/` (ảnh JPG/PNG/WEBP, clip MP4/MOV/WEBM). `PUT /v1/media/{tên}` nhận thân thô — không thêm dependency. Job chỉ nhận TÊN file; paosd tự đổi thành đường dẫn, từ chối đường dẫn tùy ý.
+- Workflow `video.plan_and_script@4` thêm đầu vào `media`; có tư liệu thì image agent dùng nó thay cho thẻ chữ. ffmpeg: ảnh đặt trọn trên nền mờ và phóng/thu nhẹ; clip lặp nếu ngắn, bỏ tiếng gốc.
+- UI chỉ vẽ lại khi dữ liệu đổi, không bao giờ khi đang phát.
+- `paosctl killall`, `POST /v1/shutdown-all` (bắt buộc header `X-PAOS-Action`), `TatPAOS.cmd`/`BatPAOS.cmd`: tắt mọi paosd ở mọi cổng, tiến trình con và Ollama; `paosctl app` bật lại Ollama.
+
+**Giới hạn:** PAOS không sinh người thật bằng AI — GTX 1050 4GB không đủ, dịch vụ ngoài trái local-first. Model viết kịch bản không nhìn thấy nội dung ảnh; thứ tự cảnh do người dùng chọn. Chưa nhận HEIC. Ollama bản desktop vẫn tự khởi động cùng Windows.

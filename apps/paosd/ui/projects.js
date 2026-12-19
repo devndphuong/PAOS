@@ -45,8 +45,16 @@ async function view(a, list, byId, detail) {
   detail.replaceChildren(...parts);
 }
 
+let drawn = "";
+const signature = (list) => list.map((a) => a.artifact_id).join("|");
+// Chỉ vẽ lại khi có sản phẩm mới: vẽ lại sẽ tạo trình phát mới và video chạy lại từ đầu.
+export async function changed() {
+  return signature(await api("/v1/artifacts?limit=200")) !== drawn;
+}
+
 export async function render(root, ctx) {
   const [all, procs] = await Promise.all([api("/v1/artifacts?limit=200"), api("/v1/processes")]);
+  drawn = signature(all);
   const byProc = new Map(procs.map((p) => [p.process_id, p]));
   const filterPid = ctx.arg ? Number(ctx.arg) : null;
   const list = filterPid ? all.filter((a) => byProc.get(a.process_id)?.pid === filterPid) : all;

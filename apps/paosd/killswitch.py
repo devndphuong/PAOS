@@ -1,0 +1,122 @@
+"""Tắt TOÀN BỘ PAOS (ADR-0040): mọi paosd ở mọi cổng, tiến trình con của chúng (ffmpeg, Piper)
+và Ollama (cổng 11434). Chỉ dùng stdlib — PowerShell/CIM trên Windows, `ps` ở nơi khác."""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+_PAOSD = re.compile(r'(-m\s+apps\.paosd(\s|$))|([\\/]paosd(\.exe|-script\.py)?"?(\s|$))')
+_PAOSD_HOSTS = ("python", "paosd")
+_OLLAMA_HOSTS = ("ollama", "llama-server")
+_PS_COLUMNS = 4  # pid, ppid, tên, dòng lệnh
+_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+_DETACHED = (0x00000008 | 0x00000200) if sys.platform == "win32" else 0  # DETACHED | NEW_GROUP
+
+
+@dataclass(frozen=True)
+class Proc:
+    pid: int
+    ppid: int
+    name: str
+    cmdline: str
+
+
+def list_processes() -> list[Proc]:
+    if sys.platform == "win32":
+        script = (
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+            "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,"
+            "CommandLine | ConvertTo-Csv -NoTypeInformation"
+        )
+        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
+        out = subprocess.run(  # noqa: S603
+            cmd, capture_output=True, timeout=60, check=True, creationflags=_NO_WINDOW
+        ).stdout.decode("utf-8", errors="replace")
+        rows = list(csv.reader(io.StringIO(out)))[1:]
+    else:
+        out = subprocess.run(
+            ["ps", "-eo", "pid=,ppid=,comm=,args="],  # noqa: S607
+            capture_output=True,
+            timeout=60,
+            check=True,
+        ).stdout.decode("utf-8", errors="replace")
+        rows = [line.split(None, 3) for line in out.splitlines()]
+    return [Proc(int(r[0]), int(r[1]), r[2], r[3]) for r in rows if len(r) == _PS_COLUMNS]
+
+
+def select_targets(procs: list[Proc], me: int, *, ollama: bool = True) -> list[Proc]:
+    """paosd + mọi tiến trình con/cháu + (tùy chọn) Ollama. Không bao giờ chọn chính mình."""
+    chosen: dict[int, Proc] = {}
+    for p in procs:
+        name = p.name.lower()
+        is_paosd = name.startswith(_PAOSD_HOSTS) and _PAOSD.search(p.cmdline) is not None
+        if is_paosd or (ollama and name.startswith(_OLLAMA_HOSTS)):
+            chosen[p.pid] = p
+    grew = True
+    while grew:
+        grew = False
+        for p in procs:
+            if p.ppid in chosen and p.pid not in chosen and p.pid != me:
+                chosen[p.pid] = p
+                grew = True
+    chosen.pop(me, None)
+    return list(chosen.values())
+
+
+def kill(targets: list[Proc]) -> list[Proc]:
+    """Tắt từng tiến trình; trả về những cái KHÔNG tắt được (đã tự thoát thì coi là xong)."""
+    for p in targets:
+        if sys.platform == "win32":
+            subprocess.run(  # noqa: S603
+                ["taskkill", "/F", "/PID", str(p.pid)],  # noqa: S607
+                capture_output=True,
+                timeout=30,
+                check=False,
+                creationflags=_NO_WINDOW,
+            )
+        else:
+            try:
+                os.kill(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    alive = {p.pid for p in list_processes()}
+    return [p for p in targets if p.pid in alive]
+
+
+def spawn_killall() -> None:
+    """Chạy `paosctl killall` tách rời — sống tiếp sau khi chính paosd này bị tắt."""
+    subprocess.Popen(
+        [sys.executable, "-m", "apps.paosctl", "killall"],
+        cwd=Path(__file__).resolve().parents[2],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=_DETACHED | _NO_WINDOW,
+        close_fds=True,
+    )
+
+
+def start_ollama() -> bool:
+    """Bật lại Ollama sau khi đã tắt toàn bộ (nếu máy có cài). True = đã gọi lệnh bật."""
+    exe = shutil.which("ollama")
+    if exe is None:
+        local = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+        exe = str(local) if local.is_file() else None
+    if exe is None:
+        return False
+    subprocess.Popen(  # noqa: S603
+        [exe, "serve"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=(0x00000200 | _NO_WINDOW) if sys.platform == "win32" else 0,
+        close_fds=True,
+    )
+    return True
