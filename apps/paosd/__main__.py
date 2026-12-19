@@ -12,6 +12,7 @@ import uvicorn
 from apps.paosd import config
 from apps.paosd.wiring import build_daemon
 
+_GRACEFUL_SEC = 3
 _HOST = "127.0.0.1"
 _restart_requested = False
 
@@ -21,7 +22,17 @@ async def _run() -> None:
     config.apply_to_environment(cfg)
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     daemon = await build_daemon(cfg.db_path, workspace_root=cfg.data_dir)
-    server = uvicorn.Server(uvicorn.Config(daemon.app, host=_HOST, port=cfg.port, log_level="info"))
+    server = uvicorn.Server(
+        uvicorn.Config(
+            daemon.app,
+            host=_HOST,
+            port=cfg.port,
+            log_level="info",
+            # Trình duyệt đang giữ video (tạm dừng) không bao giờ tự đóng kết nối: quá hạn này
+            # thì cắt, nếu không tiến trình đã đóng cổng mà vẫn sống mãi.
+            timeout_graceful_shutdown=_GRACEFUL_SEC,
+        )
+    )
 
     def _request_exit(restart: bool) -> None:
         global _restart_requested  # noqa: PLW0603
