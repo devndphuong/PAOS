@@ -545,3 +545,23 @@ def test_plugin_disable_enable_round_trip(runner: CliRunner, api_url: str, tmp_p
     )
     assert result_enable.exit_code == 0
     assert "✓ Đã bật paos.plugin.demo" in result_enable.output
+
+
+def test_export_then_import_round_trip(runner: CliRunner, api_url: str, tmp_path: Path) -> None:
+    exported = runner.invoke(cli, ["--api-url", api_url, "export"])
+    assert exported.exit_code == 0
+    assert "✓ Đã xuất -> exports" in exported.output
+    folders = list((tmp_path / "workspace" / "exports").iterdir())
+    assert len(folders) == 1
+    assert (folders[0] / "README.md").is_file()
+
+    imported = runner.invoke(cli, ["--api-url", api_url, "import", str(folders[0])])
+    assert imported.exit_code == 0
+    assert "✓ Đã nạp" in imported.output
+
+
+def test_import_foreign_directory_fails_clean(
+    runner: CliRunner, api_url: str, tmp_path: Path
+) -> None:
+    result = runner.invoke(cli, ["--api-url", api_url, "import", str(tmp_path)])
+    assert result.exit_code != 0

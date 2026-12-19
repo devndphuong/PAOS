@@ -19,6 +19,7 @@ from apps.paosd.memory_retriever import MemoryRetriever, RetrievedMemory
 from apps.paosd.memory_store import MemoryItem, MemoryStore
 from apps.paosd.plugin_manager import PluginManager, PluginSummary
 from apps.paosd.runner import Runner
+from apps.paosd.workspace_export import ExportFormatError, WorkspaceExporter
 from kernel import clock
 from kernel.errors import PaosError
 from kernel.events.bus import EventBus, EventEnvelope
@@ -135,6 +136,26 @@ class ArtifactSummaryResponse(BaseModel):
     path: str
     created_at: str
     supersedes: str | None
+
+
+class WorkspaceExportResponse(BaseModel):
+    path: str
+    table_rows: dict[str, int]
+    memory_items: int
+    artifact_files: int
+    plugins: list[str]
+
+
+class WorkspaceImportRequest(BaseModel):
+    source: str
+
+
+class WorkspaceImportResponse(BaseModel):
+    memory_items: int
+    rows_added: dict[str, int]
+    artifact_files: int
+    skipped: list[str]
+    plugins_not_installed: list[str]
 
 
 class ExplainResponse(BaseModel):
@@ -444,7 +465,9 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
                 selection = await decision_engine.choose_workflow(
                     intent=body.intent, spec=body.spec
                 )
-                workflow_ref = selection.chosen.ref
+                # Runner chỉ đi đường DAG khi workflow_ref có tiền tố "workflow:" (runner.py);
+                # Decision Record vẫn lưu dạng trần `<id>@<version>` (selection.chosen.ref).
+                workflow_ref = f"workflow:{selection.chosen.ref}"
             process = await manager.create(
                 intent=body.intent,
                 spec=body.spec,
@@ -766,6 +789,38 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         except PaosError as exc:
             raise HTTPException(status_code=404, detail=exc.to_dict()) from exc
         return {"plugin_id": plugin_id, "status": "disabled"}
+
+    workspace_exporter = WorkspaceExporter(store, memory_store, knowledge_store, workspace_root)
+
+    @app.post("/v1/workspace/export", response_model=WorkspaceExportResponse)
+    async def export_workspace() -> WorkspaceExportResponse:
+        """P-M8-5, ADR-0035 — ghi thư mục xuất định dạng mở vào `workspace/exports/`.
+        Không nhận đường dẫn từ client (không có bề mặt path traversal)."""
+        result = await workspace_exporter.export()
+        return WorkspaceExportResponse(
+            path=result.path.relative_to(workspace_root).as_posix(),
+            table_rows=result.table_rows,
+            memory_items=result.memory_items,
+            artifact_files=result.artifact_files,
+            plugins=result.plugins,
+        )
+
+    @app.post("/v1/workspace/import", response_model=WorkspaceImportResponse)
+    async def import_workspace(body: WorkspaceImportRequest) -> WorkspaceImportResponse:
+        """P-M8-5 — nạp lại memory/KG/artifact từ 1 thư mục xuất. `source` là đường dẫn
+        trên CHÍNH máy này (daemon chỉ nghe 127.0.0.1, ADR-0021 — cùng mức tin cậy với
+        việc chạy `paosctl`); đường dẫn artifact BÊN TRONG bản xuất được chặn `..`."""
+        try:
+            result = await workspace_exporter.import_dir(Path(body.source))
+        except ExportFormatError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return WorkspaceImportResponse(
+            memory_items=result.memory_items,
+            rows_added=result.rows_added,
+            artifact_files=result.artifact_files,
+            skipped=result.skipped,
+            plugins_not_installed=result.plugins_not_installed,
+        )
 
     @app.get("/v1/health")
     async def health() -> dict[str, str]:

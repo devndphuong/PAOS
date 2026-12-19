@@ -394,6 +394,42 @@ def memory_forget(ctx: click.Context, memory_id: str, yes: bool) -> None:
     click.echo(f"✓ Đã quên {memory_id} — không thể khôi phục")
 
 
+@cli.command("export")
+@click.pass_context
+def export_workspace(ctx: click.Context) -> None:
+    """Xuất TOÀN BỘ workspace ra thư mục định dạng mở (JSON/JSONL/Markdown) — đọc được
+    bằng tay, không cần PAOS (POR-01). Ghi vào workspace/exports/."""
+    with _client(ctx) as client:
+        body = _post(client, "/v1/workspace/export").json()
+    click.echo(f"✓ Đã xuất -> {body['path']}")
+    click.echo(
+        f"  {body['memory_items']} ký ức · {body['artifact_files']} file artifact · "
+        f"{sum(body['table_rows'].values())} dòng dữ liệu · {len(body['plugins'])} plugin"
+    )
+    click.echo("  Mở README.md trong thư mục đó để biết cách đọc bằng tay.")
+
+
+@cli.command("import")
+@click.argument("export_dir", type=click.Path(exists=True, file_okay=False))
+@click.pass_context
+def import_workspace(ctx: click.Context, export_dir: str) -> None:
+    """Nạp lại memory, đồ thị tri thức, artifact từ 1 thư mục đã `paosctl export`.
+    Không ghi đè dữ liệu có sẵn; lịch sử process/event KHÔNG nạp lại; plugin không tự cài."""
+    with _client(ctx) as client:
+        body = _post(
+            client, "/v1/workspace/import", json={"source": str(Path(export_dir).resolve())}
+        ).json()
+    click.echo(f"✓ Đã nạp {body['memory_items']} ký ức, {body['artifact_files']} file artifact")
+    for table, count in body["rows_added"].items():
+        click.echo(f"  {table}: +{count} dòng mới")
+    for note in body["skipped"]:
+        click.echo(f"  ⚠ bỏ qua {note}")
+    for plugin in body["plugins_not_installed"]:
+        click.echo(
+            f"  plugin '{plugin}' có trong bản xuất, cài bằng: paosctl plugin install <thư mục>"
+        )
+
+
 @memory.command("export")
 @click.pass_context
 def memory_export(ctx: click.Context) -> None:

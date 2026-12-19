@@ -138,6 +138,8 @@ Phạm vi: Cost Engine (estimate/record/budget 3 tầng) · Energy Engine (GPU/C
 
 ## M8 — Plugin System & UI (4 tuần)
 
+**Phạm vi lát cắt đã hoàn tất (P-M8-0 → P-M8-5), 2026-12-19.** 4/5 tiêu chí exit đạt; tiêu chí "0 dòng sửa Kernel" KHÔNG đạt (ADR-0033) và được giữ mở có chủ đích — không đóng bằng cách hạ chuẩn.
+
 Phạm vi: plugin loader + sandbox subprocess · quyền + duyệt · hot reload · Plugin thứ hai (Document) · Web UI 4 màn hình · export/import workspace.
 
 **Exit criteria**
@@ -145,7 +147,7 @@ Phạm vi: plugin loader + sandbox subprocess · quyền + duyệt · hot reload
 - [x] Plugin crash → Kernel sống, có `plugin.crashed` (P-M8-1 — `kernel/plugin/process.py`, tự restart tối đa 3 lần)
 - [x] Plugin vượt quyền khai báo → bị chặn, tự disable (P-M8-2 — CHỈ `spend.max_per_job` enforce được thật; `fs`/`network`/`exec` dừng ở khai báo, xem docs/backlog.md BL-025)
 - [x] UI hiển thị Process thời gian thực + explain click được (P-M8-4 — `apps/paosd/ui/`, polling 2s; Tiến độ/Thời gian/Chi phí/confidence/provenance đều bấm ra lý do; chưa có pause/khôi phục/playbook, xem BL-027, ADR-0034)
-- [ ] `paosctl export` → mở được toàn bộ bằng tay, không cần PAOS
+- [x] `paosctl export` → mở được toàn bộ bằng tay, không cần PAOS (P-M8-5 — thư mục JSON/JSONL/JSON-LD/Markdown + artifact nguyên bản; test đọc bằng stdlib thuần; `paosctl import` nạp lại memory/KG/artifact, ADR-0035)
 
 ---
 

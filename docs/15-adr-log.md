@@ -519,6 +519,25 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 
 ---
 
+## ADR-0035 — Export/Import workspace: thư mục định dạng mở, import chỉ nạp tri thức + sản phẩm
+**Trạng thái:** Accepted · 2026-12-19
+
+**Bối cảnh:** P-M8-5. Tiêu chí M8: "`paosctl export` → mở được toàn bộ bằng tay, không cần PAOS" (POR-01/02/05). Đã có `memory export/import` (JSON) và `knowledge export` (JSON-LD) rời nhau.
+
+**Quyết định:**
+- `paosctl export` (`POST /v1/workspace/export`) ghi MỘT THƯ MỤC `workspace/exports/paos-export-<UTC>/`: `manifest.json` (format `paos-export`, version 1), `README.md` (cách đọc bằng tay), `memory.json`, `knowledge.jsonld`, `data/<bảng>.jsonl` (14 bảng, mỗi dòng 1 JSON), `artifacts/` (file nguyên bản, giữ đường dẫn), `plugins/` (mã plugin). Không nén, không mã hóa. Endpoint không nhận đường dẫn từ client.
+- `paosctl import <thư-mục>` (`POST /v1/workspace/import`) chỉ NẠP LẠI: memory (upsert như `memory import`), `kg_nodes`/`kg_edges`/`artifacts`/`artifact_edits` (`INSERT OR IGNORE` theo khóa chính — không ghi đè, chạy 2 lần không đổi gì) và file artifact chưa tồn tại. Cột lạ bị bỏ (chỉ cột có trong schema thật), mọi chuỗi qua `redact_deep` (SEC-01 không có đường tắt), đường dẫn artifact chứa `..` hoặc tuyệt đối bị bỏ qua và báo lại.
+- KHÔNG nạp lại lịch sử (process, event, task, chi phí, quyết định, audit): chỉ để đọc, vì nạp lại sẽ đụng PID/khóa chính của daemon đang chạy và làm sai Decision Engine học từ outcome. KHÔNG tự cài plugin: đó là mã thực thi, phải qua `paosctl plugin install` (duyệt quyền, ADR-0018) — import chỉ liệt kê tên.
+- `source` của import là đường dẫn trên CHÍNH máy (daemon nghe 127.0.0.1, ADR-0021), cùng mức tin cậy với việc chạy `paosctl`.
+
+**Lý do:** thư mục thuần JSON/Markdown đáp ứng POR-02 mà không thêm dependency; chia "nạp lại" và "chỉ đọc" theo rủi ro thay vì cố khôi phục trạng thái daemon nguyên vẹn (việc đó là copy thư mục `workspace/`, POR-05).
+
+**Đã loại:** (1) gói `.zip`/`.tar` — thêm bước giải nén, người dùng tự nén được; (2) khôi phục nguyên trạng DB (processes/events) — xung đột khóa, sai lệch học máy; (3) tự cài plugin khi import — vòng qua duyệt quyền; (4) tải file lên qua HTTP — artifact lớn (video) làm phình JSON.
+
+**Hệ quả:** vector memory không xuất (BLOB, dẫn xuất được) — sau import cần embed lại để truy hồi ngữ nghĩa. Bản xuất chứa dữ liệu cá nhân dạng rõ (README nhắc).
+
+---
+
 ## Backlog ADR (chưa quyết định, cần trước milestone tương ứng)
 
 | Dự kiến | Chủ đề | Cần trước |

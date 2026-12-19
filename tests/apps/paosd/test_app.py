@@ -693,3 +693,28 @@ def test_ui_javascript_modules_parse() -> None:
             check=False,
         )
         assert result.returncode == 0, f"{path.name}: {result.stderr}"
+
+
+async def test_workspace_export_then_import_endpoints(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    exported = (await client.post("/v1/workspace/export")).json()
+    assert exported["path"].startswith("exports/paos-export-")
+    source = tmp_path / "workspace" / exported["path"]
+    assert (source / "manifest.json").is_file()
+    again = await client.post("/v1/workspace/import", json={"source": str(source)})
+    assert again.status_code == 200
+    assert again.json()["rows_added"]["artifacts"] == 0
+    bad = await client.post("/v1/workspace/import", json={"source": str(tmp_path)})
+    assert bad.status_code == 400
+
+
+async def test_job_without_workflow_ref_gets_workflow_prefix_from_decision_engine(
+    client: httpx.AsyncClient, registry: Registry
+) -> None:
+    """Hồi quy: Decision Engine chọn `<id>@<ver>` nhưng Runner chỉ chạy DAG với tiền tố
+    `workflow:` — thiếu thì Process luôn FAILED (NOT_FOUND agent)."""
+    registry._workflows_dir = _REPO_ROOT / "workflows"
+    created = (await client.post("/v1/jobs", json={"intent": "video.create", "name": "v"})).json()
+    process = (await client.get(f"/v1/processes/{created['pid']}")).json()
+    assert process["workflow_ref"] == "workflow:video.plan_and_script@3"

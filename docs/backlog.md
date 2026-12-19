@@ -178,6 +178,12 @@
 **Hiện trạng:** doc 10 §8 liệt "nút pause/cancel/explain", "khôi phục", "playbook vận hành". UI v1 chỉ có cancel/explain, xem + so sánh phiên bản artifact, sở thích + KG + nút quên. Chưa có: API pause Process; API khôi phục artifact đúng nghĩa (dùng `/edited` sẽ bị tính là sửa tay); dữ liệu playbook. Bảng Processes gọi `/v1/processes/{pid}/cost` cho từng dòng mỗi 2 giây.
 **Điều kiện trả nợ:** pause khi Process có ca dùng thật cần tạm dừng (PAUSED đã có trong state machine) · khôi phục khi thêm endpoint riêng không ghi `artifact_edits` · polling N+1 khi >50 Process hoặc thấy lag.
 
+### BL-028 · Import workspace không nạp lại lịch sử, vector memory, plugin
+
+**Phát sinh:** P-M8-5 (2026-12-19), ADR-0035.
+**Hiện trạng:** bản xuất có đủ process/event/chi phí/quyết định/audit để ĐỌC, nhưng `paosctl import` chỉ nạp memory, KG, artifact. Vector memory không xuất → sau import phải embed lại mới truy hồi ngữ nghĩa được. Plugin phải cài lại bằng `paosctl plugin install`. Không có lệnh "embed lại" riêng.
+**Điều kiện trả nợ:** có ca dùng thật cần chuyển lịch sử sang máy khác (hiện chuyển máy = copy thư mục `workspace/`, POR-05) · hoặc khi cần lệnh re-embed.
+
 ---
 
 ## Mục chưa phân loại
