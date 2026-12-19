@@ -1,5 +1,5 @@
 // Màn 4 — Knowledge (doc 10 §8): sở thích đã học, đồ thị tri thức, NÚT QUÊN.
-import { api, h, empty, kv, whyNumber, intro } from "./lib.js";
+import { api, h, empty, kv, whyNumber, intro, table } from "./lib.js";
 
 export async function render(root, ctx) {
   const prefs = await api("/v1/memory?tier=L3&limit=100");
@@ -36,7 +36,7 @@ export async function render(root, ctx) {
   root.replaceChildren(...intro("Tri thức", "Những gì PAOS đã học: sở thích của bạn (tự học từ cách bạn sửa) và đồ thị tri thức — mỗi liên kết ghi rõ nguồn gốc."),
     h("h3", {}, "Hỏi theo chủ đề"), h("div", { class: "row" }, q, h("button", { class: "btn", onclick: ask }, "Hỏi")), answer,
     h("h3", {}, "Sở thích đã học"),
-    prefs.length === 0 ? empty("Chưa học được sở thích nào.") : h("table", {}, h("tr", {}, ...["Khóa", "Nội dung", "Confidence", ""].map((t) => h("th", {}, t))), ...prefRows),
+    prefs.length === 0 ? empty("Chưa học được sở thích nào.") : table(["Khóa", "Nội dung", "Độ tin cậy", ""], prefRows),
     h("h3", {}, "Đồ thị tri thức"),
     nodes.length === 0 ? empty("Đồ thị còn trống.") : h("div", { class: "cols" },
       h("ul", { class: "list panel" }, ...nodes.map((n) => h("li", { onclick: () => openNode(n) }, n.label, h("small", {}, n.type)))), detail),

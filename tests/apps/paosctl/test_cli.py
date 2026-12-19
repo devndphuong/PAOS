@@ -636,3 +636,20 @@ def test_app_command_does_not_start_second_daemon_when_alive(
     assert result.exit_code == 0, result.output
     assert opened == [api_url]
     assert spawned == []  # daemon đã chạy → không khởi động thêm
+
+
+def test_config_set_show_reset(
+    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAOS_CONFIG", str(tmp_path / "c.json"))
+    monkeypatch.delenv("PAOS_DATA_DIR", raising=False)
+    target = str(tmp_path / "DB")
+    assert runner.invoke(cli, ["config", "set", "data_dir", target]).exit_code == 0
+    shown = runner.invoke(cli, ["config", "show"])
+    assert target in shown.output
+    assert "[file]" in shown.output
+    bad = runner.invoke(cli, ["config", "set", "data_dir", "tuong/doi"])
+    assert bad.exit_code != 0
+    assert "tuyệt đối" in bad.output
+    assert runner.invoke(cli, ["config", "reset", "data_dir"]).exit_code == 0
+    assert "[default]" in runner.invoke(cli, ["config", "show"]).output

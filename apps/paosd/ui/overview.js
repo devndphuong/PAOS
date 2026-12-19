@@ -46,7 +46,7 @@ export async function render(root) {
       card(o.kg_nodes, "nút tri thức", `${o.kg_edges} liên kết có nguồn gốc`, "#knowledge"),
       card(Object.values(o.memory_by_tier).reduce((a, v) => a + v.total, 0), "mục trong bộ nhớ", mem, "#memory"),
       card(m ? money(m.total_spent, m.currency) : "—", "đã chi tháng này", m ? `tiết kiệm ${money(m.total_saved, m.currency)} nhờ máy local + cache` : "", "#system"),
-      card(bytes(sys.db_bytes), "dung lượng dữ liệu", sys.workspace, "#system")),
+      card(bytes(sys.db_bytes), "dữ liệu đang lưu tại", sys.workspace, "#settings")),
     h("div", { class: "grid2" },
       h("div", { class: "panel" }, h("h3", {}, "Công việc gần đây"),
         o.recent_processes.length ? table(["PID", "Tên", "Trạng thái", "Bắt đầu", ""], procRows)

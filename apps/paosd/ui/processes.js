@@ -1,5 +1,5 @@
 // Màn 1 — Processes (doc 10 §8): bảng như Task Manager, làm mới liên tục.
-import { api, h, empty, fmtDuration, money, whyNumber, kv, intro } from "./lib.js";
+import { api, h, empty, fmtDuration, money, whyNumber, kv, intro, table } from "./lib.js";
 
 const ACTIVE = new Set(["CREATED", "PLANNING", "QUEUED", "RUNNING", "WAITING", "PAUSED", "COMPENSATING"]);
 
@@ -19,6 +19,7 @@ async function costCell(p) {
 }
 
 const KINDS = {
+  video: { label: "Tạo video", hint: "Nhập chủ đề/ý tưởng. PAOS lập kế hoạch → viết kịch bản → ảnh + giọng đọc + phụ đề → dựng video. Kết quả xem ở màn Sản phẩm. (Máy chưa có ffmpeg/model nên bước dựng là bản mô tả giả lập.)", spec: (t) => ({ text: t }), ref: null, intent: "video.create" },
   summarize: { label: "Tóm tắt văn bản", hint: "Dán một đoạn văn bản; PAOS tóm tắt bằng provider local.", spec: (t) => ({ text: t }), ref: "agent:summarize.agent@1", intent: "summarize" },
   research: { label: "Nghiên cứu chủ đề", hint: "Nhập chủ đề. Cần cài plugin paos_research (màn Hệ thống). Hỏi tri thức đã có trước, chỉ tìm mới khi chưa biết.", spec: (t) => ({ topic: t }), ref: null, intent: "research.topic" },
 };
@@ -32,7 +33,7 @@ function launcher(ctx) {
   if (launcherBox) return launcherBox;
   const kind = h("select", {}, ...Object.entries(KINDS).map(([k, v]) => h("option", { value: k }, v.label)));
   const text = h("textarea", { placeholder: "Nội dung / chủ đề…" });
-  const hint = h("p", { class: "hint" }, KINDS.summarize.hint);
+  const hint = h("p", { class: "hint" }, KINDS.video.hint);
   const msg = h("span", { class: "hint" });
   kind.addEventListener("change", () => { hint.textContent = KINDS[kind.value].hint; });
   const go = async () => {
@@ -69,7 +70,7 @@ export async function render(root, ctx) {
       kv({ bat_dau: p.started_at, ket_thuc: p.ended_at, trang_thai: p.state, ma_loi: p.error_code }))),
     h("td", {}, await costCell(p)),
     h("td", {},
-      h("a", { class: "why", href: `#explain/${p.pid}` }, "Giải thích"), " ",
+      h("a", { class: "why", href: `#projects/${p.pid}` }, p.state === "SUCCEEDED" ? "Xem kết quả" : "Sản phẩm"), " · ", h("a", { class: "why", href: `#explain/${p.pid}` }, "Giải thích"), " ",
       ACTIVE.has(p.state) && h("button", { class: "btn danger", onclick: async () => {
         if (!confirm(`Hủy Process PID ${p.pid}?`)) return;
         await api(`/v1/processes/${p.pid}/cancel`, { method: "POST" });
@@ -78,6 +79,6 @@ export async function render(root, ctx) {
   root.replaceChildren(
     ...intro("Công việc", "Mỗi việc là một tiến trình (Process). Tự làm mới mỗi 2 giây. Bấm vào bất kỳ con số nào để xem vì sao. (Chưa có nút tạm dừng — BL-027.)"),
     box,
-    h("table", {}, h("tr", {}, ...["PID", "Tên", "Trạng thái", "Tiến độ", "Thời gian", "Chi phí", ""].map((t) => h("th", {}, t))), ...rows));
+    table(["PID", "Tên", "Trạng thái", "Tiến độ", "Thời gian", "Chi phí", ""], rows));
 }
 export const refreshMs = 2000;

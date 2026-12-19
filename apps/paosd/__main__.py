@@ -4,21 +4,31 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
+import subprocess
+import sys
 
 import uvicorn
 
+from apps.paosd import config
 from apps.paosd.wiring import build_daemon
 
-_DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "workspace" / ".paos" / "state.db"
 _HOST = "127.0.0.1"
-_PORT = 8787
+_restart_requested = False
 
 
 async def _run() -> None:
-    daemon = await build_daemon(_DEFAULT_DB_PATH)
-    config = uvicorn.Config(daemon.app, host=_HOST, port=_PORT, log_level="info")
-    server = uvicorn.Server(config)
+    cfg = config.resolve()  # ADR-0038: env > ~/.paos/config.json > mặc định
+    config.apply_to_environment(cfg)
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    daemon = await build_daemon(cfg.db_path, workspace_root=cfg.data_dir)
+    server = uvicorn.Server(uvicorn.Config(daemon.app, host=_HOST, port=cfg.port, log_level="info"))
+
+    def _request_exit(restart: bool) -> None:
+        global _restart_requested  # noqa: PLW0603
+        _restart_requested = restart
+        server.should_exit = True  # dừng êm: uvicorn đóng xong mới tới daemon.stop()
+
+    daemon.app.state.request_exit = _request_exit
     try:
         # uvicorn.Server tự cài signal handler cho SIGINT/SIGTERM (cả Windows) —
         # serve() chỉ trả về sau khi nhận tín hiệu dừng, không cần tự bắt riêng.
@@ -29,6 +39,15 @@ async def _run() -> None:
 
 def main() -> None:
     asyncio.run(_run())
+    if _restart_requested:  # nút "Áp dụng & khởi động lại" ở màn Cài đặt
+        flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0
+        subprocess.Popen(
+            [sys.executable, "-m", "apps.paosd"],
+            creationflags=flags,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
 
 
 if __name__ == "__main__":

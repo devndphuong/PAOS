@@ -19,7 +19,14 @@ from typing import Any
 import click
 import httpx
 
-_DEFAULT_API_URL = "http://127.0.0.1:8787"
+
+def _default_api_url() -> str:
+    from apps.paosd import config  # noqa: PLC0415 — chỉ đọc cổng từ file cấu hình người dùng
+
+    return f"http://127.0.0.1:{config.resolve().port}"
+
+
+_DEFAULT_API_URL = _default_api_url()
 _TERMINAL_STATES = {"SUCCEEDED", "FAILED", "CANCELLED"}
 _SUMMARIZE_WORKFLOW_REF = "agent:summarize.agent@1"
 
@@ -108,6 +115,53 @@ def run(ctx: click.Context, text: str, timeout: float) -> None:
     else:
         click.echo(f"Chưa xong sau {timeout}s (state={state}) — thử lại: paosctl status {pid}")
         raise SystemExit(1)
+
+
+@cli.group("config")
+def config_group() -> None:
+    """Xem/đổi nơi lưu dữ liệu và các đường dẫn (ADR-0038). Đổi xong cần khởi động lại paosd."""
+
+
+@config_group.command("show")
+def config_show() -> None:
+    from apps.paosd import config  # noqa: PLC0415
+
+    info = config.describe()
+    click.echo(f"File cấu hình: {info['config_file']}\n")
+    for it in info["items"]:
+        click.echo(f"{it['key']:12} = {it['value'] or '(trống)'}   [{it['source']}]")
+        click.echo(f"{'':12}   {it['description']}")
+    click.echo("\nCác nơi dữ liệu thực sự nằm:")
+    for name, path in info["derived"].items():
+        click.echo(f"  {name:10} {path}")
+
+
+@config_group.command("set")
+@click.argument("key")
+@click.argument("value")
+def config_set(key: str, value: str) -> None:
+    """Ví dụ: paosctl config set data_dir D:\\Dl\\PAOS\\DB"""
+    from apps.paosd import config  # noqa: PLC0415
+
+    try:
+        path = config.write_file({key: value})
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"✓ Đã lưu vào {path}. Khởi động lại paosd để áp dụng.")
+
+
+@config_group.command("reset")
+@click.argument("key")
+def config_reset(key: str) -> None:
+    """Đưa một khóa về mặc định."""
+    from apps.paosd import config  # noqa: PLC0415
+
+    path = config.config_path()
+    data = config.read_file()
+    data.pop(key, None)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    click.echo(f"✓ '{key}' đã về mặc định.")
 
 
 _APP_URL_DEFAULT = "http://127.0.0.1:8787"
@@ -219,6 +273,12 @@ def demo(ctx: click.Context, timeout: float) -> None:
                 "workflow_ref": _SUMMARIZE_WORKFLOW_REF,
             }
             pids.append(_post(client, "/v1/jobs", json=body).json()["pid"])
+        video = {
+            "intent": "video.create",
+            "spec": {"text": "Giới thiệu PAOS: trợ lý AI chạy hoàn toàn trên máy của bạn."},
+            "name": "[demo] video giới thiệu PAOS",
+        }
+        pids.append(_post(client, "/v1/jobs", json=video).json()["pid"])
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             states = [_get(client, f"/v1/processes/{pid}").json()["state"] for pid in pids]

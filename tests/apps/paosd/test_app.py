@@ -20,6 +20,7 @@ import httpx
 import pytest
 import yaml
 
+from apps.paosd import config
 from apps.paosd.app import create_app
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.decision_engine import DecisionEngine
@@ -801,3 +802,66 @@ def test_ui_has_a_screen_for_each_nav_entry() -> None:
     for name in screens:
         assert (ui / f"{name}.js").is_file(), name
         assert f"./{name}.js" in app_js, name
+
+
+async def test_config_endpoints(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAOS_CONFIG", str(tmp_path / "cfg.json"))
+    monkeypatch.delenv("PAOS_DATA_DIR", raising=False)
+    got = (await client.get("/v1/config")).json()
+    assert {i["key"] for i in got["items"]} == set(config.KEYS)
+    assert got["derived"]["artifacts"].endswith("artifacts")
+    target = str(tmp_path / "MoiDB")
+    put = await client.put("/v1/config", json={"values": {"data_dir": target}})
+    assert put.status_code == 200
+    assert put.json()["restart_needed"] is True  # đã lưu nhưng paosd chưa chuyển sang nơi mới
+    bad = await client.put("/v1/config", json={"values": {"port": 5}})
+    assert bad.status_code == 422
+
+
+async def test_open_folder_rejects_arbitrary_target(client: httpx.AsyncClient) -> None:
+    resp = await client.post("/v1/open-folder", json={"target": "C:/Windows"})
+    assert resp.status_code == 422
+
+
+async def test_restart_unsupported_without_hook(client: httpx.AsyncClient) -> None:
+    assert (await client.post("/v1/restart")).status_code == 501
+
+
+async def test_artifact_raw_location_and_binary(
+    client: httpx.AsyncClient, store: StateStore, tmp_path: Path
+) -> None:
+    created = (
+        await client.post(
+            "/v1/jobs", json={"intent": "x", "name": "v", "workflow_ref": "agent:y@1"}
+        )
+    ).json()
+    ws = tmp_path / "workspace" / "artifacts" / "p"
+    ws.mkdir(parents=True)
+    (ws / "clip.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    (ws / "note.txt").write_text("xin chào", encoding="utf-8")
+
+    async def _insert(conn: Any) -> None:
+        await conn.execute(
+            "INSERT INTO artifacts(artifact_id, process_id, type, path, mime, supersedes, "
+            "created_at) VALUES ('art_v', ?, 'video', 'artifacts/p/clip.mp4', 'video/mp4', NULL, "
+            "'2026-01-01'),"
+            " ('art_t', ?, 'summary', 'artifacts/p/note.txt', 'text/plain', NULL, '2026-01-02'),"
+            " ('art_bad', ?, 'x', '../evil.txt', 'text/plain', NULL, '2026-01-03')",
+            (created["process_id"],) * 3,
+        )
+
+    await store.write(_insert)
+    meta = (await client.get("/v1/artifacts/art_v")).json()
+    assert meta["binary"] is True
+    assert meta["content"] == ""
+    assert meta["abs_path"].endswith("clip.mp4")
+    raw = await client.get("/v1/artifacts/art_v/raw")
+    assert raw.headers["content-type"] == "video/mp4"
+    assert raw.content.startswith(b"\x00\x00\x00\x18ftyp")
+    loc = (await client.get("/v1/artifacts/art_t/location")).json()
+    assert loc["exists"] is True
+    assert (await client.get("/v1/artifacts/art_t")).json()["content"] == "xin chào"
+    assert (await client.get("/v1/artifacts/art_bad/raw")).status_code == 400  # chặn thoát thư mục
+    assert (await client.get("/v1/artifacts/khong-co/raw")).status_code == 404

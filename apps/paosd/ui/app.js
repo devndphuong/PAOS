@@ -8,8 +8,9 @@ import * as overview from "./overview.js";
 import * as memory from "./memory.js";
 import * as events from "./events.js";
 import * as system from "./system.js";
+import * as settings from "./settings.js";
 
-const SCREENS = { overview, processes, explain, projects, knowledge, memory, events, system };
+const SCREENS = { overview, processes, explain, projects, knowledge, memory, events, system, settings };
 const root = document.getElementById("view");
 const statusEl = document.getElementById("status");
 let timer = null;

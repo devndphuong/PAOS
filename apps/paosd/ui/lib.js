@@ -59,7 +59,7 @@ export function kv(obj) {
 export function pill(text, kind = "") { return h("span", { class: `pill ${kind || text}` }, text); }
 
 export function table(headers, rows) {
-  return h("table", {}, h("tr", {}, ...headers.map((t) => h("th", {}, t))), ...rows);
+  return h("div", { class: "tablewrap" }, h("table", {}, h("tr", {}, ...headers.map((t) => h("th", {}, t))), ...rows));
 }
 
 export function intro(title, text) { return [h("h2", {}, title), h("p", { class: "lede" }, text)]; }
@@ -81,4 +81,14 @@ export function duration(sec) {
   if (sec < 60) return `${sec}s`;
   if (sec < 3600) return `${Math.floor(sec / 60)}m ${sec % 60}s`;
   return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`;
+}
+
+export async function postJson(path, body) {
+  return api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+}
+
+export function toast(text, kind = "ok") {
+  const el = h("div", { class: `toast ${kind}` }, text);
+  document.body.append(el);
+  setTimeout(() => el.remove(), 4000);
 }

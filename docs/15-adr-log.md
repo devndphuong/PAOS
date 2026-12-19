@@ -581,6 +581,25 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 
 ---
 
+## ADR-0038 — Cấu hình nơi lưu dữ liệu, xem sản phẩm hoàn thiện trên web, tự khởi động lại
+
+**Trạng thái:** Accepted · 2026-12-19
+
+**Bối cảnh:** Dữ liệu (DB, sản phẩm) luôn nằm ở `<repo>/workspace`, không đổi được; người dùng muốn lưu ở `D:\Dl\PAOS\DB`, muốn xem NỘI DUNG sản phẩm trên web (không chỉ con số) và giao diện còn vỡ ở nhiều chỗ (bảng tràn ngang, cột cố định, thanh bên cắt chữ khi cửa sổ hẹp).
+
+**Quyết định:**
+- Cấu hình ở `apps/paosd/config.py`. Thứ tự ưu tiên mỗi khóa: biến môi trường `PAOS_*` > file người dùng `~/.paos/config.json` (đổi bằng `PAOS_CONFIG`) > mặc định. Khóa: `data_dir` (gốc mọi dữ liệu: `.paos/state.db`, `artifacts/`, `plugins/`…), `docs_dir`, `port`, `searxng_url`. Chỉ dùng thư viện chuẩn.
+- Sửa được bằng `paosctl config show|set|reset` và màn "Cài đặt & lưu trữ" (`GET/PUT /v1/config`). Đường dẫn phải tuyệt đối, cổng 1024-65535.
+- `POST /v1/restart` dừng êm paosd rồi tự chạy lại (tiến trình mới tách rời) để áp dụng; `POST /v1/open-folder` chỉ mở được thư mục dữ liệu/artifact (không nhận đường dẫn tùy ý).
+- Xem sản phẩm: `GET /v1/artifacts/{id}/raw` (file gốc, có chặn `..`), `/location`; `GET /v1/artifacts/{id}` không còn lỗi 415 với file nhị phân (`binary: true`, kèm `abs_path`). Màn "Sản phẩm" phát video/ảnh/âm thanh, hiển thị văn bản/JSON, có Tải về và Mở thư mục.
+- Giao diện: bảng bọc cuộn ngang, lưới `minmax(0,1fr)`, 2 breakpoint (1100px, 820px), nhãn tiếng Việt.
+
+**Đã loại:** (1) cho đổi thư mục ngay không cần khởi động lại — phải đóng/mở DB giữa chừng, dễ hỏng dữ liệu; (2) tự di chuyển dữ liệu cũ sang thư mục mới — rủi ro mất dữ liệu, dùng `paosctl export/import` (ADR-0035); (3) nhận đường dẫn tùy ý ở open-folder — mở rộng bề mặt tấn công vô ích.
+
+**Hệ quả:** đổi `data_dir` bắt đầu với dữ liệu trống ở nơi mới; plugin đã cài nằm trong `data_dir/plugins` nên cũng phải cài lại. Dựng video THẬT vẫn cần ffmpeg + provider (hiện `video.txt` là bản mô tả giả lập, màn Sản phẩm ghi rõ điều này).
+
+---
+
 ## Backlog ADR (chưa quyết định, cần trước milestone tương ứng)
 
 | Dự kiến | Chủ đề | Cần trước |

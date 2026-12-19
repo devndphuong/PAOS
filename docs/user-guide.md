@@ -43,6 +43,19 @@ Giao diện là trang web phục vụ ngay từ `paosd` tại `http://127.0.0.1:
 | **Sự kiện** | Nhật ký mọi việc PAOS làm, có lọc, bấm để xem chi tiết; sự kiện không giao được |
 | **Hệ thống** | Provider (có sẵn sàng không — ví dụ Ollama chưa bật sẽ báo rõ), capability, agent, workflow, plugin (bật/tắt), chính sách YAML, chi phí tháng |
 
+### 1.1c Dữ liệu và video được lưu ở đâu — đổi được
+
+Mọi thứ nằm trong **một thư mục dữ liệu** (mặc định `<repo>\workspace`): `.paos\state.db` (cơ sở dữ liệu), `artifacts\<mã-việc>\` (sản phẩm: kịch bản, phụ đề, video…), `plugins\`. Đổi sang nơi bạn muốn:
+
+```powershell
+paosctl config set data_dir D:\Dl\PAOS\DB
+paosctl config show      # xem đang dùng gì và lấy từ đâu (env / file / mặc định)
+```
+
+hoặc mở giao diện → **Cài đặt & lưu trữ** → sửa → **Lưu & khởi động lại**. Cũng đổi được `docs_dir`, `port`, `searxng_url`. File cấu hình: `%USERPROFILE%\.paos\config.json`; biến môi trường `PAOS_DATA_DIR`… thắng file. Đổi thư mục = bắt đầu dữ liệu trống ở nơi mới (dữ liệu cũ không bị xóa; muốn mang theo dùng `paosctl export`/`import`).
+
+Xem kết quả: màn **Sản phẩm** (hoặc bấm "Xem kết quả" ở màn Công việc) hiện nội dung ngay trên web, cho biết đường dẫn file thật, có nút Tải về / Mở thư mục. Tạo video: màn Công việc → "Tạo video". **Lưu ý thật thà:** máy chưa có ffmpeg/model dựng video nên `video.txt` hiện là bản MÔ TẢ giả lập, chưa phải file .mp4.
+
 ### 1.2 Những gì dùng được hôm nay
 
 **Tóm tắt văn bản**

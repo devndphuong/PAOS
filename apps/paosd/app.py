@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, ArtifactStore
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.dashboard import build_overview, build_registry, read_policies
+from apps.paosd.data_routes import register_data_routes
 from apps.paosd.decision_engine import DecisionEngine
 from apps.paosd.knowledge_provider import query_topic
 from apps.paosd.knowledge_store import KGEdge, KGNode, KnowledgeStore
@@ -176,6 +177,8 @@ class ArtifactResponse(BaseModel):
     path: str
     content: str
     created_at: str
+    binary: bool = False
+    abs_path: str = ""
 
 
 class ArtifactEditRequest(BaseModel):
@@ -453,6 +456,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     đang dùng."""
     app = FastAPI(title="paosd")
     artifacts = ArtifactStore(store, workspace_root)
+    register_data_routes(app, artifacts, workspace_root)
     memory_store = MemoryStore(store, events)
     knowledge_store = KnowledgeStore(store, events)
     memory_retriever = MemoryRetriever(store, memory_store, runner.router, knowledge_store)
@@ -605,11 +609,14 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         record = await artifacts.get(artifact_id)
         if record is None:
             raise HTTPException(status_code=404, detail=f"Artifact '{artifact_id}' không tồn tại")
+        binary = False
         try:
             content = await artifacts.read_content(record)
-        except ArtifactNotEditable as exc:
-            raise HTTPException(status_code=415, detail=str(exc)) from exc
+        except ArtifactNotEditable:  # video/ảnh/audio: không có text, UI dùng /raw
+            content, binary = "", True
         return ArtifactResponse(
+            binary=binary,
+            abs_path=str((workspace_root / record.path).resolve()),
             artifact_id=record.artifact_id,
             process_id=record.process_id,
             type=record.type,
