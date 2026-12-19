@@ -311,9 +311,7 @@ async def test_self_correction_updates_provider_stats_quality_per_round(tmp_path
         # trong artifact review — event `quality.review.*` chỉ mang bản làm
         # tròn SỐ NGUYÊN (round(review["score"]), agents/review/agent.py),
         # KHÔNG đủ chính xác để tái lập công thức EWMA ở đây.
-        review_artifacts = sorted(
-            (tmp_path / "workspace" / "artifacts" / created["process_id"]).glob("review_*.json")
-        )
+        review_artifacts = sorted((tmp_path / "workspace" / "artifacts").rglob("review_*.json"))
         assert len(review_artifacts) == 2
         review_scores = [
             json.loads(p.read_text(encoding="utf-8"))["score"] for p in review_artifacts

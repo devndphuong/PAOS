@@ -1,6 +1,7 @@
 // Màn 1 — Processes (doc 10 §8): bảng như Task Manager, làm mới liên tục.
 import { api, h, empty, fmtDuration, money, whyNumber, kv, intro, table } from "./lib.js";
-import { mediaPicker, pickedMedia } from "./media.js";
+import { mediaPicker, pickedMedia, setPickedMedia } from "./media.js";
+import { showJob, renameJob, deleteJob } from "./jobs.js";
 
 const ACTIVE = new Set(["CREATED", "PLANNING", "QUEUED", "RUNNING", "WAITING", "PAUSED", "COMPENSATING"]);
 
@@ -28,6 +29,7 @@ const KINDS = {
 // Dựng MỘT lần rồi dùng lại: làm mới 2s không được xóa chữ người dùng đang gõ dở.
 let launcherBox = null;
 let launcherCtx = null;
+let reuse = () => {}; // "Sửa & chạy lại": nạp nội dung việc cũ vào khung giao việc
 
 function launcher(ctx) {
   launcherCtx = ctx;
@@ -36,20 +38,27 @@ function launcher(ctx) {
   const text = h("textarea", { placeholder: "Nội dung / chủ đề…" });
   const hint = h("p", { class: "hint" }, KINDS.video.hint);
   const msg = h("span", { class: "hint" });
+  const title = h("input", { type: "text", class: "job-name", maxlength: "120", placeholder: "Tên việc (đặt tên thư mục lưu kết quả)" });
+  reuse = (d) => {
+    title.value = d.name; text.value = d.text; kind.value = "video"; picker.hidden = false;
+    setPickedMedia(d.media); msg.textContent = "Sửa lại rồi bấm Giao việc.";
+    launcherBox.scrollIntoView({ behavior: "smooth" });
+  };
   const picker = mediaPicker();
   kind.addEventListener("change", () => { hint.textContent = KINDS[kind.value].hint; picker.hidden = kind.value !== "video"; });
   const go = async () => {
     const k = KINDS[kind.value];
+    if (!title.value.trim()) { msg.textContent = "Hãy điền tên việc."; title.focus(); return; }
     if (!text.value.trim()) { msg.textContent = "Hãy nhập nội dung."; return; }
     try {
-      const body = { intent: k.intent, spec: k.spec(text.value.trim()), name: k.label.toLowerCase() };
+      const body = { intent: k.intent, spec: k.spec(text.value.trim()), name: title.value.trim() };
       if (k.ref) body.workflow_ref = k.ref;
       const out = await api("/v1/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      msg.textContent = `Đã giao việc, PID ${out.pid} — xem tiến độ ở bảng bên dưới, kết quả ở màn Sản phẩm.`; text.value = ""; launcherCtx.refresh();
+      msg.textContent = `Đã giao việc, PID ${out.pid} — xem tiến độ ở bảng bên dưới, kết quả ở màn Sản phẩm.`; text.value = ""; title.value = ""; setPickedMedia([]); launcherCtx.refresh();
     } catch (e) { msg.textContent = `Không giao được: ${e.message}`; }
   };
   launcherBox = h("div", { class: "panel", style: "margin-bottom:16px" }, h("h3", {}, "Giao việc mới"),
-    h("div", { class: "row" }, kind, h("button", { class: "btn primary", onclick: go }, "Giao việc"), msg), hint, text, picker);
+    h("div", { class: "row" }, kind, h("button", { class: "btn primary", onclick: go }, "Giao việc"), msg), hint, title, text, picker);
   return launcherBox;
 }
 
@@ -86,7 +95,11 @@ export async function render(root, ctx) {
         if (!confirm(`Hủy Process PID ${p.pid}?`)) return;
         await api(`/v1/processes/${p.pid}/cancel`, { method: "POST" });
         ctx.refresh();
-      } }, "Hủy")))));
+      } }, "Hủy"),
+      h("div", { class: "row actions" },
+        h("button", { class: "btn", onclick: () => showJob(p.pid, reuse) }, "Xem"),
+        !ACTIVE.has(p.state) && h("button", { class: "btn", onclick: () => renameJob(p, ctx.refresh) }, "Sửa tên"),
+        !ACTIVE.has(p.state) && h("button", { class: "btn danger", onclick: () => deleteJob(p, ctx.refresh) }, "Xóa"))))));
   root.replaceChildren(
     ...intro("Công việc", "Mỗi việc là một tiến trình (Process). Tự làm mới mỗi 2 giây. Bấm vào bất kỳ con số nào để xem vì sao. (Chưa có nút tạm dừng — BL-027.)"),
     box,

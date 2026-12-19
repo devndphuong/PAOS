@@ -13,6 +13,9 @@ gpu:
   min_free_vram_mb: 4096
 cpu:
   max_load_to_start: 0.75
+  # ADR-0041: CPU bận thì CHỜ tối đa chừng này giây rồi vẫn chạy (máy cá nhân: chậm hơn là hỏng).
+  max_wait_sec: 45
+  run_after_wait: true
 battery:
   on_battery: {defer_heavy: true, allow: [text.generate]}
 thermal:

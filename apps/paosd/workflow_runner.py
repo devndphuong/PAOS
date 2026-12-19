@@ -15,11 +15,13 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import aiosqlite
 
+from apps.paosd.job_folder import folder_for
 from apps.paosd.provider_stats import ProviderStats, normalize_task_class
 from apps.paosd.router import Router
 from kernel import clock
@@ -364,6 +366,7 @@ class WorkflowRunner:
             process_id=process_id,
             task_id=task_id,
             workspace_dir=self._workspace_root,
+            artifact_folder=partial(folder_for, self._store, process_id),
             agent_id=agent.manifest.agent_id,
             prompts_dir=prompts_dir,
             manifest=agent.manifest,

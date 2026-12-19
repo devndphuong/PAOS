@@ -201,7 +201,8 @@ async def test_concurrent_processes_same_agent_do_not_corrupt_each_other(
             f"process khác ghi đè giữa chừng (BL-007)"
         )
 
-        artifact_file = workspace_root / "artifacts" / c["process_id"] / "summary.txt"
+        folder = f"{c['pid']:04d}-race-{texts.index(text)}"  # ADR-0041: theo tên việc
+        artifact_file = workspace_root / "artifacts" / folder / "summary.txt"
         assert artifact_file.is_file(), (
             f"process {c['pid']} không có artifact summary.txt trong đúng thư "
             f"mục process_id của chính nó — publish() đã ghi nhầm sang process "
@@ -587,3 +588,48 @@ async def test_resume_not_called_when_only_placeholder_checkpoint_exists(
     final = await manager.get(process.process_id)
     assert final is not None
     assert final.state == ProcessState.SUCCEEDED
+
+
+async def test_job_folder_named_after_job_then_view_rename_delete(
+    client: httpx.AsyncClient,
+) -> None:
+    created = (
+        await client.post(
+            "/v1/jobs",
+            json={
+                "intent": "video.create",
+                "workflow_ref": "workflow:video.plan_and_script@4",
+                "name": "Bình nước giữ nhiệt",
+                "spec": {"text": "Giới thiệu bình nước."},
+            },
+        )
+    ).json()
+    pid = created["pid"]
+    status = await _wait_for_terminal(client, pid, max_wait_s=20.0)
+    assert status["state"] == "SUCCEEDED", status
+
+    detail = (await client.get(f"/v1/processes/{pid}/detail")).json()
+    folder = Path(detail["folder"])
+    assert folder.name == f"{pid:04d}-binh-nuoc-giu-nhiet"
+    assert detail["text"] == "Giới thiệu bình nước."
+    assert (folder / "video.txt").is_file()  # video ở gốc
+    assert list((folder / "kich-ban").iterdir())  # kịch bản ở thư mục riêng
+    assert list((folder / "hinh-anh").iterdir())
+
+    renamed = (await client.patch(f"/v1/processes/{pid}", json={"name": "Tên mới"})).json()
+    new_folder = Path(renamed["folder"])
+    assert new_folder.name == f"{pid:04d}-ten-moi"
+    assert new_folder.is_dir() and not folder.exists()
+    for f in renamed["files"]:  # DB trỏ đúng chỗ mới
+        assert (await client.get(f"/v1/artifacts/{f['artifact_id']}/raw")).status_code == 200
+
+    one = renamed["files"][0]["artifact_id"]
+    assert (await client.delete(f"/v1/artifacts/{one}")).status_code == 200
+    assert (await client.get(f"/v1/artifacts/{one}")).status_code == 404
+
+    assert (await client.delete(f"/v1/processes/{pid}")).status_code == 200
+    assert not new_folder.exists()
+    assert (await client.get(f"/v1/processes/{pid}")).status_code == 404
+    left = (await client.get("/v1/artifacts?limit=200")).json()
+    assert [a for a in left if a["process_id"] == created["process_id"]] == []
+    assert (await client.delete(f"/v1/processes/{pid}")).status_code == 404

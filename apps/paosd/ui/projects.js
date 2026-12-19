@@ -24,6 +24,22 @@ function body(a, cur) {
   return h("div", {}, ...parts);
 }
 
+let ctxRefresh = () => {};
+
+function edit(a, cur, refresh) {
+  const area = h("textarea", { rows: "16" }); area.value = cur.content;
+  const dialog = h("dialog", { class: "job-dialog" });
+  const close = () => { dialog.close(); dialog.remove(); };
+  dialog.append(h("h3", {}, `Sửa ${base(a.path)}`), h("p", { class: "hint" }, "Lưu thành bản mới cạnh bản gốc (giữ bản gốc để so sánh)."), area,
+    h("div", { class: "row" },
+      h("button", { class: "btn primary", onclick: async () => {
+        try { await postJson(`/v1/artifacts/${a.artifact_id}/edited`, { text: area.value }); close(); toast("Đã lưu"); refresh(); } catch (e) { toast(e.message, "err"); }
+      } }, "Lưu"),
+      h("button", { class: "btn", onclick: close }, "Hủy")));
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 async function view(a, list, byId, detail) {
   const cur = await api(`/v1/artifacts/${a.artifact_id}`).catch((e) => ({ content: `(không đọc được: ${e.message})`, binary: false, abs_path: "" }));
   const loc = await api(`/v1/artifacts/${a.artifact_id}/location`).catch(() => null);
@@ -31,7 +47,12 @@ async function view(a, list, byId, detail) {
     h("div", {}, h("h3", { class: "tight" }, base(a.path)), h("div", { class: "meta" }, pill(a.type, "info"), ` ${a.mime} · ${shortTime(a.created_at)}${loc?.bytes != null ? ` · ${bytes(loc.bytes)}` : ""}`)),
     h("div", { class: "row" },
       h("a", { class: "btn", href: rawUrl(a.artifact_id), download: base(a.path) }, "⬇ Tải về"),
-      h("button", { class: "btn", onclick: async () => { try { await postJson("/v1/open-folder", { target: "artifacts", artifact_id: a.artifact_id }); } catch (e) { toast(e.message, "err"); } } }, "📂 Mở thư mục")));
+      h("button", { class: "btn", onclick: async () => { try { await postJson("/v1/open-folder", { target: "artifacts", artifact_id: a.artifact_id }); } catch (e) { toast(e.message, "err"); } } }, "📂 Mở thư mục"),
+      (a.mime || "").startsWith("text/") && h("button", { class: "btn", onclick: () => edit(a, cur, ctxRefresh) }, "✎ Sửa nội dung"),
+      h("button", { class: "btn danger", onclick: async () => {
+        if (!confirm(`Xóa hẳn file "${base(a.path)}" khỏi máy?`)) return;
+        try { await api(`/v1/artifacts/${a.artifact_id}`, { method: "DELETE" }); toast("Đã xóa"); ctxRefresh(); } catch (e) { toast(e.message, "err"); }
+      } }, "Xóa")));
   const where = h("div", { class: "where" }, h("span", { class: "dim" }, "Lưu tại máy bạn: "), h("code", {}, cur.abs_path || loc?.path || "—"),
     loc && !loc.exists ? h("span", { class: "pill bad" }, "file không còn trên đĩa") : null);
   const parts = [head, where];
@@ -55,6 +76,7 @@ export async function changed() {
 export async function render(root, ctx) {
   const [all, procs] = await Promise.all([api("/v1/artifacts?limit=200"), api("/v1/processes")]);
   drawn = signature(all);
+  ctxRefresh = ctx.refresh;
   const byProc = new Map(procs.map((p) => [p.process_id, p]));
   const filterPid = ctx.arg ? Number(ctx.arg) : null;
   const list = filterPid ? all.filter((a) => byProc.get(a.process_id)?.pid === filterPid) : all;

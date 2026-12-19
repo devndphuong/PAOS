@@ -45,7 +45,7 @@ import yaml
 
 from apps.paosd.cache_store import CacheHit, CacheStore
 from apps.paosd.cost_engine import CostEngine, compute_actual_amount
-from apps.paosd.energy_engine import EnergyEngine
+from apps.paosd.energy_engine import EnergyCheck, EnergyEngine
 from apps.paosd.provider_stats import ProviderStats, normalize_task_class
 from apps.paosd.time_engine import TimeEngine
 from kernel import clock, ids
@@ -58,6 +58,7 @@ from kernel.registry.registry import CapabilitySpec, ProviderManifest, Registry
 from kernel.state.db import StateStore
 from sdk.provider import CallContext, ProviderError
 
+_CPU_POLL_S = 2.0
 _HEALTH_TTL_S = 20.0
 
 # Cùng công thức với kernel/events/bus.py (M1-5a) — nhất quán, không bịa hằng số mới.
@@ -617,7 +618,7 @@ class Router:
         `provider_class` từng candidate). Phát `resource.wait.started`. CHƯA
         chuyển Process sang `WAITING` thật (BL-022, docs/backlog.md)."""
         check = self._energy_engine.check(capability_ref)
-        if check.allowed:
+        if check.allowed or await self._wait_for_cpu(candidate, capability_ref, process_id, check):
             return None
 
         candidate.eligible = False
@@ -640,6 +641,31 @@ class Router:
             context={"reason": check.reason or ""},
         )
         return _AttemptOutcome(None, error, stop=False)
+
+    async def _wait_for_cpu(
+        self, candidate: _Candidate, capability_ref: str, process_id: str, check: EnergyCheck
+    ) -> bool:
+        """CPU bận: chờ từng nhịp tới khi rảnh (hoặc hết giờ mà policy cho chạy). True = chạy."""
+        max_wait, run_after_wait = self._energy_engine.cpu_wait()
+        if max_wait <= 0 or not str(check.reason).startswith("CPU_"):
+            return False
+        await self._events.publish(
+            EventType.RESOURCE_WAIT_STARTED.value,
+            source="paosd.router",
+            process_id=process_id,
+            payload={
+                "capability": capability_ref,
+                "provider_id": candidate.manifest.provider_id,
+                "reason": check.reason or "",
+            },
+        )
+        waited = 0.0
+        while waited < max_wait:
+            await asyncio.sleep(_CPU_POLL_S)
+            waited += _CPU_POLL_S
+            if self._energy_engine.check(capability_ref).allowed:
+                return True
+        return run_after_wait
 
     async def _check_budget(
         self,

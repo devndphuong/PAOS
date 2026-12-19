@@ -55,6 +55,8 @@ def _read_max_temp_c() -> float | None:
 @dataclass(frozen=True)
 class _CpuTier:
     max_load_to_start: float
+    max_wait_sec: float = 0.0
+    run_after_wait: bool = False
 
 
 @dataclass(frozen=True)
@@ -87,7 +89,15 @@ def _load_energy_policy(path: Path) -> EnergyPolicy | None:
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
     cpu_raw = data.get("cpu")
-    cpu = _CpuTier(max_load_to_start=float(cpu_raw["max_load_to_start"])) if cpu_raw else None
+    cpu = (
+        _CpuTier(
+            max_load_to_start=float(cpu_raw["max_load_to_start"]),
+            max_wait_sec=float(cpu_raw.get("max_wait_sec", 0.0)),
+            run_after_wait=bool(cpu_raw.get("run_after_wait", False)),
+        )
+        if cpu_raw
+        else None
+    )
 
     battery_raw = (data.get("battery") or {}).get("on_battery")
     battery = (
@@ -121,6 +131,13 @@ class EnergyEngine:
         self._energy_policy_path = energy_policy_path
         self._snapshot_fn = snapshot_fn
         psutil.cpu_percent(interval=None)  # "mồi" — xem docstring read_machine_snapshot()
+
+    def cpu_wait(self) -> tuple[float, bool]:
+        """(số giây được chờ CPU rảnh, hết giờ thì vẫn chạy?) theo `policies/energy.yaml`."""
+        policy = _load_energy_policy(self._energy_policy_path)
+        if policy is None or policy.cpu is None:
+            return 0.0, False
+        return policy.cpu.max_wait_sec, policy.cpu.run_after_wait
 
     def check(self, capability_ref: str) -> EnergyCheck:
         policy = _load_energy_policy(self._energy_policy_path)

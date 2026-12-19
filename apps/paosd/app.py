@@ -24,6 +24,8 @@ from apps.paosd.media_store import MediaError, MediaStore
 from apps.paosd.memory_retriever import MemoryRetriever, RetrievedMemory
 from apps.paosd.memory_store import MemoryItem, MemoryStore
 from apps.paosd.plugin_manager import PluginManager, PluginSummary
+from apps.paosd.process_admin import ProcessAdmin
+from apps.paosd.process_routes import register_process_routes
 from apps.paosd.runner import Runner
 from apps.paosd.workspace_export import ExportFormatError, WorkspaceExporter
 from kernel import clock
@@ -470,6 +472,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     # riêng của nó cho estimate/record_actual/check_budget (không dùng chung,
     # cùng tinh thần CacheStore).
     cost_engine = CostEngine(store)
+    register_process_routes(app, ProcessAdmin(store, workspace_root))
 
     @app.post("/v1/jobs", response_model=CreateJobResponse)
     async def create_job(body: CreateJobRequest) -> CreateJobResponse:

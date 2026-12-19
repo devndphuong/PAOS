@@ -54,11 +54,13 @@ import asyncio
 import itertools
 import json
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import aiosqlite
 
+from apps.paosd.job_folder import folder_for
 from apps.paosd.router import Router
 from apps.paosd.workflow_runner import StepExecutionFailed, WorkflowRunner
 from kernel.errors import ErrorCode as KernelErrorCode
@@ -413,6 +415,7 @@ class Runner:
             process_id=process_id,
             task_id=None,
             workspace_dir=self._workspace_root,
+            artifact_folder=partial(folder_for, self._store, process_id),
             agent_id=agent.manifest.agent_id,
             prompts_dir=prompts_dir,
             manifest=agent.manifest,

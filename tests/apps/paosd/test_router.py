@@ -22,6 +22,7 @@ import aiosqlite
 import pytest
 import yaml
 
+from apps.paosd import router as router_module
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.energy_engine import EnergyEngine, MachineSnapshot
 from apps.paosd.router import Router
@@ -1399,3 +1400,33 @@ async def test_health_result_is_cached_between_calls(
     for _ in range(3):
         await router.call("text.generate@1", {"prompt": "x"}, "proc_1")
     assert probes["n"] == 1  # dò 1 lần/20s, không dò mỗi lượt gọi
+
+
+async def test_busy_cpu_waits_then_runs_instead_of_failing(
+    two_provider_registry: Registry,
+    events: EventBus,
+    store: StateStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Việc 1006 từng FAILED vì CPU 100% đúng lúc cần giọng đọc: giờ chờ rồi chạy (ADR-0041)."""
+    monkeypatch.setattr(router_module, "_CPU_POLL_S", 0.01)
+    policy = tmp_path / "energy.yaml"
+    policy.write_text(
+        "version: 1\ncpu: {max_load_to_start: 0.75, max_wait_sec: 0.03, run_after_wait: true}\n",
+        encoding="utf-8",
+    )
+    busy = MachineSnapshot(cpu_load=1.0, on_battery=False, temp_c=None)
+    first, _ = (m.provider_id for m in two_provider_registry.providers_for("text.generate", 1))
+    two_provider_registry.preload_adapter(first, _FakeAdapter())
+    router = _make_router(
+        two_provider_registry,
+        events,
+        store,
+        {},
+        tmp_path,
+        energy_engine=EnergyEngine(policy, lambda: busy),
+    )
+    result, chosen = await router.call("text.generate@1", {"prompt": "x"}, "proc_1")
+    assert chosen == first
+    assert result["text"]

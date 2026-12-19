@@ -148,7 +148,16 @@ a.card:hover { border-color: var(--accent); }
 .media-picker[hidden] { display: none; }
 .media-picker h4 { margin: 0; }
 .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
-.thumb { margin: 0; padding: 8px; border: 1px solid #2a3147; border-radius: 10px; display: grid; gap: 6px; min-width: 0; }
-.thumb.sel { border-color: #5b8cff; box-shadow: 0 0 0 1px #5b8cff; }
+.thumb { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 6px; min-width: 0; }
+.thumb.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .thumb img, .thumb video { width: 100%; height: 110px; object-fit: contain; background: #0b0e17; border-radius: 6px; }
 .thumb figcaption { display: grid; min-width: 0; }
+
+/* Tên việc, thao tác trên việc, hộp thoại (ADR-0041) */
+.job-name { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.row.actions { gap: 6px; margin-top: 6px; }
+.row.actions .btn { padding: 3px 10px; font-size: 13px; }
+.job-dialog { width: min(760px, 92vw); max-height: 86vh; overflow: auto; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 18px; }
+.job-dialog::backdrop { background: rgba(5, 8, 15, .65); }
+.job-dialog textarea { width: 100%; box-sizing: border-box; }
+.media-picker details > summary { cursor: pointer; margin: 6px 0; }

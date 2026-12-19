@@ -77,6 +77,18 @@ flowchart LR
   P --> R[ffmpeg: ảnh chuyển động + clip + giọng đọc + phụ đề] --> V[video.mp4]
 ```
 
+**Tên việc và thư mục kết quả:** điền "Tên việc" khi giao; mọi thứ nằm trong `<data_dir>/artifacts/0007-ten-viec/`.
+
+```mermaid
+flowchart TD
+  F[0007-ten-viec] --> V[video.mp4]
+  F --> I[hinh-anh/]
+  F --> A[am-thanh/]
+  F --> K[kich-ban/]
+```
+
+**Xem / sửa / xóa:** ở màn Công việc, mỗi dòng có nút Xem (kèm "Sửa & chạy lại"), Sửa tên, Xóa. Màn Sản phẩm có "Sửa nội dung" (file chữ) và "Xóa". Đổi tên và xóa thay đổi luôn thư mục trên máy; xóa không khôi phục được.
+
 **Tắt toàn bộ:** nút "■ Tắt toàn bộ", file `TatPAOS.cmd`, hoặc `paosctl killall` (mọi cổng, cả Ollama; `--keep-ollama` để giữ). Bật lại: `BatPAOS.cmd` hoặc `paosctl app`.
 
 Thiếu công cụ nào thì bước đó tự rơi về bản stub (chạy được nhưng không có file thật) — màn **Hệ thống** cho thấy provider nào đang sẵn sàng. Kịch bản hay hay dở tùy model: không có Ollama thì kịch bản chỉ là chữ lặp lại của stub.

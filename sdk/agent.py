@@ -162,6 +162,7 @@ class Agent(Protocol):
     async def resume(self, checkpoint: dict[str, Any]) -> ExecResult: ...
 
 
+ArtifactFolder = Callable[[], Awaitable[str]]
 PersistArtifact = Callable[[Artifact], Awaitable[None]]
 # (capability_ref, payload, exclude_provider, contains_private_l3) ->
 # (result, chosen_provider_id).
@@ -204,6 +205,16 @@ def _copy_with_hash(source: Path, target: Path) -> tuple[str, int]:
     return digest.hexdigest(), size
 
 
+_TYPE_SUBDIRS = {  # video nằm ngay thư mục gốc của việc
+    "image": "hinh-anh",
+    "voice": "am-thanh",
+    "audio": "am-thanh",
+    "plan": "kich-ban",
+    "script": "kich-ban",
+    "subtitle": "kich-ban",
+}
+
+
 class AgentContext:
     """`call()` cưỡng chế theo `manifest.capabilities` — nhưng ở M0 đây là cưỡng
     chế PHÍA SDK, chưa phải Kernel: chưa có Capability Router (M2) làm cổng
@@ -225,10 +236,12 @@ class AgentContext:
         emit_event: EmitEvent,
         report_progress: ReportProgress = _noop_report_progress,
         write_checkpoint: WriteCheckpoint = _noop_write_checkpoint,
+        artifact_folder: ArtifactFolder | None = None,
     ) -> None:
         self._process_id = process_id
         self._task_id = task_id
         self._workspace_dir = workspace_dir
+        self._artifact_folder = artifact_folder
         self._agent_id = agent_id
         self._prompts_dir = prompts_dir
         self._manifest = manifest
@@ -323,12 +336,21 @@ class AgentContext:
             )
         return path.read_text(encoding="utf-8")
 
+    async def _artifacts_root(self, type: str) -> Path:
+        """Thư mục ghi artifact. Không có `artifact_folder` → `artifacts/<process_id>/`; có
+        (ADR-0041, theo tên việc) → `artifacts/<thư mục>/<loại>/` để các loại file không lẫn."""
+        base = self._workspace_dir / "artifacts"
+        if self._artifact_folder is None:
+            return (base / self._process_id).resolve()
+        folder = await self._artifact_folder()
+        return (base / folder / _TYPE_SUBDIRS.get(type, "")).resolve()
+
     async def write_artifact(
         self, type: str, filename: str, content: str, *, mime: str = "text/plain"
     ) -> Artifact:
         """Ghi artifact vào workspace/artifacts/<process_id>/ — quy ước tạm cho M0
         (chưa có Project thật tới M3/M6, xem docs/backlog.md)."""
-        artifacts_root = (self._workspace_dir / "artifacts" / self._process_id).resolve()
+        artifacts_root = await self._artifacts_root(type)
         target = (artifacts_root / filename).resolve()
         if target != artifacts_root and artifacts_root not in target.parents:
             raise AgentError(
@@ -350,7 +372,7 @@ class AgentContext:
         """Như `write_artifact` nhưng cho FILE NHỊ PHÂN do provider sinh ra (video .mp4,
         âm thanh .wav, ảnh .png): sao chép `source` vào workspace/artifacts/<process_id>/
         (cùng chống thoát thư mục), tính sha256 theo từng khối để không nạp cả file vào RAM."""
-        artifacts_root = (self._workspace_dir / "artifacts" / self._process_id).resolve()
+        artifacts_root = await self._artifacts_root(type)
         target = (artifacts_root / filename).resolve()
         if target != artifacts_root and artifacts_root not in target.parents:
             raise AgentError(

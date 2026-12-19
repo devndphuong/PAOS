@@ -645,3 +645,15 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 - `paosctl killall`, `POST /v1/shutdown-all` (bắt buộc header `X-PAOS-Action`), `TatPAOS.cmd`/`BatPAOS.cmd`: tắt mọi paosd ở mọi cổng, tiến trình con và Ollama; `paosctl app` bật lại Ollama.
 
 **Giới hạn:** PAOS không sinh người thật bằng AI — GTX 1050 4GB không đủ, dịch vụ ngoài trái local-first. Model viết kịch bản không nhìn thấy nội dung ảnh; thứ tự cảnh do người dùng chọn. Chưa nhận HEIC. Ollama bản desktop vẫn tự khởi động cùng Windows.
+
+## ADR-0041 — Thư mục theo tên việc; xem/đổi tên/xóa; CPU bận thì chờ (2026-12-20)
+
+**Bối cảnh:** kết quả nằm trong thư mục mã `proc_…` và lẫn loại file; không sửa/xóa được; việc có ảnh bị FAILED vì Energy Engine từ chối ngay khi CPU > 75% (Ollama chạy CPU); form vẫn giữ ảnh sau khi giao việc.
+
+**Quyết định:**
+- `artifacts/<pid>-<tên không dấu>/` với `hinh-anh/`, `am-thanh/`, `kich-ban/`; video ở gốc. SDK nhận `artifact_folder` tùy chọn; thiếu thì giữ cấu trúc cũ.
+- `GET /v1/processes/{pid}/detail`, `PATCH` (đổi tên + thư mục), `DELETE` việc/sản phẩm; chỉ khi việc đã kết thúc. Xóa file, thư mục, hàng việc/sản phẩm; GIỮ nhật ký sự kiện, Decision Record, sổ chi phí.
+- `policies/energy.yaml`: `max_wait_sec: 45`, `run_after_wait: true` — chờ CPU rảnh rồi vẫn chạy.
+
+**Giới hạn:** thư mục của việc cũ giữ tên `proc_…` (đổi tên việc thì chuyển sang tên mới). Xóa là xóa hẳn, không qua Thùng rác.
+
