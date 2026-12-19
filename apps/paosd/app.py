@@ -8,6 +8,7 @@ from typing import Any
 
 import aiosqlite
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -371,6 +372,16 @@ async def _decisions_for_process(store: StateStore, process_id: str) -> list[Dec
         )
         for row in rows
     ]
+
+
+class _UiFiles(StaticFiles):
+    """Giao diện tĩnh luôn được trình duyệt hỏi lại (ETag): không còn cảnh đã cập nhật mà cửa sổ
+    vẫn hiện nút cũ."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def _to_response(p: Process) -> ProcessResponse:
@@ -887,6 +898,6 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
 
     # UI v1 (ADR-0017, P-M8-4) — mount SAU mọi route /v1/* để không che API; cùng
     # origin nên fetch() không cần CORS. Thư mục tĩnh nằm cạnh file này.
-    app.mount("/", StaticFiles(directory=_UI_DIR, html=True), name="ui")
+    app.mount("/", _UiFiles(directory=_UI_DIR, html=True), name="ui")
 
     return app

@@ -892,3 +892,9 @@ async def test_shutdown_all_requires_header(
     ok = await client.post("/v1/shutdown-all", headers={"X-PAOS-Action": "shutdown-all"})
     assert ok.json() == {"status": "stopping"}
     assert calls == [1]
+
+
+async def test_ui_files_are_always_revalidated(client: httpx.AsyncClient) -> None:
+    for path in ("/", "/processes.js", "/style.css"):
+        resp = await client.get(path)
+        assert resp.headers["cache-control"] == "no-cache", path
