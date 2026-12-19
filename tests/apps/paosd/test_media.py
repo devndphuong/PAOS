@@ -67,3 +67,11 @@ def test_list_processes_includes_self() -> None:
     import os  # noqa: PLC0415
 
     assert os.getpid() in {p.pid for p in killswitch.list_processes()}
+
+
+def test_ollama_env_adds_model_folder_saved_for_the_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(killswitch, "_user_env", lambda _: r"D:\models")
+    assert killswitch.ollama_env({"A": "1"}) == {"A": "1", "OLLAMA_MODELS": r"D:\models"}
+    assert killswitch.ollama_env({"OLLAMA_MODELS": "x"}) == {"OLLAMA_MODELS": "x"}
+    monkeypatch.setattr(killswitch, "_user_env", lambda _: None)
+    assert killswitch.ollama_env({}) == {}

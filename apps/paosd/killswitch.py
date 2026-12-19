@@ -126,6 +126,29 @@ def spawn_killall() -> None:
         )
 
 
+def _user_env(name: str) -> str | None:
+    """Biến môi trường cấp người dùng đọc thẳng từ registry (Windows)."""
+    if sys.platform != "win32":
+        return None
+    import winreg  # noqa: PLC0415
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            return str(winreg.QueryValueEx(key, name)[0])
+    except OSError:
+        return None
+
+
+def ollama_env(base: dict[str, str]) -> dict[str, str]:
+    """Cửa sổ lệnh mở TRƯỚC khi đặt `OLLAMA_MODELS` (chuyển mô hình sang ổ khác) không thấy
+    biến đó — Ollama bật từ đó sẽ "mất" mô hình và kịch bản rơi về bản giả lập."""
+    if "OLLAMA_MODELS" not in base:
+        value = _user_env("OLLAMA_MODELS")
+        if value:
+            return {**base, "OLLAMA_MODELS": value}
+    return base
+
+
 def start_ollama() -> bool:
     """Bật lại Ollama sau khi đã tắt toàn bộ (nếu máy có cài). True = đã gọi lệnh bật."""
     exe = shutil.which("ollama")
@@ -136,6 +159,7 @@ def start_ollama() -> bool:
         return False
     subprocess.Popen(  # noqa: S603
         [exe, "serve"],
+        env=ollama_env(dict(os.environ)),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

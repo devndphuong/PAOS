@@ -657,3 +657,7 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 
 **Giới hạn:** thư mục của việc cũ giữ tên `proc_…` (đổi tên việc thì chuyển sang tên mới). Xóa là xóa hẳn, không qua Thùng rác.
 
+**Bổ sung (2026-12-20):** mô hình Ollama có thể đặt ở ổ khác qua biến người dùng `OLLAMA_MODELS`
+(ổ C gần đầy); PAOS đọc biến này từ registry khi tự bật Ollama. Liên kết thư mục (junction) không
+dùng được: Ollama 0.40 không thấy mô hình qua liên kết. Đề xuất nâng cấp video: `docs/21`.
+
