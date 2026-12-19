@@ -212,6 +212,9 @@ _TYPE_SUBDIRS = {  # video nằm ngay thư mục gốc của việc
     "plan": "kich-ban",
     "script": "kich-ban",
     "subtitle": "kich-ban",
+    "storyboard": "storyboard",
+    "report": "storyboard",
+    "preview": "previews",
 }
 
 

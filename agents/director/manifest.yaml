@@ -1,0 +1,8 @@
+id: director.agent
+version: 1
+needs: [text]
+produces: [storyboard]
+capabilities: []
+emits: []
+checkpointable: false
+entry: agents.director.agent:DirectorAgent

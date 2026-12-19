@@ -1,6 +1,7 @@
 # 22 — Local Video Creator Pro: kiểm toán và thiết kế (100% local, không tốn phí)
 
-Ngày: 2026-12-20. **Chờ duyệt — chưa viết mã sản phẩm.** Thay cho đề xuất cloud ở `docs/21`.
+Ngày: 2026-12-20. **Đã triển khai (ADR-0042).** Thay cho đề xuất cloud ở `docs/21`. Chưa làm: kéo-thả
+trên timeline, chỉnh keyframe bằng tay, chạy tiếp giữa workflow.
 
 ## 0. Ràng buộc
 

@@ -1,0 +1,39 @@
+# Video Studio 100% local (ADR-0042): Director (luật) -> Studio (giọng + dựng + kiểm lỗi).
+# `plan_only` dừng sau phân cảnh để người dùng sửa; job sau gửi lại `storyboard` đã sửa.
+id: video.studio
+version: 1
+description: Chủ đề + ảnh/clip -> phân cảnh -> video.mp4, không dùng AI sinh hình hay dịch vụ ngoài.
+inputs:
+  text: {type: string, required: true}
+  media: {type: array, required: false}
+  files: {type: object, required: false}
+  storyboard: {type: object, required: false}
+  template: {type: string, required: false}
+  aspect: {type: string, required: false}
+  plan_only: {type: boolean, required: false}
+  preview: {type: boolean, required: false}
+  seed: {type: integer, required: false}
+
+steps:
+  - id: director
+    kind: agent
+    ref: director.agent@1
+    with:
+      text: "${inputs.text}"
+      media: "${inputs.media}"
+      storyboard: "${inputs.storyboard}"
+      template: "${inputs.template}"
+      aspect: "${inputs.aspect}"
+      seed: "${inputs.seed}"
+
+  - id: compose
+    kind: agent
+    ref: studio.agent@1
+    with:
+      storyboard: "${steps.director.output.storyboard}"
+      files: "${inputs.files}"
+      plan_only: "${inputs.plan_only}"
+      preview: "${inputs.preview}"
+
+outputs:
+  video: "${steps.compose.output.video}"

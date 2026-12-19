@@ -1,0 +1,8 @@
+id: studio.agent
+version: 1
+needs: [storyboard]
+produces: [video]
+capabilities: [audio.tts@1, video.compose@1]
+emits: [video.rendered]
+checkpointable: false
+entry: agents.studio.agent:StudioAgent

@@ -5,11 +5,11 @@ const picked = []; // tên file theo đúng thứ tự sẽ xuất hiện trong 
 const rawUrl = (name) => `/v1/media/${encodeURIComponent(name)}/raw`;
 
 export const pickedMedia = () => [...picked];
-let redraw = () => {};
+const redraws = new Set(); // mỗi màn có một khung chọn ảnh, cùng danh sách đã chọn
 // Gọi sau khi giao việc (dọn form) hoặc khi "Sửa & chạy lại" (nạp ảnh của việc cũ).
 export function setPickedMedia(names) {
   picked.splice(0, picked.length, ...names);
-  redraw();
+  for (const redraw of redraws) redraw();
 }
 
 export function mediaPicker() {
@@ -37,10 +37,11 @@ export function mediaPicker() {
   };
 
   const draw = () => {
-    const byName = new Map(items.map((m) => [m.name, m]));
+    const visual = items.filter((m) => m.kind !== "audio");
+    const byName = new Map(visual.map((m) => [m.name, m]));
     for (let i = picked.length - 1; i >= 0; i--) if (!byName.has(picked[i])) picked.splice(i, 1);
     grid.replaceChildren(...picked.map((n) => card(byName.get(n))));
-    const rest = items.filter((m) => !picked.includes(m.name));
+    const rest = visual.filter((m) => !picked.includes(m.name));
     library.replaceChildren(...rest.map(card));
     summary.textContent = `Ảnh/clip đã tải trước đây (${rest.length})`;
     status.textContent = picked.length
@@ -51,7 +52,7 @@ export function mediaPicker() {
   const reload = async () => {
     try { items = await api("/v1/media"); draw(); } catch (e) { status.textContent = `Không đọc được kho: ${e.message}`; }
   };
-  redraw = draw;
+  redraws.add(draw);
 
   input.addEventListener("change", async () => {
     for (const file of input.files) {
@@ -63,6 +64,7 @@ export function mediaPicker() {
     }
     input.value = "";
     await reload();
+    window.dispatchEvent(new CustomEvent("media-changed"));
   });
 
   reload();

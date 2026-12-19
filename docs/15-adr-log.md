@@ -661,3 +661,27 @@ Không có `&&`/`||` để gộp nhiều điều kiện — muốn logic phức 
 (ổ C gần đầy); PAOS đọc biến này từ registry khi tự bật Ollama. Liên kết thư mục (junction) không
 dùng được: Ollama 0.40 không thấy mô hình qua liên kết. Đề xuất nâng cấp video: `docs/21`.
 
+## ADR-0042 — Video Studio 100% local: dựng bằng thuật toán, thay luồng slideshow (2026-12-20)
+
+**Bối cảnh:** người dùng yêu cầu video quảng cáo chuyên nghiệp, không API, không cloud, không phí,
+không LLM trong khâu sáng tạo (docs/22). Luồng cũ chỉ phóng/thu ảnh và cắt thẳng.
+
+**Quyết định:**
+- Dependency mới (nhóm tùy chọn `media`): `skia-python` (BSD), `moderngl` (MIT), `pillow`
+  (MIT-CMU), `opencv-python-headless` (Apache 2.0, chỉ dùng GrabCut), `numpy` (BSD). Font Be Vietnam
+  Pro (OFL) ở `~/.paos/fonts`.
+- Intent `video.create` -> `video.studio@1`: `director.agent` (luật, không LLM) -> `studio.agent`
+  (`audio.tts@1` từng cảnh, `video.compose@1`). Provider `local.studio`; `stub.compose` cho test.
+- Mỗi cảnh dựng trong tiến trình riêng, tối đa 3 song song, cache theo băm mô tả cảnh. Nhạc và
+  tiếng động sinh bằng thuật toán. QC file đầu ra trước khi báo xong.
+- Sửa phân cảnh = gửi job mới kèm `storyboard`; không cần sửa kernel. Kho media nhận thêm file
+  tiếng (giọng tự thu, nhạc).
+- Piper nạp một lần trong tiến trình.
+
+**Đã loại:** Remotion (không phải mã nguồn mở); Skia vẽ bằng CPU (0,7 khung/giây trên máy này);
+NVENC (đòi driver 610, máy 552.12); Playwright/Edge.
+
+**Giới hạn còn lại:** người trong ảnh tĩnh không đi/xoay được (cần AI sinh video); lời theo mẫu kém
+linh hoạt hơn LLM; GrabCut viền không hoàn hảo; mốc từng từ là ước lượng; QC không chấm được đẹp.
+Video preset cũ (`video.plan_and_script@1-4`) giữ nguyên để tái lập.
+

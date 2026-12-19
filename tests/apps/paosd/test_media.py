@@ -75,3 +75,23 @@ def test_ollama_env_adds_model_folder_saved_for_the_user(monkeypatch: pytest.Mon
     assert killswitch.ollama_env({"OLLAMA_MODELS": "x"}) == {"OLLAMA_MODELS": "x"}
     monkeypatch.setattr(killswitch, "_user_env", lambda _: None)
     assert killswitch.ollama_env({}) == {}
+
+
+async def test_storyboard_names_are_resolved_and_client_paths_ignored(tmp_path: Path) -> None:
+    store = MediaStore(tmp_path)
+    await store.save("anh.jpg", _chunks(b"a"))
+    await store.save("ghi.weba", _chunks(b"b"))
+    spec = store.resolve_spec(
+        {
+            "text": "x",
+            "files": {"anh.jpg": "C:/Windows/win.ini"},
+            "storyboard": {
+                "music": "auto",
+                "scenes": [{"media": "anh.jpg", "voice_file": "ghi.weba"}],
+            },
+        }
+    )
+    assert spec["files"] == {n: str(store.root / n) for n in ("anh.jpg", "ghi.weba")}
+    with pytest.raises(MediaError):
+        store.resolve_spec({"storyboard": {"scenes": [{"media": "../../x.jpg"}]}})
+    assert store.resolve_spec({"files": {"a": "C:/x"}}) == {}

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -176,6 +177,7 @@ def _media_status() -> list[tuple[str, bool, str]]:
     return [
         ("ffmpeg (dựng video)", mc.find_tool("ffmpeg") is not None, "winget install Gyan.FFmpeg"),
         ("font hệ thống (chữ trên ảnh/phụ đề)", mc.find_font() is not None, "đặt PAOS_FONT"),
+        ("thư viện dựng hình (skia, moderngl, opencv)", _studio_libs(), "paosctl media setup"),
         ("piper-tts (giọng đọc)", tts._piper_available(), "pip install piper-tts + tải giọng Việt"),
         (
             "Ollama (viết kịch bản)",
@@ -183,6 +185,13 @@ def _media_status() -> list[tuple[str, bool, str]]:
             "winget install Ollama.Ollama; ollama pull qwen2.5:3b",
         ),
     ]
+
+
+_STUDIO_PACKAGES = ("skia-python", "moderngl", "pillow", "opencv-python-headless", "numpy")
+
+
+def _studio_libs() -> bool:
+    return all(importlib.util.find_spec(m) for m in ("skia", "moderngl", "PIL", "cv2", "numpy"))
 
 
 @media_group.command("status")
@@ -225,6 +234,10 @@ def media_setup(model: str) -> None:
             )
         )
     steps.append(("piper-tts", [sys.executable, "-m", "pip", "install", "piper-tts"]))
+    if not _studio_libs():
+        steps.append(
+            ("thư viện dựng hình", [sys.executable, "-m", "pip", "install", *_STUDIO_PACKAGES])
+        )
     voice_dir = Path.home() / ".paos" / "models" / "piper"
     voice_dir.mkdir(parents=True, exist_ok=True)
     if not list(voice_dir.glob("*.onnx")):

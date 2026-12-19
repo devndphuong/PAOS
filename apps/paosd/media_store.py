@@ -14,6 +14,8 @@ MEDIA_SUBDIR = "media"
 MAX_BYTES = 500 * 1024 * 1024
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 CLIP_SUFFIXES = {".mp4", ".mov", ".webm", ".m4v"}
+AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".weba"}  # nhạc, giọng tự thu
+ALLOWED_SUFFIXES = IMAGE_SUFFIXES | CLIP_SUFFIXES | AUDIO_SUFFIXES
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 
 
@@ -25,10 +27,22 @@ def safe_name(name: str) -> str:
     """Bỏ mọi thành phần thư mục và ký tự cấm; từ chối định dạng không dựng được."""
     cleaned = _UNSAFE.sub("_", name.replace("\\", "/").rsplit("/", 1)[-1]).strip(" .")
     suffix = Path(cleaned).suffix.lower()
-    if not cleaned or suffix not in IMAGE_SUFFIXES | CLIP_SUFFIXES:
-        allowed = ", ".join(sorted(IMAGE_SUFFIXES | CLIP_SUFFIXES))
+    if not cleaned or suffix not in ALLOWED_SUFFIXES:
+        allowed = ", ".join(sorted(ALLOWED_SUFFIXES))
         raise MediaError(f"Không nhận file '{name}'. Định dạng dùng được: {allowed}")
     return cleaned[-120:]
+
+
+def _storyboard_refs(storyboard: Any) -> list[str]:
+    if not isinstance(storyboard, dict):
+        return []
+    refs = []
+    for scene in storyboard.get("scenes") or []:
+        refs += [scene.get("media"), scene.get("voice_file")]
+    music = storyboard.get("music")
+    if music not in (None, "", "auto", "none"):
+        refs.append(music)
+    return [str(r) for r in refs if r]
 
 
 class MediaStore:
@@ -38,9 +52,7 @@ class MediaStore:
     def list(self) -> list[dict[str, Any]]:
         if not self.root.is_dir():
             return []
-        files = [
-            p for p in self.root.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES | CLIP_SUFFIXES
-        ]
+        files = [p for p in self.root.iterdir() if p.suffix.lower() in ALLOWED_SUFFIXES]
         files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         return [self._describe(p) for p in files]
 
@@ -79,14 +91,25 @@ class MediaStore:
         self.path_of(name).unlink()
 
     def resolve_spec(self, spec: dict[str, Any]) -> dict[str, Any]:
-        """Thay `spec["media"]` (tên file) bằng đường dẫn trong kho; giá trị lạ bị từ chối."""
+        """Đổi TÊN file thành đường dẫn trong kho. `media` (danh sách) được thay bằng đường dẫn;
+        `files` = tên -> đường dẫn cho mọi file storyboard nhắc tới. Client không tự đặt được."""
+        spec = {k: v for k, v in spec.items() if k != "files"}
         names = spec.get("media")
-        if names is None:
-            return spec
-        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        if names is not None and (
+            not isinstance(names, list) or not all(isinstance(n, str) for n in names)
+        ):
             raise MediaError("`media` phải là danh sách tên file trong kho")
-        return {**spec, "media": [str(self.path_of(n)) for n in names]}
+        wanted = [*(names or []), *_storyboard_refs(spec.get("storyboard"))]
+        if not wanted:
+            return spec
+        files = {n: str(self.path_of(n)) for n in wanted}
+        if names is not None:
+            spec["media"] = [files[n] for n in names]
+        return {**spec, "files": files}
 
     def _describe(self, path: Path) -> dict[str, Any]:
-        kind = "clip" if path.suffix.lower() in CLIP_SUFFIXES else "photo"
+        suffix = path.suffix.lower()
+        kind = "clip" if suffix in CLIP_SUFFIXES else "photo"
+        if suffix in AUDIO_SUFFIXES:
+            kind = "audio"
         return {"name": path.name, "kind": kind, "bytes": path.stat().st_size, "path": str(path)}

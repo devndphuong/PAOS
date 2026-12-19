@@ -5,6 +5,7 @@ thay vì check ngay sau POST. Không mock gì — StubAdapter thật, Registry t
 StateStore thật."""
 
 import asyncio
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -633,3 +634,37 @@ async def test_job_folder_named_after_job_then_view_rename_delete(
     left = (await client.get("/v1/artifacts?limit=200")).json()
     assert [a for a in left if a["process_id"] == created["process_id"]] == []
     assert (await client.delete(f"/v1/processes/{pid}")).status_code == 404
+
+
+async def test_studio_workflow_plans_then_composes_from_edited_storyboard(
+    client: httpx.AsyncClient,
+) -> None:
+    """ADR-0042: `plan_only` chỉ ra phân cảnh; job sau gửi phân cảnh đã sửa để dựng."""
+
+    async def _run(name: str, spec: dict[str, Any]) -> list[dict[str, Any]]:
+        created = (
+            await client.post(
+                "/v1/jobs", json={"intent": "video.create", "name": name, "spec": spec}
+            )
+        ).json()
+        status = await _wait_for_terminal(client, created["pid"], max_wait_s=20.0)
+        assert status["state"] == "SUCCEEDED", status
+        arts = await client.get("/v1/artifacts", params={"process_id": created["process_id"]})
+        return list(arts.json())
+
+    text = "- Sản phẩm: Áo khoác, áo len\n- Thông điệp: Ấm áp mùa đông"
+    planned = await _run("ke hoach", {"text": text, "plan_only": True})
+    assert sorted(a["type"] for a in planned) == ["script", "storyboard"]
+    board_art = next(a for a in planned if a["type"] == "storyboard")
+    board = json.loads(
+        (await client.get(f"/v1/artifacts/{board_art['artifact_id']}")).json()["content"]
+    )
+    assert board["template"] == "fashion"
+
+    board["scenes"] = board["scenes"][:2]
+    board["scenes"][0]["voice"] = "Voice-over: Lời đã sửa."
+    made = await _run("dung", {"text": text, "storyboard": board})
+    assert "video" in {a["type"] for a in made}
+    script = next(a for a in made if a["type"] == "script")
+    body = (await client.get(f"/v1/artifacts/{script['artifact_id']}")).json()["content"]
+    assert body.splitlines()[0] == "Lời đã sửa."

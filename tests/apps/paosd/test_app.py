@@ -719,7 +719,7 @@ async def test_job_without_workflow_ref_gets_workflow_prefix_from_decision_engin
     registry._workflows_dir = _REPO_ROOT / "workflows"
     created = (await client.post("/v1/jobs", json={"intent": "video.create", "name": "v"})).json()
     process = (await client.get(f"/v1/processes/{created['pid']}")).json()
-    assert process["workflow_ref"] == "workflow:video.plan_and_script@4"
+    assert process["workflow_ref"] == "workflow:video.studio@1"
 
 
 async def test_knowledge_search_endpoint_returns_findings_with_sources(

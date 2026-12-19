@@ -21,7 +21,7 @@ async function costCell(p) {
 }
 
 const KINDS = {
-  video: { label: "Tạo video", hint: "Nhập chủ đề/ý tưởng. PAOS lập kế hoạch → viết kịch bản → ảnh + giọng đọc + phụ đề → dựng video. Ra file .mp4 thật có hình, giọng đọc tiếng Việt và phụ đề (mất khoảng 1-3 phút). Xem và tải ở màn Sản phẩm.", spec: (t) => (pickedMedia().length ? { text: t, media: pickedMedia() } : { text: t }), ref: null, intent: "video.create" },
+  video: { label: "Tạo video", hint: "Nhập chủ đề/ý tưởng; PAOS chia cảnh và dựng video dọc có chữ động, giọng đọc, nhạc. Muốn sửa từng cảnh, xem trước, chọn mẫu: dùng màn “Studio video”.", spec: (t) => (pickedMedia().length ? { text: t, media: pickedMedia() } : { text: t }), ref: null, intent: "video.create" },
   summarize: { label: "Tóm tắt văn bản", hint: "Dán một đoạn văn bản; PAOS tóm tắt bằng provider local.", spec: (t) => ({ text: t }), ref: "agent:summarize.agent@1", intent: "summarize" },
   research: { label: "Nghiên cứu chủ đề", hint: "Nhập chủ đề. Cần cài plugin paos_research (màn Hệ thống). Hỏi tri thức đã có trước, chỉ tìm mới khi chưa biết.", spec: (t) => ({ topic: t }), ref: null, intent: "research.topic" },
 };

@@ -1,0 +1,37 @@
+"""StubComposeAdapter — mô tả video sẽ dựng, không tạo file (dùng khi thiếu thư viện/khi test)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from sdk.provider import CallContext, Estimate, Health, load_provider_manifest
+
+_MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
+
+
+class StubComposeAdapter:
+    manifest = load_provider_manifest(_MANIFEST_PATH)
+
+    async def health(self) -> Health:
+        return Health(healthy=True)
+
+    async def estimate(self, capability: str, payload: dict[str, Any]) -> Estimate:
+        return Estimate(cost=0.0, latency_ms=10, confidence=1.0)
+
+    async def invoke(
+        self, capability: str, payload: dict[str, Any], ctx: CallContext
+    ) -> dict[str, Any]:
+        scenes = payload["storyboard"]["scenes"]
+        total = sum(
+            max(float(v.get("duration_sec") or 0), 2.5)
+            for v in [payload.get("voices", {}).get(s["id"], {}) for s in scenes]
+        )
+        text = f"[stub:video.compose] {len(scenes)} cảnh, khoảng {total:.1f}s"
+        return {
+            "video": {"placeholder_text": text, "duration_sec": round(total, 2)},
+            "meta": {"deterministic": True},
+        }
+
+    async def cancel(self, call_id: str) -> None:
+        pass

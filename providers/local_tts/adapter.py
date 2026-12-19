@@ -11,6 +11,8 @@ import asyncio
 import importlib.util
 import os
 import sys
+import threading
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -51,10 +53,38 @@ def _sapi_available() -> bool:
     return sys.platform == "win32"
 
 
+_VOICES: dict[str, Any] = {}  # nạp mô hình giọng MỘT lần (mỗi lần nạp mất vài giây)
+_VOICE_LOCK = threading.Lock()
+
+
+def _piper_voice(model: Path) -> Any | None:
+    for name in ("piper_tts", "piper"):
+        try:
+            cls = importlib.import_module(name).PiperVoice
+        except (ImportError, AttributeError):
+            continue
+        key = str(model)
+        if key not in _VOICES:
+            _VOICES[key] = cls.load(key)
+        return _VOICES[key]
+    return None
+
+
 def _speak_piper(text: str, out: Path) -> tuple[int, str]:
     model = _piper_model()
     if model is None:
         return 1, "không tìm thấy giọng Piper"
+    try:
+        with _VOICE_LOCK:
+            voice = _piper_voice(model)
+            if voice is not None:
+                with wave.open(str(out), "wb") as target:
+                    voice.synthesize_wav(text, target)
+                return 0, ""
+    except Exception as exc:  # API đổi/thiếu: rơi về chạy lệnh như cũ
+        out.unlink(missing_ok=True)
+        _VOICES.clear()
+        sys.stderr.write(f"piper trong tien trinh loi: {exc}\n")
     return mc.run([sys.executable, "-m", "piper", "-m", str(model), "-f", str(out), "--", text])
 
 

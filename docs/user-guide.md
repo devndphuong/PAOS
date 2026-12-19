@@ -77,6 +77,20 @@ flowchart LR
   P --> R[ffmpeg: ảnh chuyển động + clip + giọng đọc + phụ đề] --> V[video.mp4]
 ```
 
+### Studio video (ADR-0042)
+
+Vào **Studio video**: đặt tên → điền brief (Thông điệp, Khách hàng, Sản phẩm, Phong cách, Ưu đãi, Giá, Kêu gọi) → chọn ảnh/clip → **① Lập phân cảnh** → sửa → **▶ Xem trước** → **⚡ Dựng bản cuối**.
+
+```mermaid
+flowchart LR
+  B[Brief + ảnh/clip] --> P[Phân cảnh] --> E[Sửa chữ, lời, ảnh, thứ tự, hiệu ứng, giọng] --> X[Xem trước] --> V[video.mp4 + phụ đề + giọng đọc]
+```
+
+- **Giọng của bạn:** bấm 🎤 Ghi giọng ở từng cảnh, hoặc chọn file tiếng đã tải lên.
+- **Tách người khỏi nền:** tích "Tách người", nếu tách sai thì kéo chuột khoanh quanh người trên ảnh.
+- **🎲 Lời khác:** sinh bộ lời thoại khác. PAOS không dùng AI viết lời, nên hãy sửa cho đúng ý.
+- Không tự làm người trong ảnh tĩnh đi lại được; muốn người hoạt động thật hãy đưa clip.
+
 **Tên việc và thư mục kết quả:** điền "Tên việc" khi giao; mọi thứ nằm trong `<data_dir>/artifacts/0007-ten-viec/`.
 
 ```mermaid
