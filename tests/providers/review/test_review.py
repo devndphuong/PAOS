@@ -69,6 +69,8 @@ def test_flags_invented_names_numbers_and_copied_sentences() -> None:
     flags = source.check_narration("Cậu gặp Minh vào năm 1999.", _STORY)
     assert any("Minh" in f for f in flags)
     assert any("1999" in f for f in flags)
+    mixed = source.check_narration("Mỗi chiếc đèn mang the story chưa được kể.", _STORY)
+    assert any("tiếng Anh" in f for f in mixed)
     copied = "Lâm mười chín tuổi nhận việc gác hải đăng sau khi cha mất tích ngoài khơi."
     assert any("nguyên văn" in f for f in source.check_narration(copied, _STORY))
 

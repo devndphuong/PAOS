@@ -11,6 +11,8 @@ MAX_CHUNKS = 5
 SPOILER_KEEP = 0.65  # chế độ không tiết lộ: máy chỉ được đọc phần đầu
 STORY_CATEGORIES = ("manga", "manhwa", "manhua", "comics", "novel", "fantasy", "fiction")
 _QUOTE_WORDS = 14
+# mô hình nhỏ đôi khi chen tiếng Anh giữa câu; đây là những từ không thể là tiếng Việt
+_ENGLISH = frozenset("the and of with is are this that his her story book life world".split())
 
 
 def hide_ending(text: str) -> str:
@@ -52,6 +54,9 @@ def check_narration(narration: str, known: str) -> list[str]:
     if numbers:
         flags.append("Con số không có trong tư liệu: " + ", ".join(dict.fromkeys(numbers)))
     said = _words(narration)
+    foreign = [w for w in said if w in _ENGLISH and f" {w} " not in haystack]
+    if foreign:
+        flags.append("Lẫn tiếng Anh, nên sửa: " + ", ".join(dict.fromkeys(foreign)))
     for i in range(len(said) - _QUOTE_WORDS + 1):
         if " " + " ".join(said[i : i + _QUOTE_WORDS]) + " " in haystack:
             flags.append("Có đoạn trùng nguyên văn tư liệu: nên viết lại bằng lời của bạn")
