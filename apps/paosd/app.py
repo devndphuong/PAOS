@@ -18,6 +18,7 @@ from apps.paosd.cost_engine import CostEngine
 from apps.paosd.dashboard import build_overview, build_registry, read_policies
 from apps.paosd.data_routes import register_data_routes
 from apps.paosd.decision_engine import DecisionEngine
+from apps.paosd.flow_routes import register_flow_routes
 from apps.paosd.knowledge_provider import query_topic
 from apps.paosd.knowledge_store import KGEdge, KGNode, KnowledgeStore
 from apps.paosd.media_routes import register_media_routes
@@ -475,6 +476,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     register_data_routes(app, artifacts, workspace_root)
     media = MediaStore(workspace_root)
     register_media_routes(app, media)
+    register_flow_routes(app, workspace_root)
     memory_store = MemoryStore(store, events)
     knowledge_store = KnowledgeStore(store, events)
     memory_retriever = MemoryRetriever(store, memory_store, runner.router, knowledge_store)

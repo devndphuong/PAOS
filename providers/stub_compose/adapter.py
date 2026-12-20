@@ -22,6 +22,14 @@ class StubComposeAdapter:
     async def invoke(
         self, capability: str, payload: dict[str, Any], ctx: CallContext
     ) -> dict[str, Any]:
+        name = capability.partition("@")[0]
+        if name == "image.cutout":
+            return {"image": {"placeholder_text": "[stub:image.cutout]"}}
+        if name == "image.lookboard":
+            return {"images": [{"name": "stub.txt", "placeholder_text": "[stub:lookboard]"}]}
+        if name == "video.lookbook":
+            seconds = float(payload.get("seconds") or 9)
+            return {"video": {"placeholder_text": "[stub:lookbook]", "duration_sec": seconds}}
         scenes = payload["storyboard"]["scenes"]
         total = sum(
             max(float(v.get("duration_sec") or 0), 2.5)

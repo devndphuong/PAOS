@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/video.lookbook/1/input.schema.json",
+  "title": "video.lookbook@1 input",
+  "description": "ADR-0044 — video lookbook từ ảnh trang phục và người mẫu.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "outfits"
+  ],
+  "properties": {
+    "outfits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 12
+    },
+    "model": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "subtitle": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "style": {
+      "type": "string",
+      "enum": [
+        "burst",
+        "orbit",
+        "runway"
+      ]
+    },
+    "seconds": {
+      "type": "number",
+      "minimum": 5,
+      "maximum": 30
+    },
+    "aspect": {
+      "type": "string",
+      "enum": [
+        "9:16",
+        "16:9",
+        "1:1"
+      ]
+    },
+    "preview": {
+      "type": "boolean"
+    }
+  }
+}

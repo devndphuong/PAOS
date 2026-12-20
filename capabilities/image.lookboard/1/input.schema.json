@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/image.lookboard/1/input.schema.json",
+  "title": "image.lookboard@1 input",
+  "description": "ADR-0044 — bộ ảnh phong cách từ ảnh trang phục (đồ họa, không AI sinh hình).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "outfits"
+  ],
+  "properties": {
+    "outfits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 12
+    },
+    "model": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "subtitle": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "seed": {
+      "type": "integer"
+    }
+  }
+}

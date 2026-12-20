@@ -197,3 +197,33 @@ a.card:hover { border-color: var(--accent); }
 .boxpick img { width: 100%; display: block; border-radius: 8px; }
 .boxmark { position: absolute; border: 2px solid var(--accent); background: rgba(47, 111, 237, .18); pointer-events: none; }
 .studio-video { display: block; margin: 12px auto 8px; max-height: 70vh; max-width: 100%; }
+
+/* ---- Quy trình kéo-nối (ADR-0044) ---- */
+.fl-board { overflow: auto; height: 72vh; margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 22px 22px var(--surface2); }
+.fl-surface { position: relative; }
+.fl-wires { position: absolute; inset: 0; pointer-events: none; }
+.fl-node { position: absolute; width: 260px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px -14px rgba(0, 0, 0, .45); }
+.fl-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 7px 10px; cursor: grab; touch-action: none; user-select: none; border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; background: var(--surface2); }
+.fl-head strong { font-size: 13px; }
+.fl-x, .fl-cut { border: 0; background: none; cursor: pointer; color: var(--dim); }
+.fl-body { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.fl-body .hint { margin: 0; }
+.fl-body .fld input, .fl-body .fld select { width: 100%; }
+.fl-body input[type="file"] { max-width: 100%; font-size: 11px; }
+.fl-in { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
+.fl-port { width: 14px; height: 14px; padding: 0; border-radius: 50%; border: 2px solid var(--accent); background: var(--surface); cursor: crosshair; touch-action: none; }
+.fl-port.in { margin-left: -18px; }
+.fl-port.out { position: absolute; right: -8px; top: 42px; }
+.fl-port.out.on { background: var(--accent); }
+.fl-cut { position: absolute; transform: translate(-50%, -50%); width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 10px; }
+.fl-thumbs, .fl-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+.fl-thumbs img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; }
+.fl-grid { max-height: 160px; overflow-y: auto; margin-top: 4px; }
+.fl-choice { padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; cursor: pointer; }
+.fl-choice.on { border-color: var(--accent); }
+.fl-choice img { width: 48px; height: 48px; object-fit: cover; display: block; border-radius: 4px; }
+.fl-queue { display: flex; flex-direction: column; gap: 10px; }
+.fl-outs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.fl-out { margin: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.fl-out img, .fl-out video { width: 100%; border-radius: 8px; background: #000; }
+

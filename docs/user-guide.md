@@ -93,6 +93,24 @@ flowchart LR
 - **🎲 Lời khác:** sinh bộ lời thoại khác. PAOS không dùng AI viết lời, nên hãy sửa cho đúng ý.
 - Không tự làm người trong ảnh tĩnh đi lại được; muốn người hoạt động thật hãy đưa clip.
 
+### Quy trình kéo-nối (ADR-0044)
+
+Vào **Quy trình** → chọn mẫu có sẵn → chọn ảnh trong khối **Ảnh** → đặt tên → **▶ Chạy**.
+
+```mermaid
+flowchart LR
+  T[Ảnh trang phục] --> V[Video lookbook]
+  M[Ảnh người mẫu] --> V
+  C[Chữ] --> V
+  T --> A[10 ảnh phong cách]
+  M --> A
+```
+
+- Kéo từ chấm bên phải (cổng ra) tới chấm bên trái (cổng vào) để nối; bấm ✕ trên dây để bỏ.
+- **Chạy hàng loạt:** tích trong khối Ảnh, mỗi ảnh thành một việc riêng.
+- **💾 Lưu** giữ quy trình để mở lại. Kết quả nằm trong thư mục của việc (`anh-phong-cach/`, video).
+- Video và ảnh chỉ dùng ảnh thật của bạn: không mặc thử áo, không làm người đi lại.
+
 **Tên việc và thư mục kết quả:** điền "Tên việc" khi giao; mọi thứ nằm trong `<data_dir>/artifacts/0007-ten-viec/`.
 
 ```mermaid

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/video.lookbook/1/output.schema.json",
+  "title": "video.lookbook@1 output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "video"
+  ],
+  "properties": {
+    "video": {
+      "type": "object",
+      "required": [
+        "duration_sec"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "placeholder_text": {
+          "type": "string"
+        },
+        "duration_sec": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "meta": {
+      "type": "object"
+    }
+  }
+}

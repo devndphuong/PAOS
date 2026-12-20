@@ -701,3 +701,24 @@ hình: không đổi khuôn mặt hay quần áo.
 
 **Phụ thuộc.** `onnxruntime` (đã có sẵn theo `piper-tts`, nay khai rõ).
 
+---
+
+## ADR-0044 — Màn Quy trình kéo-nối và lookbook chạy trên máy (2026-12-20)
+
+**Bối cảnh.** Người dùng muốn làm giống TobyFlow (tiện ích Chrome tự động hóa Google Flow, ChatGPT,
+Grok): bảng khối nối dây, chạy, hàng đợi, chạy hàng loạt, mẫu có sẵn. Ràng buộc giữ nguyên: miễn
+phí, 100% trên máy, không gửi ảnh ra ngoài.
+
+**Quyết định.**
+- Lấy cách tổ chức màn hình, không lấy phần gọi dịch vụ đám mây.
+- Đồ thị khối đi vào qua intent `flow.run` → `workflows/flow.run@1` → `flow.agent@1` (kiểm kiểu
+  dây, chống vòng lặp, chạy theo thứ tự nối). Không đụng Kernel.
+- Capability mới: `image.cutout@1`, `image.lookboard@1` (10 ảnh phong cách), `video.lookbook@1`
+  (3 kiểu), đều do `local.studio` phục vụ; `stub.compose` cho test.
+- Trang phục và khuôn mặt giữ nguyên như ảnh gốc: không AI sinh hình, không mặc thử.
+- Quy trình lưu ở `<data_dir>/flows/*.json`.
+
+**Đo (GTX 1050 máy phát triển).** 10 ảnh: ~1 giây. Video 9 giây 1080×1920: 7–13 giây.
+
+**Đánh đổi.** Không có người mẫu đi lại hay mặc áo như sản phẩm của dịch vụ đám mây.
+

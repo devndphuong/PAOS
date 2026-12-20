@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/image.cutout/1/input.schema.json",
+  "title": "image.cutout@1 input",
+  "description": "ADR-0044 — bỏ nền một ảnh, trả PNG trong suốt.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "image"
+  ],
+  "properties": {
+    "image": {
+      "type": "string"
+    }
+  }
+}

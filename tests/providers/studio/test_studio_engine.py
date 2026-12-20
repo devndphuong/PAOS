@@ -217,3 +217,31 @@ def test_cutout_falls_back_to_grabcut_without_the_model(monkeypatch: pytest.Monk
     assert parts is not None
     assert parts[0][200, 100, 3] > 200
     assert parts[0][20, 20, 3] < 20
+
+
+def test_lookbook_video_and_ten_boards_from_one_garment_photo(tmp_path: Path) -> None:
+    from PIL import Image, ImageDraw  # noqa: PLC0415
+
+    from providers.local_studio import lookbook  # noqa: PLC0415
+
+    photo = tmp_path / "ao.jpg"
+    img = Image.new("RGB", (600, 800), (240, 240, 240))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((150, 200, 450, 650), fill=(40, 42, 50))
+    for i in range(6):  # 6 họa tiết màu để kiểu "bung" có thứ mà bay
+        x, y = 180 + (i % 3) * 90, 390 + (i // 3) * 110
+        draw.ellipse((x, y, x + 55, y + 55), fill=(230, 60 + i * 25, 40))
+    img.save(photo)
+
+    boards = lookbook.render_boards({"outfits": [str(photo)], "title": "Mới"}, tmp_path)
+    assert len(boards["images"]) == 10
+    assert all(Path(b["path"]).stat().st_size > 5000 for b in boards["images"])
+
+    out = tmp_path / "v.mp4"
+    info = lookbook.render_video(
+        {"outfits": [str(photo)], "style": "burst", "seconds": 5, "preview": True},
+        mc.find_tool("ffmpeg") or "ffmpeg",
+        out,
+    )
+    assert info["duration_sec"] == 5
+    assert out.read_bytes()[4:8] == b"ftyp"

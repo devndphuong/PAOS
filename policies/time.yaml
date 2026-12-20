@@ -23,7 +23,7 @@ windows:
     from: "08:00"
     to: "18:00"
     # Video do bạn bấm dựng thì chạy ngay cả trong giờ làm; việc nặng khác vẫn hoãn.
-    policy: {allow_heavy: false, allow: [video.compose@1, audio.tts@1], max_parallel: 1, notify: silent}
+    policy: {allow_heavy: false, allow: [video.compose@1, audio.tts@1, video.lookbook@1, image.lookboard@1, image.cutout@1], max_parallel: 1, notify: silent}
   - name: night
     from: "21:00"
     to: "07:00"

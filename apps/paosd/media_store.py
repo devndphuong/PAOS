@@ -33,6 +33,17 @@ def safe_name(name: str) -> str:
     return cleaned[-120:]
 
 
+def _graph_refs(graph: Any) -> list[str]:
+    """Tên ảnh mà các khối "Ảnh" của một quy trình trỏ tới."""
+    if not isinstance(graph, dict):
+        return []
+    refs: list[str] = []
+    for node in graph.get("nodes") or []:
+        if isinstance(node, dict) and node.get("type") == "image":
+            refs += [str(n) for n in (node.get("data") or {}).get("images") or [] if n]
+    return refs
+
+
 def _storyboard_refs(storyboard: Any) -> list[str]:
     if not isinstance(storyboard, dict):
         return []
@@ -99,7 +110,11 @@ class MediaStore:
             not isinstance(names, list) or not all(isinstance(n, str) for n in names)
         ):
             raise MediaError("`media` phải là danh sách tên file trong kho")
-        wanted = [*(names or []), *_storyboard_refs(spec.get("storyboard"))]
+        wanted = [
+            *(names or []),
+            *_storyboard_refs(spec.get("storyboard")),
+            *_graph_refs(spec.get("graph")),
+        ]
         if not wanted:
             return spec
         files = {n: str(self.path_of(n)) for n in wanted}

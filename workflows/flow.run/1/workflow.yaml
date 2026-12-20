@@ -1,0 +1,18 @@
+# Quy trình kéo-nối của người dùng (ADR-0044): một đồ thị khối, chạy bằng flow.agent.
+id: flow.run
+version: 1
+description: Đồ thị khối (ảnh, chữ, tách nền, ảnh phong cách, video lookbook) -> sản phẩm.
+inputs:
+  graph: {type: object, required: true}
+  files: {type: object, required: false}
+
+steps:
+  - id: run
+    kind: agent
+    ref: flow.agent@1
+    with:
+      graph: "${inputs.graph}"
+      files: "${inputs.files}"
+
+outputs:
+  results: "${steps.run.output.results}"

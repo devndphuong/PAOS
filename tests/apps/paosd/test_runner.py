@@ -668,3 +668,43 @@ async def test_studio_workflow_plans_then_composes_from_edited_storyboard(
     script = next(a for a in made if a["type"] == "script")
     body = (await client.get(f"/v1/artifacts/{script['artifact_id']}")).json()["content"]
     assert body.splitlines()[0] == "Lời đã sửa."
+
+
+async def test_node_flow_runs_from_saved_graph_and_rejects_bad_wiring(
+    client: httpx.AsyncClient,
+) -> None:
+    """ADR-0044: đồ thị khối chạy theo dây nối; nối sai kiểu thì việc lỗi với lý do rõ."""
+    assert (await client.put("/v1/media/ao.jpg", content=b"anh")).status_code == 200
+    graph = {
+        "nodes": [
+            {"id": "n1", "type": "image", "data": {"images": ["ao.jpg"]}},
+            {"id": "n2", "type": "text", "data": {"title": "Bộ mới"}},
+            {"id": "n3", "type": "cutout", "data": {}},
+            {"id": "n4", "type": "boards", "data": {}},
+            {"id": "n5", "type": "video", "data": {"style": "orbit", "seconds": 6}},
+        ],
+        "edges": [
+            {"from": "n1", "to": "n3", "port": "image"},
+            {"from": "n3", "to": "n4", "port": "outfit"},
+            {"from": "n3", "to": "n5", "port": "outfit"},
+            {"from": "n2", "to": "n5", "port": "text"},
+        ],
+    }
+    assert (await client.put("/v1/flows/bo ao", json={"graph": graph})).status_code == 200
+    saved = (await client.get("/v1/flows")).json()
+    assert [f["name"] for f in saved] == ["bo ao"]
+
+    body = {"intent": "flow.run", "name": "quy trinh", "spec": {"graph": saved[0]["graph"]}}
+    created = (await client.post("/v1/jobs", json=body)).json()
+    status = await _wait_for_terminal(client, created["pid"], max_wait_s=20.0)
+    assert status["state"] == "SUCCEEDED", status
+    listed = await client.get("/v1/artifacts", params={"process_id": created["process_id"]})
+    types = [a["type"] for a in listed.json()]
+    assert {"cutout", "board", "video", "report"} <= set(types)
+
+    graph["edges"].append({"from": "n2", "to": "n3", "port": "image"})  # chữ vào cổng ảnh
+    bad = {"intent": "flow.run", "name": "sai", "spec": {"graph": graph}}
+    created = (await client.post("/v1/jobs", json=bad)).json()
+    status = await _wait_for_terminal(client, created["pid"], max_wait_s=20.0)
+    assert status["state"] == "FAILED", status
+    assert (await client.delete("/v1/flows/bo ao")).status_code == 200
