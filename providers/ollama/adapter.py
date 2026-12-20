@@ -80,6 +80,9 @@ class OllamaAdapter:
         }
         if "system" in payload:
             body["system"] = payload["system"]
+        if "json_schema" in payload:  # Ollama ép đầu ra đúng khuôn; cần ngữ cảnh đủ cho tư liệu
+            body["format"] = payload["json_schema"]
+            body["options"]["num_ctx"] = 8192
 
         try:
             resp = await self._post_generate(body)
@@ -133,7 +136,9 @@ class OllamaAdapter:
         `PAOS_OLLAMA_CPU=1` ép CPU ngay từ đầu."""
         if self._cpu_only:
             body["options"]["num_gpu"] = 0
-        async with httpx.AsyncClient(timeout=_INVOKE_TIMEOUT_S) as client:
+        # CPU chỉ ~8 token/giây: việc sinh dài cần chờ lâu hơn
+        wait = max(_INVOKE_TIMEOUT_S, body["options"]["num_predict"] / 4)
+        async with httpx.AsyncClient(timeout=wait) as client:
             resp = await client.post(f"{self._base_url}/api/generate", json=body)
             if (
                 resp.status_code == HTTPStatus.INTERNAL_SERVER_ERROR

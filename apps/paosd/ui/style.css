@@ -272,3 +272,15 @@ a.card:hover { border-color: var(--accent); }
 .cv-tick { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 99px; background: var(--accent); color: #fff; font-weight: 700; }
 .cv-bar { position: sticky; bottom: 0; z-index: 3; box-shadow: 0 -10px 30px -18px rgba(0, 0, 0, .5); }
 .cv-worn { display: block; max-height: 420px; max-width: 100%; border-radius: 12px; margin-top: 8px; }
+
+/* Review truyện & sách (ADR-0049) */
+.rv-cover { height: 64px; border-radius: 6px; }
+.rv-scene { display: grid; grid-template-columns: 150px 1fr; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.rv-shot img, .rv-empty { width: 150px; border-radius: 10px; display: block; }
+.rv-empty { height: 240px; display: flex; align-items: center; justify-content: center; background: var(--surface2); color: var(--dim); font-size: 13px; }
+.rv-body textarea { width: 100%; box-sizing: border-box; }
+.rv-flag { color: #e0a030; font-size: 13px; margin: 4px 0; }
+.rv-result { max-width: 360px; }
+.rv-status { position: sticky; bottom: 0; display: flex; gap: 10px; align-items: center; padding: 10px 0; background: var(--bg); }
+@media (max-width: 640px) { .rv-scene { grid-template-columns: 1fr; } }
+

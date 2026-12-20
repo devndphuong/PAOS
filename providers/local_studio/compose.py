@@ -178,6 +178,8 @@ def compose(payload: dict[str, Any]) -> dict[str, Any]:  # noqa: PLR0915
             "fps": fps,
             "total": total,
         }
+        if storyboard.get("logo") in files:
+            job["logo"] = files[storyboard["logo"]]
         jobs.append((job, cache / f"{_scene_key(job)}.mp4"))
 
     warnings: list[str] = []

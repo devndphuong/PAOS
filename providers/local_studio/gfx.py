@@ -230,6 +230,7 @@ class SceneRenderer:
         self.person_alpha: Any = None
         self._title_in_front: bool | None = None
         self.clean_bg: Any = None
+        self._logo_image: Any = None
         self._clip: subprocess.Popen[bytes] | None = None
         self._clip_image: Any = None
         self.effects = self.scene.get("effects")
@@ -492,6 +493,8 @@ class SceneRenderer:
 
     def _particles(self, c: Any, t: float) -> None:
         kinds = [e for e in self.effects if e in ("snow", "sparkle", "confetti", "dust")]
+        for kind in (e for e in self.effects if e in ("rain", "fog", "embers")):
+            self._weather(c, t, kind)
         for kind in kinds:
             for i, (rx, ry, rz) in enumerate(self.flakes):
                 if kind == "snow":
@@ -516,6 +519,43 @@ class SceneRenderer:
                     c.rotate((t * 260 * (rz + 0.3) + i * 37) % 360, x, y)
                     c.drawRect(skia.Rect.MakeXYWH(x, y, 22, 10), paint(colors[i % 4], 0.85))
                     c.restore()
+
+    def _weather(self, c: Any, t: float, kind: str) -> None:
+        """Khí trời phủ lên tranh đứng yên: mưa xiên, sương trôi, tàn lửa bay lên."""
+        for i, (rx, ry, rz) in enumerate(self.flakes):
+            if kind == "rain":
+                x = (rx * (self.dw + 300) - t * 320 * (0.7 + rz)) % (self.dw + 300) - 150
+                y = (ry * self.dh + t * (1500 + 900 * rz)) % self.dh
+                drop = 34 + 40 * rz
+                line = paint(0xFFDDE8FF, 0.14 + 0.2 * rz, StrokeWidth=1.5 + 1.5 * rz)
+                c.drawLine(x, y, x - drop * 0.22, y + drop, line)
+            elif kind == "embers":
+                x = rx * self.dw + 34 * math.sin(t * (1.2 + rz) + i)
+                y = (ry * self.dh - t * (60 + 150 * rz)) % self.dh
+                flicker = 0.35 + 0.4 * abs(math.sin(t * (3 + 4 * rz) + i))
+                c.drawCircle(x, y, 1.5 + 3.5 * rz, paint(0xFFFF9A3C, flicker))
+            elif i < 9:  # sương: vài mảng mờ lớn trôi ngang
+                x = (rx * self.dw * 1.6 + t * (26 + 40 * rz)) % (self.dw * 1.6) - self.dw * 0.3
+                y = self.dh * (0.35 + 0.6 * ry)
+                radius = self.dw * (0.28 + 0.22 * rz)
+                glow = skia.GradientShader.MakeRadial(
+                    (x, y), radius, [alpha(0xFFCBD5E6, 0.17), 0x00CBD5E6]
+                )
+                c.drawCircle(x, y, radius, skia.Paint(Shader=glow))
+
+    def _logo(self, c: Any) -> None:
+        source = self.job.get("logo")
+        if not source or not Path(source).is_file():
+            return
+        if self._logo_image is None:
+            with Image.open(source) as raw:
+                mark = raw.convert("RGBA")
+                mark.thumbnail((360, 200), Image.LANCZOS)
+                self._logo_image = to_skia(np.asarray(mark).copy())
+        width = 190.0
+        height = width * self._logo_image.height() / self._logo_image.width()
+        rect = skia.Rect.MakeXYWH(self.dw - width - 40, 46, width, height)
+        c.drawImageRect(self._logo_image, rect, _SAMPLING, skia.Paint(Alphaf=0.92, AntiAlias=True))
 
     def _pill(
         self, c: Any, text: str, cx: float, cy: float, size: float, fill: int, ink: int, k: float
@@ -697,6 +737,7 @@ class SceneRenderer:
         c.drawRect(skia.Rect.MakeLTRB(0, self.dh * 0.6, self.dw, self.dh), skia.Paint(Shader=shade))
         self._particles(c, t)
         self._extras(c, t)
+        self._logo(c)
         self._subtitles(c, t)
         progress = (float(self.scene.get("start", 0)) + t) / float(self.job.get("total") or 1)
         c.drawRect(skia.Rect.MakeWH(self.dw * clamp(progress), 9), paint(self.style.accent))

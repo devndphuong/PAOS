@@ -28,6 +28,7 @@ from apps.paosd.memory_store import MemoryItem, MemoryStore
 from apps.paosd.plugin_manager import PluginManager, PluginSummary
 from apps.paosd.process_admin import ProcessAdmin
 from apps.paosd.process_routes import register_process_routes
+from apps.paosd.review_routes import register_review_routes
 from apps.paosd.runner import Runner
 from apps.paosd.workspace_export import ExportFormatError, WorkspaceExporter
 from kernel import clock
@@ -477,6 +478,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     media = MediaStore(workspace_root)
     register_media_routes(app, media)
     register_flow_routes(app, workspace_root)
+    register_review_routes(app, workspace_root)
     memory_store = MemoryStore(store, events)
     knowledge_store = KnowledgeStore(store, events)
     memory_retriever = MemoryRetriever(store, memory_store, runner.router, knowledge_store)

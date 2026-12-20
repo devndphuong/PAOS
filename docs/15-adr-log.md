@@ -806,3 +806,35 @@ GTX 1050 4 GB không chạy được mô hình sinh video người đạt chất
 **Giới hạn.** Giày, túi chưa mặc thử được nên video chỉ có sản phẩm. Thiếu mô hình tách người thì
 không dựng người mẫu cử động. Giấy phép bộ tách vùng cơ thể vẫn như ADR-0047 (phi thương mại).
 
+---
+
+## ADR-0049 — Video review truyện và sách, chạy trên máy (2026-12-20)
+
+**Bối cảnh.** Người dùng cần màn hình: đưa tư liệu, máy tự phân tích, viết lời, phân cảnh, vẽ
+minh họa, đọc giọng, dựng video. Yêu cầu gốc nhắc Google Veo; người dùng chọn **chạy trên máy,
+miễn phí**.
+
+**Quyết định.**
+- Intent `review.video`, agent `bookreview` ba chế độ `plan` / `illustrate` / `render`, để duyệt
+  giữa chừng và chạy lại đúng phần hỏng.
+- Capability mới `document.read@1` (TXT, DOCX, EPUB bằng thư viện chuẩn; PDF bằng `pypdf`) và
+  `image.illustrate@1` (Stable Diffusion đã cài cho mặc thử; cache theo lời tả + seed).
+- Dùng lại `text.generate@1` (qwen2.5:3b qua Ollama, nay nhận `json_schema`), `audio.tts@1`,
+  `video.compose@1` (thêm 7 phong cách, mưa/sương/tàn lửa, logo).
+- Kịch bản + phân cảnh lưu ở `<data>/reviews/<id>.json` — nguồn duy nhất, mở lại làm tiếp được.
+- Chống bịa: dưới 300 ký tự tư liệu thì từ chối; chế độ không spoiler chỉ cho mô hình đọc 65% đầu;
+  tên riêng, con số lạ và đoạn chép nguyên văn được gắn cảnh báo; nhận định của AI ghi nhãn riêng.
+
+**Giới hạn.** Không sinh video AI: cảnh là tranh tĩnh cộng máy quay và hiệu ứng. Một giọng đọc
+tiếng Việt. Sách dài chỉ đọc tối đa 5 đoạn trải đều. Chưa làm "danh sách top" nhiều cuốn. Muốn
+thêm Veo hay mô hình video khác: viết provider mới cho một capability tạo clip rồi cho đạo diễn
+chọn — chưa có capability đó.
+
+**Đo trên máy người dùng** (video 38 giây, 5 cảnh): phân tích + viết ~4 phút (CPU), vẽ 5 tranh
+~9,5 phút, dựng 45 giây.
+
+**Phụ thuộc.** `pypdf>=5`.
+
+**Đổi chính sách.** `policies/time.yaml`: `text.generate@1` được chạy trong giờ làm (T2-T6 8-18h), vì
+màn review chỉ sinh chữ khi người dùng bấm.
+

@@ -37,7 +37,7 @@ export function mediaPicker() {
   };
 
   const draw = () => {
-    const visual = items.filter((m) => m.kind !== "audio");
+    const visual = items.filter((m) => m.kind === "photo" || m.kind === "clip");
     const byName = new Map(visual.map((m) => [m.name, m]));
     for (let i = picked.length - 1; i >= 0; i--) if (!byName.has(picked[i])) picked.splice(i, 1);
     grid.replaceChildren(...picked.map((n) => card(byName.get(n))));

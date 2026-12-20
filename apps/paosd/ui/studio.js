@@ -219,7 +219,7 @@ function timelineBlock(s, i, redraw) {
 
 function sceneCard(scene, i, redraw, retime) {
   const move = (step) => { const j = i + step; if (j < 0 || j >= board.scenes.length) return; [board.scenes[i], board.scenes[j]] = [board.scenes[j], board.scenes[i]]; redraw(); };
-  const visuals = library.filter((m) => m.kind !== "audio");
+  const visuals = library.filter((m) => m.kind === "photo" || m.kind === "clip");
   const sounds = library.filter((m) => m.kind === "audio");
   const media = visuals.find((m) => m.name === scene.media);
   const effects = new Set(scene.effects ?? []);

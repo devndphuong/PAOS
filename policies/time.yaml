@@ -22,8 +22,8 @@ windows:
     days: [mon, tue, wed, thu, fri]
     from: "08:00"
     to: "18:00"
-    # Video do bạn bấm dựng thì chạy ngay cả trong giờ làm; việc nặng khác vẫn hoãn.
-    policy: {allow_heavy: false, allow: [video.compose@1, audio.tts@1, video.lookbook@1, image.lookboard@1, image.cutout@1, video.film@1, video.promo@1, image.tryon@1], max_parallel: 1, notify: silent}
+    # Video (và kịch bản review) do bạn bấm tạo thì chạy ngay cả trong giờ làm; việc khác vẫn hoãn.
+    policy: {allow_heavy: false, allow: [video.compose@1, audio.tts@1, video.lookbook@1, image.lookboard@1, image.cutout@1, video.film@1, video.promo@1, image.tryon@1, document.read@1, text.generate@1, image.illustrate@1], max_parallel: 1, notify: silent}
   - name: night
     from: "21:00"
     to: "07:00"

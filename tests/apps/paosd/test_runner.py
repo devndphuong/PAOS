@@ -766,3 +766,16 @@ async def test_sample_videos_exist_for_every_template_and_reject_other_names(
         assert response.content[4:8] == b"ftyp"
     assert (await client.get("/v1/samples/khong-co.mp4")).status_code == 404
     assert (await client.get("/v1/samples/..%2Fapp.py")).status_code == 404
+
+
+async def test_review_project_is_saved_listed_and_deleted(client: httpx.AsyncClient) -> None:
+    """ADR-0049: dự án review nằm trên máy, mở lại được; mã lạ bị từ chối."""
+    project = {"id": "rv-test01", "title": "Đèn", "scenes": [{"id": "s01", "narration": "a"}]}
+    assert (await client.put("/v1/reviews/rv-test01", json=project)).status_code == 200
+    listed = (await client.get("/v1/reviews")).json()
+    assert [(r["id"], r["scenes"]) for r in listed] == [("rv-test01", 1)]
+    assert (await client.get("/v1/reviews/rv-test01")).json()["title"] == "Đèn"
+    assert (await client.put("/v1/reviews/rv-other1", json=project)).status_code == 400
+    assert (await client.put("/v1/reviews/x", json={**project, "id": "x"})).status_code == 422
+    assert (await client.delete("/v1/reviews/rv-test01")).status_code == 200
+    assert (await client.get("/v1/reviews/rv-test01")).status_code == 404

@@ -15,7 +15,8 @@ MAX_BYTES = 500 * 1024 * 1024
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 CLIP_SUFFIXES = {".mp4", ".mov", ".webm", ".m4v"}
 AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".weba"}  # nhạc, giọng tự thu
-ALLOWED_SUFFIXES = IMAGE_SUFFIXES | CLIP_SUFFIXES | AUDIO_SUFFIXES
+DOC_SUFFIXES = {".txt", ".md", ".docx", ".epub", ".pdf"}  # tư liệu review sách (ADR-0049)
+ALLOWED_SUFFIXES = IMAGE_SUFFIXES | CLIP_SUFFIXES | AUDIO_SUFFIXES | DOC_SUFFIXES
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 
 
@@ -79,6 +80,21 @@ def _storyboard_refs(storyboard: Any) -> list[str]:
     return [str(r) for r in refs if r]
 
 
+def _review_refs(ask: Any) -> list[str]:
+    """Mọi file mà một dự án review trỏ tới: tư liệu, bìa, tranh, giọng, logo, nhạc."""
+    project = ask.get("project") if isinstance(ask, dict) else None
+    if not isinstance(project, dict):
+        return []
+    settings = project.get("settings") or {}
+    refs = [project.get("source_file"), project.get("cover"), settings.get("logo")]
+    if settings.get("music") not in (None, "", "auto", "none"):
+        refs.append(settings.get("music"))
+    for scene in project.get("scenes") or []:
+        if isinstance(scene, dict):
+            refs += [scene.get("image"), scene.get("voice_file")]
+    return list(dict.fromkeys(str(r) for r in refs if r))
+
+
 class MediaStore:
     def __init__(self, workspace_root: Path) -> None:
         self.root = workspace_root.resolve() / MEDIA_SUBDIR
@@ -140,6 +156,7 @@ class MediaStore:
             *_film_refs(spec.get("film")),
             *_promo_refs(spec.get("promo")),
             *_tryon_refs(spec.get("tryon")),
+            *_review_refs(spec.get("review")),
         ]
         if not wanted:
             return spec
@@ -153,4 +170,6 @@ class MediaStore:
         kind = "clip" if suffix in CLIP_SUFFIXES else "photo"
         if suffix in AUDIO_SUFFIXES:
             kind = "audio"
+        elif suffix in DOC_SUFFIXES:
+            kind = "doc"
         return {"name": path.name, "kind": kind, "bytes": path.stat().st_size, "path": str(path)}

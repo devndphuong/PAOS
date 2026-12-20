@@ -1,0 +1,10 @@
+id: bookreview.agent
+version: 1
+needs: [review]
+produces: [script]
+capabilities:
+  [document.read@1, text.generate@1, image.illustrate@1, audio.tts@1, video.compose@1]
+emits: []
+checkpointable: false
+timeout_sec: 7200
+entry: agents.bookreview.agent:BookReviewAgent

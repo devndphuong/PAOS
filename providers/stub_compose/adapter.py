@@ -32,6 +32,15 @@ class StubComposeAdapter:
                 "image": {"placeholder_text": "[stub:tryon]"},
                 "person": {"placeholder_text": "[stub:person]"},
             }
+        if name == "document.read":
+            return {"text": "[stub:document]"}
+        if name == "image.illustrate":
+            return {
+                "images": [
+                    {"id": s["id"], "placeholder_text": "[stub:illustrate]"}
+                    for s in payload["shots"]
+                ]
+            }
         if name == "video.promo":
             return {
                 "videos": [

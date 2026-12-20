@@ -123,6 +123,23 @@ flowchart LR
 > Bộ tách vùng cơ thể đang dùng **không cho phép dùng thương mại** (giấy phép NVIDIA) — xem ADR-0047
 > trước khi đăng ảnh mặc thử để bán hàng.
 
+### Review truyện & sách (ADR-0049)
+
+```mermaid
+flowchart LR
+  A[Tư liệu: dán chữ hoặc tải TXT, DOCX, EPUB, PDF] --> B[Chọn kiểu video] --> C[Bấm Tạo]
+  C --> D[Phân tích, viết lời, chia cảnh] --> E[Vẽ tranh] --> F[Duyệt, sửa nếu muốn]
+  F --> G[Bấm Dựng video] --> H[Tải MP4 và phụ đề]
+```
+
+- Chỉ có tên sách thì không tạo được: cần ít nhất vài đoạn mô tả hoặc file, để máy không bịa.
+- Mặc định **không tiết lộ đoạn kết**: máy không được đọc phần cuối tư liệu.
+- Ở bước duyệt: sửa lời, **Vẽ lại**, **Đổi ảnh**, dùng giọng thu của bạn, đổi thứ tự, bỏ cảnh.
+  Dựng lại chỉ làm lại cảnh đã đổi.
+- Dòng ⚠ dưới một cảnh: tên hoặc con số không có trong tư liệu — hãy kiểm lại trước khi đăng.
+- Thời gian trên GTX 1050 cho video khoảng 40 giây: chừng 15 phút.
+- Cần Ollama có `qwen2.5:3b`, giọng Piper tiếng Việt và `paosctl ai setup` (để vẽ tranh).
+
 Các màn khác (Studio, Phim bán hàng, Quy trình, màn kỹ thuật) nằm trong mục **Nâng cao**.
 
 Tùy chọn: phong cách (Trending, Cinematic, Minimal, UGC), tên và giá, giọng đọc, nhạc của bạn,

@@ -216,7 +216,7 @@ function dropZone() {
 }
 
 // ảnh mặc thử do máy tạo ra không phải "ảnh sản phẩm": không liệt kê lẫn vào ô chọn sản phẩm
-const isTryOn = (name) => /^(nguoi-mau|mac-thu)-/.test(name);
+const isTryOn = (name) => /^(nguoi-mau|mac-thu|tranh)-/.test(name); // và tranh của màn review
 
 function thumbs() {
   const toggle = (name) => {

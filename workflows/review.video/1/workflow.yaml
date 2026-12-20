@@ -1,0 +1,18 @@
+# Video review sách và truyện (ADR-0049).
+id: review.video
+version: 1
+description: Tư liệu -> phân tích, lời, phân cảnh -> tranh -> video, chạy trên máy.
+inputs:
+  review: {type: object, required: true}
+  files: {type: object, required: false}
+
+steps:
+  - id: work
+    kind: agent
+    ref: bookreview.agent@1
+    with:
+      review: "${inputs.review}"
+      files: "${inputs.files}"
+
+outputs:
+  result: "${steps.work.output.script}"
