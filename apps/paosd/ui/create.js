@@ -1,4 +1,5 @@
-// Tạo video (ADR-0046/0047): thả ảnh sản phẩm -> chọn mẫu -> bấm Tạo. Không có gì tự chạy.
+// Tạo video (ADR-0046/0047/0048): thả ảnh sản phẩm -> chọn mẫu -> bấm Tạo. Không có gì tự chạy.
+// Có chọn người mẫu thì MỌI video đều dựng quanh người mẫu; chưa mặc thử thì bấm Tạo sẽ mặc trước.
 // Người bán không phải dựng phim: mọi thứ khác đều có mặc định, đổi cũng được.
 import { api, h, toast, intro, postJson } from "./lib.js";
 
@@ -11,7 +12,7 @@ const NAMES = Object.fromEntries(TEMPLATES);
 const sampleUrl = (template) => `/v1/samples/${template}.mp4`;
 const STYLES = [["trending", "🔥 Trending"], ["cinematic", "🎬 Cinematic"], ["minimal", "⚪ Minimal"], ["ugc", "📱 UGC"]];
 const CATEGORIES = [["ao", "Áo"], ["quan", "Quần"], ["vay", "Váy"], ["giay", "Giày"], ["tui", "Túi"], ["", "Khác"]];
-const MODELS = [["none", "Không dùng"], ["female", "👩 Người mẫu AI nữ"], ["male", "👨 Người mẫu AI nam"], ["mine", "📷 Ảnh người mẫu của tôi"]];
+const MODELS = [["none", "Chỉ sản phẩm"], ["female", "👩 Người mẫu AI nữ"], ["male", "👨 Người mẫu AI nam"], ["mine", "📷 Ảnh người mẫu của tôi"]];
 const MODES = [["text", "Nhạc + Chữ (khuyên dùng)"], ["music", "Chỉ nhạc"], ["voice", "Giọng đọc + Nhạc"]];
 const MUSIC = [["auto", "Tự chọn theo mẫu"], ["fashion", "Thời trang"], ["drop", "Beat drop"], ["cute", "Dễ thương"], ["luxury", "Sang trọng"], ["chill", "Chill"], ["custom", "Nhạc của tôi"], ["none", "Không nhạc (thêm trong TikTok)"]];
 const ASPECTS = [["9:16", "Dọc 9:16"], ["1:1", "Vuông 1:1"], ["16:9", "Ngang 16:9"]];
@@ -28,30 +29,59 @@ const ui = {};
 
 const persist = () => localStorage.setItem(STORE, JSON.stringify(state));
 function restore() {
-  const base = { photos: [], person: "", music_file: "", picked: [], model: "none", model_photo: "", model_seed: 1, style: "trending", mode: "text", music: "auto", aspect: "9:16", info: { category: "ao" } };
-  try { return { ...base, ...JSON.parse(localStorage.getItem(STORE) || "{}") }; } catch { return base; }
+  const base = { photos: [], person: "", person_key: "", music_file: "", picked: [], model: "female", model_photo: "", model_seed: 1, style: "trending", mode: "text", music: "auto", aspect: "9:16", info: { category: "ao" } };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
+    if (!saved.v) delete saved.model; // bản cũ mặc định không người mẫu
+    return { ...base, ...saved, v: 2 };
+  } catch { return { ...base, v: 2 }; }
 }
 
-const spec = (items, preview) => ({
+const wearable = (s) => ["ao", "quan", "vay"].includes(s.info.category);
+const wantsModel = (s) => s.model !== "none" && wearable(s);
+// ảnh mặc thử chỉ đúng với đúng món, đúng người mẫu đã dùng để tạo ra nó
+const dressKey = (s) => [s.photos[0], s.info.category, s.model, s.model === "mine" ? s.model_photo : s.model_seed].join("|");
+const dressed = (s) => wantsModel(s) && s.person_key === dressKey(s) && library.some((m) => m.name === s.person);
+const finished = ["SUCCEEDED", "FAILED", "CANCELLED", "FAILED_FINAL"];
+
+const spec = (s, items) => ({
   promo: {
-    items, preview, photos: state.photos, person: state.person || undefined, info: state.info, style: state.style,
-    mode: state.mode, music: state.music, music_file: state.music === "custom" ? state.music_file || undefined : undefined, aspect: state.aspect,
+    items, preview: false, photos: s.photos, person: dressed(s) ? s.person : undefined, info: s.info, style: s.style,
+    mode: s.mode, music: s.music, music_file: s.music === "custom" ? s.music_file || undefined : undefined, aspect: s.aspect,
   },
 });
 
-async function runJob(items, preview, name) {
-  const job = await postJson("/v1/jobs", { intent: "video.promo", name, spec: spec(items, preview) });
+// Gửi một việc và đợi nó xong; `tick(tiến độ, số giây)` để hiện trạng thái.
+async function runJob(intent, name, body, tick) {
+  const job = await postJson("/v1/jobs", { intent, name, spec: body });
   const started = Date.now();
   for (;;) {
-    await new Promise((r) => setTimeout(r, 900));
+    await new Promise((r) => setTimeout(r, 1000));
     const p = await api(`/v1/processes/${job.pid}`).catch(() => null);
-    if (!p) continue;
-    ui.status.textContent = `Đang dựng… ${Math.round(p.progress)}% · ${Math.round((Date.now() - started) / 1000)}s`;
-    if (!["SUCCEEDED", "FAILED", "CANCELLED", "FAILED_FINAL"].includes(p.state)) continue;
+    tick(Math.round(p?.progress ?? 0), Math.round((Date.now() - started) / 1000));
+    if (!p || !finished.includes(p.state)) continue;
     const d = await api(`/v1/processes/${job.pid}/detail`);
     if (p.state !== "SUCCEEDED") throw new Error(d.error?.message ?? p.state);
-    return { files: d.files.filter((f) => f.mime === "video/mp4"), seconds: Math.round((Date.now() - started) / 1000) };
+    return { files: d.files, seconds: Math.round((Date.now() - started) / 1000) };
   }
+}
+
+// Cho người mẫu mặc món chính rồi lưu ảnh vào kho; `s` là bản chụp lựa chọn lúc bấm.
+async function tryOn(s, tick) {
+  if (s.model === "mine" && !s.model_photo) throw new Error("Chọn ảnh người mẫu của bạn trước");
+  const ask = { garment: s.photos[0], category: s.info.category, seed: s.model_seed };
+  if (s.model === "mine") ask.person = s.model_photo; else ask.model = s.model;
+  const out = await runJob("image.tryon", `mặc thử · ${jobName()}`, { tryon: ask }, tick);
+  const image = out.files.find((f) => f.mime === "image/png");
+  if (!image) throw new Error("Không có ảnh — kiểm tra `paosctl ai status`");
+  const blob = await (await fetch(artifactUrl(image.artifact_id))).blob();
+  // tên "nguoi-mau-ai-" cho bộ dựng biết được phép làm cử động; ảnh người thật thì không
+  const prefix = s.model === "mine" ? "mac-thu" : "nguoi-mau-ai";
+  const saved = await api(`/v1/media/${encodeURIComponent(`${prefix}-${Date.now()}.png`)}`, { method: "PUT", body: blob });
+  library = await api("/v1/media");
+  state.person = s.person = saved.name;
+  state.person_key = s.person_key = dressKey(s);
+  persist();
 }
 
 const templateOf = (file) => String(file.path).split(/[\\/]/).pop().split("-")[0];
@@ -60,19 +90,26 @@ const jobName = () => (state.info.name?.trim() || `video ${new Date().toLocaleSt
 async function generate() {
   if (!state.photos.length) { toast("Thả ảnh sản phẩm vào trước đã", "err"); return; }
   if (!state.picked.length) { toast("Chọn ít nhất một mẫu video", "err"); return; }
-  if (state.picked.includes("model") && !state.person) { toast("Mẫu “Người mẫu mặc” cần ảnh người: chọn người mẫu rồi bấm Mặc thử trước", "err"); return; }
   if (busy) return;
   busy = true;
-  drawGo();
+  drawModel(); drawGo();
+  const s = structuredClone(state); // đổi lựa chọn giữa chừng không làm lệch mẻ đang làm
   try {
-    const out = await runJob(state.picked.map((template) => ({ template })), false, `${jobName()} · ${state.picked.length} video`);
-    results = [...out.files.map((f) => ({ template: templateOf(f), id: f.artifact_id })), ...results];
-    ui.status.textContent = `Xong ${out.files.length} video sau ${out.seconds}s.`;
+    if (wantsModel(s) && !dressed(s)) {
+      await tryOn(s, (_p, sec) => { ui.status.textContent = `Bước 1/2: người mẫu đang mặc thử… ${sec}s (trên GTX 1050 khoảng 7–12 phút)`; });
+      drawModel();
+    }
+    const items = s.picked.map((template) => ({ template }));
+    const out = await runJob("video.promo", `${jobName()} · ${items.length} video`, spec(s, items),
+      (p, sec) => { ui.status.textContent = `Đang dựng video… ${p}% · ${sec}s`; });
+    const videos = out.files.filter((f) => f.mime === "video/mp4");
+    results = [...videos.map((f) => ({ template: templateOf(f), id: f.artifact_id })), ...results];
+    ui.status.textContent = `Xong ${videos.length} video sau ${out.seconds}s.`;
     drawResults();
     ui.results.scrollIntoView({ behavior: "smooth" });
   } catch (e) { ui.status.textContent = `Không dựng được: ${e.message}`; }
   busy = false;
-  drawGo();
+  drawModel(); drawGo();
 }
 
 function card([template, title]) {
@@ -94,6 +131,10 @@ function drawGo() {
   const n = state.picked.length;
   ui.go.disabled = busy || !n || !state.photos.length;
   ui.go.textContent = busy ? "Đang tạo…" : n ? `✨ Tạo ${n} video` : "✨ Tạo video";
+  ui.plan.textContent = state.model === "none" ? "Video chỉ có sản phẩm, không có người mẫu."
+    : !wearable(state) ? "Giày, túi, đồ khác chưa mặc thử được: video chỉ có sản phẩm."
+      : dressed(state) ? "Cả loạt video dùng người mẫu trong ảnh ở trên."
+        : "Cả loạt video sẽ có người mẫu. Món này chưa mặc thử nên bấm Tạo sẽ mặc trước (7–12 phút).";
   if (!busy && !state.photos.length) ui.status.textContent = "Thả ảnh sản phẩm ở bước 1.";
   else if (!busy && !n) ui.status.textContent = "Chọn mẫu ở bước 2.";
   else if (!busy && ui.status.textContent.startsWith("Thả ảnh")) ui.status.textContent = "";
@@ -118,55 +159,33 @@ async function upload(files, done) {
   drawResults();
 }
 
-// Mặc thử là bước RIÊNG, chỉ chạy khi bấm: có thể mất nhiều phút trên máy yếu.
-async function dressModel(another) {
+// Xem trước người mẫu mặc (không bắt buộc): bấm Tạo cũng tự mặc nếu chưa có.
+async function preview(another) {
   if (!state.photos.length) { toast("Thả ảnh sản phẩm vào trước đã", "err"); return; }
-  if (!["ao", "quan", "vay"].includes(state.info.category)) { toast("Mặc thử chỉ hỗ trợ Áo, Quần, Váy", "err"); return; }
-  if (state.model === "mine" && !state.model_photo) { toast("Chọn ảnh người mẫu của bạn", "err"); return; }
+  if (!wearable(state)) { toast("Mặc thử chỉ hỗ trợ Áo, Quần, Váy", "err"); return; }
   if (busy) return;
   if (another) state.model_seed += 1;
   busy = true; drawModel(); drawGo();
-  ui.tryStatus.textContent = "Đang mặc thử… trên GTX 1050 khoảng 6–9 phút. Bạn làm việc khác rồi quay lại.";
   const started = Date.now();
-  const timer = setInterval(() => { ui.tryStatus.textContent = `Đang mặc thử… ${Math.round((Date.now() - started) / 1000)}s`; }, 1000);
   try {
-    const ask = { garment: state.photos[0], category: state.info.category, seed: state.model_seed };
-    if (state.model === "mine") ask.person = state.model_photo; else ask.model = state.model;
-    const job = await postJson("/v1/jobs", { intent: "image.tryon", name: `mặc thử · ${jobName()}`, spec: { tryon: ask } });
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const p = await api(`/v1/processes/${job.pid}`).catch(() => null);
-      if (!p || !["SUCCEEDED", "FAILED", "CANCELLED", "FAILED_FINAL"].includes(p.state)) continue;
-      const d = await api(`/v1/processes/${job.pid}/detail`);
-      if (p.state !== "SUCCEEDED") throw new Error(d.error?.message ?? p.state);
-      const image = d.files.find((f) => f.mime === "image/png");
-      if (!image) throw new Error("Không có ảnh — kiểm tra `paosctl ai status`");
-      const blob = await (await fetch(artifactUrl(image.artifact_id))).blob();
-      const saved = await api(`/v1/media/${encodeURIComponent(`nguoi-mau-${Date.now()}.png`)}`, { method: "PUT", body: blob });
-      library = await api("/v1/media");
-      state.person = saved.name;
-      if (!state.picked.includes("model")) state.picked.unshift("model");
-      persist();
-      ui.tryStatus.textContent = `Xong sau ${Math.round((Date.now() - started) / 1000)}s. Xem ảnh; ưng thì chọn mẫu rồi bấm Tạo.`;
-      break;
-    }
+    await tryOn(structuredClone(state), (_p, sec) => { ui.tryStatus.textContent = `Đang mặc thử… ${sec}s (trên GTX 1050 khoảng 7–12 phút)`; });
+    ui.tryStatus.textContent = `Xong sau ${Math.round((Date.now() - started) / 1000)}s.`;
   } catch (e) { ui.tryStatus.textContent = `Không mặc thử được: ${e.message}`; }
-  clearInterval(timer);
   busy = false; draw();
 }
 
 function drawModel() {
   if (!page) return;
-  const stills = library.filter((m) => m.kind === "photo");
+  const stills = library.filter((m) => m.kind === "photo" && !isTryOn(m.name));
   const file = h("input", { type: "file", accept: ".jpg,.jpeg,.png,.webp" });
   file.addEventListener("change", () => upload(file.files, (name) => { state.model_photo = name; }));
-  const worn = state.person && library.some((m) => m.name === state.person);
+  const worn = dressed(state);
   ui.model.replaceChildren(
-    chips(MODELS, state.model, (v) => { state.model = v; if (v === "none") state.person = ""; persist(); draw(); }),
+    chips(MODELS, state.model, (v) => { state.model = v; persist(); draw(); }),
     state.model === "mine" ? h("div", { class: "row wrap" }, labelled("Ảnh người mẫu (đứng thẳng, thấy từ đầu tới gối)", select([["", "(chọn)"], ...stills.map((m) => [m.name, m.name.slice(-30)])], state.model_photo, (v) => { state.model_photo = v; persist(); draw(); })), file) : "",
     state.model !== "none" ? h("div", { class: "row wrap" },
-      h("button", { class: "btn primary", disabled: busy, onclick: () => dressModel(false) }, "👗 Mặc thử"),
-      state.model !== "mine" && worn ? h("button", { class: "btn", disabled: busy, onclick: () => dressModel(true) }, "🎲 Người khác") : "",
+      h("button", { class: "btn", disabled: busy, onclick: () => preview(false) }, "👗 Xem trước mặc thử"),
+      state.model !== "mine" && worn ? h("button", { class: "btn", disabled: busy, onclick: () => preview(true) }, "🎲 Người khác") : "",
       ui.tryStatus) : "",
     worn ? h("img", { class: "cv-worn", src: rawUrl(state.person), alt: "Người mẫu đang mặc" }) : "");
 }
@@ -196,6 +215,9 @@ function dropZone() {
   return zone;
 }
 
+// ảnh mặc thử do máy tạo ra không phải "ảnh sản phẩm": không liệt kê lẫn vào ô chọn sản phẩm
+const isTryOn = (name) => /^(nguoi-mau|mac-thu)-/.test(name);
+
 function thumbs() {
   const toggle = (name) => {
     const i = state.photos.indexOf(name);
@@ -203,7 +225,7 @@ function thumbs() {
     persist(); draw();
     recognise();
   };
-  return h("div", { class: "fm-thumbs" }, ...library.filter((m) => m.kind === "photo").map((m) => {
+  return h("div", { class: "fm-thumbs" }, ...library.filter((m) => m.kind === "photo" && !isTryOn(m.name)).map((m) => {
     const order = state.photos.indexOf(m.name);
     return h("button", { class: order >= 0 ? "fm-thumb on" : "fm-thumb", title: m.name, onclick: () => toggle(m.name) },
       h("img", { src: rawUrl(m.name), alt: m.name, loading: "lazy" }), order >= 0 ? h("span", {}, String(order + 1)) : "");
@@ -262,12 +284,13 @@ function build() {
   ui.model = h("div", {});
   ui.tryStatus = h("span", { class: "hint" });
   ui.go = h("button", { class: "btn primary cv-go", onclick: generate }, "✨ Tạo video");
+  ui.plan = h("p", { class: "hint" });
   return h("div", {},
     ...intro("Tạo video", "Ba bước: thả ảnh sản phẩm, chọn mẫu, bấm Tạo. Chạy trên máy bạn, không tốn phí."),
     h("div", { class: "panel" }, h("h3", {}, "1. Sản phẩm"), dropZone(), ui.thumbs, h("p", { class: "hint" }, "Ảnh số 1 là món chính. Muốn mẫu “3 cách phối” dùng đồ thật, chọn thêm ảnh quần, giày hoặc túi làm ảnh 2–4."), ui.seenBox, ui.category),
-    h("div", { class: "panel" }, h("h3", {}, "Người mẫu (không bắt buộc)"), ui.model),
+    h("div", { class: "panel" }, h("h3", {}, "Người mẫu"), ui.model),
     h("div", { class: "panel" }, h("h3", {}, "2. Chọn mẫu"), h("p", { class: "hint" }, "Rê chuột để xem video mẫu, bấm để chọn (chọn được nhiều)."), ui.gallery),
-    h("div", { class: "panel cv-bar" }, h("h3", {}, "3. Phong cách rồi Tạo"), ui.style, ui.options, h("div", { class: "row wrap" }, ui.go, ui.status)),
+    h("div", { class: "panel cv-bar" }, h("h3", {}, "3. Phong cách rồi Tạo"), ui.style, ui.options, ui.plan, h("div", { class: "row wrap" }, ui.go, ui.status)),
     ui.results);
 }
 

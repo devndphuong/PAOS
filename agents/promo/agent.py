@@ -23,6 +23,7 @@ _MANIFEST_PATH = Path(__file__).parent / "manifest.yaml"
 _PHOTOS = {".png", ".jpg", ".jpeg", ".webp"}
 _SOUNDS = {".wav", ".mp3", ".m4a", ".ogg", ".weba"}
 _INFO = ("name", "price", "brand", "cta", "category")
+AI_MODEL_PREFIX = "nguoi-mau-ai-"  # tên ảnh mặc thử trên người mẫu máy vẽ (giao diện đặt)
 TEMPLATES = (
     "model",
     "commercial",
@@ -113,6 +114,8 @@ class PromoAgent:
         }
         if ask.get("person"):
             payload["person"] = self._path(ask["person"], _PHOTOS)
+            # chỉ người mẫu do máy vẽ mới được làm cử động; ảnh người thật giữ nguyên dáng
+            payload["animate"] = str(ask["person"]).startswith(AI_MODEL_PREFIX)
         if payload["music"] == "custom" and ask.get("music_file"):
             payload["music_file"] = self._path(ask["music_file"], _SOUNDS)
         if mode == "voice":

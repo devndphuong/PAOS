@@ -1,8 +1,9 @@
 # ruff: noqa: PLR2004, PLR0917 — hằng số bố cục/thời gian đọc dễ hơn khi nằm tại chỗ vẽ
 """Video bán hàng NGẮN từ ảnh sản phẩm (ADR-0046): 11 mẫu x 4 phong cách, cắt đúng nhịp nhạc.
 
-Không AI sinh hình: ảnh được tách nền rồi dàn dựng bằng đồ họa, nên sản phẩm giữ đúng như ảnh.
-Vì vậy cũng KHÔNG mặc được sản phẩm lên người — muốn thế phải có ảnh người đang mặc."""
+Không AI sinh video: ảnh được tách nền rồi dàn dựng bằng đồ họa, nên sản phẩm giữ đúng như ảnh.
+Muốn có người mẫu thì đưa vào ảnh người đang mặc (vd từ `image.tryon`); khi đó MỌI mẫu đều dựng
+quanh người mẫu. Người mẫu do máy vẽ được làm cử động (`puppet`), ảnh người thật chỉ lia máy."""
 
 from __future__ import annotations
 
@@ -22,9 +23,18 @@ import numpy as np
 import skia
 
 from providers import media_common as mc
-from providers.local_studio import audio, music
+from providers.local_studio import audio, cutout, music
 from providers.local_studio.gfx import Canvas, Fonts, to_skia, wrap
-from providers.local_studio.lookbook import Item, Stage, ease, load_item, load_rgba, mix_color
+from providers.local_studio.lookbook import (
+    Item,
+    Stage,
+    cutout_rgba,
+    ease,
+    load_item,
+    load_rgba,
+    mix_color,
+)
+from providers.local_studio.puppet import Puppet
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080)}
@@ -86,16 +96,40 @@ def color_name(rgba: Any) -> str:
     return next(name for limit, name in _COLOR_NAMES if h * 2 < limit)
 
 
+def upscaled(rgba: Any, height: int = 1200) -> Any:
+    """Phóng ảnh người mẫu cho đỡ mờ khi dựng ở 1080x1920 (Lanczos rồi làm sắc nhẹ)."""
+    k = height / rgba.shape[0]
+    if k <= 1.0:
+        return rgba
+    big = cv2.resize(rgba, None, fx=k, fy=k, interpolation=cv2.INTER_LANCZOS4)
+    soft = cv2.GaussianBlur(big[..., :3], (0, 0), 1.4)
+    big[..., :3] = cv2.addWeighted(big[..., :3], 1.5, soft, -0.5, 0)
+    big[..., 3] = cv2.erode(big[..., 3], np.ones((3, 3), np.uint8))  # bỏ viền sáng của phông cũ
+    return np.ascontiguousarray(big)
+
+
 class Assets:
     def __init__(self, job: dict[str, Any]) -> None:
         rng = random.Random(7)  # noqa: S311
         self.items = [load_item(Path(p), rng, []) for p in job["photos"]]
         self.person = load_item(Path(job["person"]), rng, []) if job.get("person") else None
-        self.wearing = (  # ảnh người mặc giữ nguyên nền, không tách
-            to_skia(np.ascontiguousarray(load_rgba(Path(job["person"]))))
-            if job.get("person")
-            else None
-        )
+        self.wearing = None  # ảnh người mặc giữ nguyên nền, không tách
+        self.studio = 0xFF8A8A8E  # màu nền của ảnh đó
+        self.figure = None  # người mẫu đã tách nền (ảnh skia)
+        self.puppet = None  # chỉ cho người mẫu máy vẽ
+        if job.get("person"):
+            raw = load_rgba(Path(job["person"]))
+            self.wearing = to_skia(np.ascontiguousarray(raw))
+            corner = raw[: max(1, len(raw) // 20), : max(1, raw.shape[1] // 10), :3]
+            r, g, b = (int(v) for v in np.median(corner.reshape(-1, 3), axis=0))
+            self.studio = skia.ColorSetRGB(r, g, b)
+            # thiếu mô hình tách người thì không tách: tách kiểu khác hay mất mặt, mất tay
+            if cutout.model_path() is not None:
+                rgba, ok = cutout_rgba(raw)
+                if ok:
+                    rgba = upscaled(rgba)
+                    self.figure = to_skia(rgba)
+                    self.puppet = Puppet(rgba) if job.get("animate") else None
         image = self.items[0].image
         pixels = image.toarray(colorType=skia.kRGBA_8888_ColorType)
         self.color = color_name(pixels[::4, ::4])
@@ -314,20 +348,92 @@ class Promo:
             )
             self.c.restore()
 
+    # --- người mẫu ------------------------------------------------------------------------------
+    @property
+    def has_model(self) -> bool:
+        return self.a.figure is not None
+
+    def pose(self, t: float) -> Any:
+        """Ảnh người mẫu ở thời điểm t (cử động nếu là người mẫu máy vẽ)."""
+        if self.a.puppet is None:
+            return self.a.figure
+        if getattr(self, "_posed_at", None) != t:
+            gap = (self.beats[-1] - self.beats[0]) / max(1, len(self.beats) - 1)
+            since = t - self.beats[min(self.beat_at(t), len(self.beats) - 1)]
+            frame = self.a.puppet.frame(t, since, min(2.6, max(1.4, 4 * gap)))
+            self._posed, self._posed_at = to_skia(frame), t
+        return self._posed
+
+    def figure(
+        self,
+        t: float,
+        cx: float,
+        bottom: float,
+        height: float,
+        alpha: float = 1.0,
+        angle: float = 0.0,
+    ) -> None:
+        """Người mẫu đứng tại (cx, đáy `bottom`), cao `height`. Ảnh cắt tới gối nên đáy cần che."""
+        image = self.pose(t)
+        wide = height * image.width() / image.height()
+        self.c.save()
+        if angle:
+            self.c.translate(cx, bottom)
+            self.c.rotate(angle)
+            self.c.translate(-cx, -bottom)
+        shadow = skia.ImageFilters.DropShadow(
+            12, 20, 24, 24, skia.ColorSetARGB(int(90 * max(0.0, min(1.0, alpha))), 0, 0, 0)
+        )
+        rect = skia.Rect.MakeXYWH(cx - wide / 2, bottom - height, wide, height)
+        self.c.drawImageRect(image, rect, _SAMPLING, skia.Paint(Alphaf=alpha, ImageFilter=shadow))
+        self.c.restore()
+
+    def closeup(self, t: float, focus: float, zoom: float, fx: float = 0.5) -> None:
+        """Máy quay nhìn vào điểm (fx, focus) của người mẫu, không bao giờ lộ mép cắt dưới."""
+        image = self.pose(t)
+        height = self.dh * 0.86 * zoom
+        wide = height * image.width() / image.height()
+        bottom = max(self.dh + 4, self.dh * 0.5 + (1 - focus) * height)
+        self.figure(t, self.dw / 2 + (0.5 - fx) * wide, bottom, height)
+
+    def card(self, x: float, y: float, u: float, size: float = 250) -> None:
+        """Thẻ nhỏ "món đang mặc"."""
+        if u <= 0:
+            return
+        x += (1 - ease(u)) * 340
+        box = skia.Rect.MakeXYWH(x, y, size, size * 1.15)
+        self.c.drawRoundRect(box, 28, 28, paint(_WHITE, 0.95 * ease(u)))
+        self.show(self.item, box.centerX(), box.centerY(), size * 0.86, size, alpha=ease(u))
+
     def end_card(self, t: float, length: float = 2.2) -> bool:
         """Chốt đơn ở cuối: sản phẩm, tên, giá (nếu người bán điền), lời kêu gọi."""
         start = self.dur - length
         if t < start or not self.text_on:
             return False
         u = ease((t - start) / 0.45)
-        self.c.drawPaint(paint(0xFF0E0E12 if self.ink == _WHITE else 0xFFF7F4EF, u))
-        self.show(self.item, self.dw / 2, self.dh * 0.4, self.dw * 0.72, self.dh * 0.46)
-        self.text(self.info.get("name") or "Mới về", self.dh * 0.71, 76, u=u)
+        ground = 0xFF0E0E12 if self.ink == _WHITE else 0xFFF7F4EF
+        self.c.drawPaint(paint(ground, u))
+        name_y, price_y = self.dh * 0.71, self.dh * 0.79
+        if self.has_model:
+            floor = self.dh * 0.7
+            self.figure(t, self.dw * 0.46, floor, self.dh * 0.64, alpha=u)
+            fade = skia.GradientShader.MakeLinear(
+                [skia.Point(0, floor - self.dh * 0.12), skia.Point(0, floor)],
+                [ground & 0x00FFFFFF, ground],
+            )
+            top = floor - self.dh * 0.12
+            self.c.drawRect(
+                skia.Rect.MakeXYWH(0, top, self.dw, self.dh - top),
+                skia.Paint(Shader=fade, Alphaf=u),
+            )
+            self.card(self.dw - 270, self.dh * 0.08, u, 220)
+            name_y, price_y = self.dh * 0.74, self.dh * 0.81
+        else:
+            self.show(self.item, self.dw / 2, self.dh * 0.4, self.dw * 0.72, self.dh * 0.46)
+        self.text(self.info.get("name") or "Mới về", name_y, 76, u=u)
         price = self.info.get("price", "")
         if price:
-            self.text(
-                price, self.dh * 0.79, 104, self.accent if self.ink == _BLACK else 0xFFFFD60A, u=u
-            )
+            self.text(price, price_y, 104, self.accent if self.ink == _BLACK else 0xFFFFD60A, u=u)
         pulse = 1 + 0.04 * self.pulse(t)
         self.chip(
             self.info.get("cta") or "Nhắn tin đặt ngay",
@@ -367,10 +473,17 @@ class Promo:
                 zoom, focus = za + (zb - za) * f, fa + (fb - fa) * f
                 break
         zoom += 0.012 * self.pulse(t)
-        k = max(self.dw / photo.width(), self.dh / photo.height()) * zoom
-        w, h = photo.width() * k, photo.height() * k
-        top = min(0.0, max(self.dh - h, self.dh / 2 - focus * h))
-        self.c.drawImageRect(photo, skia.Rect.MakeXYWH((self.dw - w) / 2, top, w, h), _SAMPLING)
+        if self.has_model:  # phòng chụp dựng lại từ màu nền ảnh, người mẫu cử động phía trước
+            self.stage.gradient(
+                mix_color(self.a.studio, _WHITE, 0.18), mix_color(self.a.studio, _BLACK, 0.35)
+            )
+            self.stage.spotlight(self.dw / 2, self.dh * 0.34, self.dh * 0.5, 0x55FFFFFF)
+            self.closeup(t, focus, zoom)
+        else:
+            k = max(self.dw / photo.width(), self.dh / photo.height()) * zoom
+            w, h = photo.width() * k, photo.height() * k
+            top = min(0.0, max(self.dh - h, self.dh / 2 - focus * h))
+            self.c.drawImageRect(photo, skia.Rect.MakeXYWH((self.dw - w) / 2, top, w, h), _SAMPLING)
         shade = skia.GradientShader.MakeLinear(
             [skia.Point(0, self.dh * 0.66), skia.Point(0, self.dh)], [0x00000000, 0xB0000000]
         )
@@ -409,14 +522,18 @@ class Promo:
         self.sparkles(t, 18, strength=0.7)
         dolly = 0.72 + 0.3 * ease(t / (self.dur - 2.2)) + 0.015 * self.pulse(t)
         theta = math.sin(t * 0.7 - 1.2) * 0.3
-        self.show(
-            self.item,
-            self.dw / 2,
-            self.dh * 0.5,
-            self.dw * 0.86 * dolly,
-            self.dh * 0.6 * dolly,
-            theta,
-        )
+        if self.has_model:
+            self.figure(t, self.dw * 0.47, self.dh + 4, self.dh * 0.8 * min(1.04, dolly))
+            self.card(self.dw - 290, self.dh * 0.2, (t - 1.4) / 0.5)
+        else:
+            self.show(
+                self.item,
+                self.dw / 2,
+                self.dh * 0.5,
+                self.dw * 0.86 * dolly,
+                self.dh * 0.6 * dolly,
+                theta,
+            )
         sweep = ((t * 0.55) % 2.2) - 0.6
         if 0 <= sweep <= 1:  # vệt sáng quét ngang
             x = sweep * self.dw
@@ -426,10 +543,30 @@ class Promo:
             )
             self.c.drawPaint(skia.Paint(Shader=beam))
         self.text(self.info.get("name") or "Bộ sưu tập mới", self.dh * 0.13, 82, u=(t - 0.6) / 0.6)
-        self.text(
-            f"Tông {self.a.color.lower()}", self.dh * 0.86, 46, u=(t - 2.4) / 0.6, weight="Bold"
+        self.chip(
+            f"Tông {self.a.color.lower()}", self.dw / 2, self.dh * 0.88, 44, u=(t - 2.4) / 0.6
         )
         self.end_card(t)
+
+    def reveal(self, t: float, since: float, rise: float, floor: float) -> None:
+        """Món đồ bay lên khỏi hộp; có người mẫu thì sau đó người mẫu mặc nó bước ra."""
+        wear = ease((since - 1.4) / 0.6) if self.has_model else 0.0
+        if wear < 1:
+            bob = math.sin(t * 2.4) * 16
+            size = 0.3 + 0.7 * rise
+            self.show(
+                self.item,
+                self.dw / 2,
+                floor - (floor - self.dh * 0.45) * rise + bob,
+                self.dw * 0.7 * size,
+                self.dh * 0.48 * size,
+                math.sin(t * 1.3) * 0.35,
+                alpha=1 - wear,
+            )
+        if wear > 0:
+            bottom = self.dh * (1.45 - 0.45 * wear) + 4
+            self.figure(t, self.dw / 2, bottom, self.dh * 0.76, alpha=wear)
+            self.c.drawPaint(paint(_WHITE, 0.7 * math.exp(-max(0.0, since - 1.4) * 8)))
 
     def t_magic(self, t: float) -> None:
         self.background(t)
@@ -457,18 +594,10 @@ class Promo:
                     _SAMPLING,
                 )
                 self.c.restore()
-            bob = math.sin(t * 2.4) * 16
-            size = 0.3 + 0.7 * rise
-            self.show(
-                self.item,
-                cx,
-                floor - (floor - self.dh * 0.45) * rise + bob,
-                self.dw * 0.7 * size,
-                self.dh * 0.48 * size,
-                math.sin(t * 1.3) * 0.35,
-            )
+            self.reveal(t, t - opening, rise, floor)
         self.c.save()
-        self.c.translate(cx + shake, floor)
+        drop = ease((t - opening - 1.1) / 0.6) if self.has_model else 0.0
+        self.c.translate(cx + shake, floor + drop * self.dh * 0.4)
         self.c.drawRoundRect(skia.Rect.MakeXYWH(-260, 0, 520, 300), 24, 24, box)
         self.c.drawRect(skia.Rect.MakeXYWH(-42, 0, 84, 300), ribbon)
         self.c.translate(-260 * lid, -620 * lid)
@@ -498,6 +627,9 @@ class Promo:
         punch = 1 + 0.14 * math.exp(-since * 7)
         cx, cy = self.dw / 2, self.dh / 2
         self.background(t, index)
+        if self.has_model and look != 2:
+            self.model_shot(look, t, punch, since)
+            return
         if look in (1, 4):  # cận cảnh
             spot = ((0.5, 0.28), (0.3, 0.55), (0.68, 0.7))[(index // 3) % 3]
             k = max(self.dw / item.w, self.dh / item.h) * 1.7 * punch
@@ -536,6 +668,28 @@ class Promo:
             )
         else:
             self.show(item, cx, cy, self.dw * 0.86 * punch, self.dh * 0.64 * punch)
+
+    def model_shot(self, look: int, t: float, punch: float, since: float) -> None:
+        """Các góc máy của người mẫu cho cắt cảnh theo nhịp."""
+        if look == 0:
+            self.figure(t, self.dw / 2, self.dh + 4, self.dh * 0.84 * punch)
+        elif look == 1:  # gương mặt và cổ áo
+            self.closeup(t, 0.22, 1.55 * punch)
+        elif look == 3:  # nghiêng khung
+            self.figure(t, self.dw / 2, self.dh + 30, self.dh * 0.86 * punch, angle=-7 + since * 6)
+        elif look == 4:  # cận món đồ
+            self.closeup(t, 0.36, 1.7 * punch, 0.47)
+        elif look == 5:  # ba bản so le
+            for n in (-1, 1, 0):
+                self.figure(
+                    t,
+                    self.dw / 2 + n * 330,
+                    self.dh + 4,
+                    self.dh * (0.8 if n == 0 else 0.64) * punch,
+                    alpha=1.0 if n == 0 else 0.5,
+                )
+        else:  # ngang hông, lia nhẹ
+            self.closeup(t, 0.45, 1.4 * punch, 0.5 + since * 0.06)
 
     def t_beatsync(self, t: float) -> None:
         beat = self.beat_at(t)
@@ -580,7 +734,7 @@ class Promo:
             ]
             self.c.saveLayer(None, skia.Paint(ColorFilter=skia.ColorFilters.Matrix(matrix)))
             self.stage.gradient(0xFF77767C, 0xFF3D3C42)
-            if self.a.person:
+            if self.a.person and not self.has_model:
                 self.show(self.a.person, self.dw / 2, self.dh * 0.56, self.dw * 0.9, self.dh * 0.7)
             else:
                 # đồ "trơn" hôm qua: bóng xám đúng dáng món đồ, không họa tiết
@@ -607,15 +761,19 @@ class Promo:
         self.confetti(t, since)
         punch = 1 + 0.35 * math.exp(-since * 6) + 0.02 * self.pulse(t)
         theta = math.sin(since * 2.2) * 0.4 * math.exp(-since * 0.4)
-        self.show(
-            self.item,
-            self.dw / 2,
-            self.dh * 0.52,
-            self.dw * 0.82 * punch,
-            self.dh * 0.58 * punch,
-            theta,
-            angle=(1 - ease(since / 0.4)) * 180,
-        )
+        if self.has_model:
+            self.figure(t, self.dw * 0.48, self.dh + 4, self.dh * 0.79 * min(1.12, punch))
+            self.card(self.dw - 280, self.dh * 0.2, (since - 0.5) / 0.4)
+        else:
+            self.show(
+                self.item,
+                self.dw / 2,
+                self.dh * 0.52,
+                self.dw * 0.82 * punch,
+                self.dh * 0.58 * punch,
+                theta,
+                angle=(1 - ease(since / 0.4)) * 180,
+            )
         self.c.drawPaint(paint(_WHITE, math.exp(-since * 9)))
         self.text("Hôm nay thì khác!", self.dh * 0.13, 84, u=since / 0.3)
         self.chip(
@@ -652,14 +810,17 @@ class Promo:
         step = abs(math.sin(t * 7)) * 26 * (1 - walk)
         cx = self.dw * (-0.35 + 0.85 * walk)
         zoom = 1 + 0.08 * ease((t - 1.5) / 6) + 0.012 * self.pulse(t)
-        self.show(
-            subject,
-            cx,
-            self.dh * 0.55 - step,
-            self.dw * 0.74 * zoom,
-            self.dh * 0.6 * zoom,
-            math.sin(t * 0.8) * 0.12,
-        )
+        if self.has_model:
+            self.figure(t, cx, self.dh + 30 - step, self.dh * 0.76 * zoom)
+        else:
+            self.show(
+                subject,
+                cx,
+                self.dh * 0.55 - step,
+                self.dw * 0.74 * zoom,
+                self.dh * 0.6 * zoom,
+                math.sin(t * 0.8) * 0.12,
+            )
         if self.a.person:  # có ảnh người mặc: thêm thẻ sản phẩm nhỏ
             u = ease((t - 2.0) / 0.5)
             self.c.drawRoundRect(
@@ -670,30 +831,20 @@ class Promo:
             )
             self.show(self.item, 185 - (1 - u) * 400, self.dh * 0.68 + 170, 250, 300)
         marks = [self.beats[min(len(self.beats) - 1, n)] for n in (3, 5, 7)]
-        self.callout(
-            self.info.get("name") or "Item chính",
-            self.dw * 0.5,
-            self.dh * 0.38,
-            self.dw * 0.26,
-            self.dh * 0.26,
-            (t - marks[0]) / 0.5,
-        )
-        self.callout(
-            f"Màu {self.a.color.lower()}",
-            self.dw * 0.58,
-            self.dh * 0.55,
-            self.dw * 0.77,
-            self.dh * 0.45,
-            (t - marks[1]) / 0.5,
-        )
-        self.callout(
-            self.info.get("price") or "Mới về",
-            self.dw * 0.46,
-            self.dh * 0.68,
-            self.dw * 0.72,
-            self.dh * 0.8,
-            (t - marks[2]) / 0.5,
-        )
+        low = 0.1 if self.has_model else 0.0  # người mẫu: áo nằm thấp hơn ảnh sản phẩm
+        for mark, value, ax, ay, bx, by in (
+            (marks[0], self.info.get("name") or "Item chính", 0.47, 0.38, 0.24, 0.26),
+            (marks[1], f"Màu {self.a.color.lower()}", 0.57, 0.5, 0.79, 0.4),
+            (marks[2], self.info.get("price") or "Mới về", 0.5, 0.56, 0.78, 0.74),
+        ):
+            self.callout(
+                value,
+                self.dw * ax,
+                self.dh * (ay + low),
+                self.dw * bx,
+                self.dh * (by + low),
+                (t - mark) / 0.5,
+            )
         self.end_card(t)
 
     def outfit(self, combo: tuple[int, int], cx: float, top: float, k: float, u: float) -> None:
@@ -749,6 +900,9 @@ class Promo:
         ]
         each = (self.dur - 2.6) / 3
         edges = [min(self.beats, key=lambda b: abs(b - each * n)) for n in range(4)]
+        if self.has_model:
+            self.model_looks(t, edges, [label for label, _combo, _tip in looks])
+            return
         if t >= edges[3]:  # ba phong cách đặt cạnh nhau
             self.background(t)
             for n, (label, combo, _tip) in enumerate(looks):
@@ -786,12 +940,71 @@ class Promo:
         self.text(tip, self.dh * 0.9, 42, u=(since - 0.5) / 0.4, weight="Bold")
         self.c.drawPaint(paint(_WHITE, 0.6 * math.exp(-since * 14) if n else 0.0))
 
+    def model_looks(self, t: float, edges: list[float], labels: list[str]) -> None:
+        """Người mẫu qua ba dịp mặc; ảnh 2 đến 4 (quần, giày, túi thật) hiện cạnh làm đồ phối."""
+        extras = self.a.items[1:]
+        if t >= edges[3]:
+            self.background(t)
+            for n, label in enumerate(labels):
+                u = ease((t - edges[3] - n * 0.18) / 0.4)
+                cx = self.dw * (0.18 + 0.32 * n)
+                self.figure(t, cx, self.dh + 4 + (1 - u) * 600, self.dh * 0.54, alpha=u)
+                self.chip(label, cx, self.dh * 0.41, 32, u=u)
+            title = "1 món, 3 phong cách" if extras else "1 món, mặc 3 dịp"
+            self.text(title, self.dh * 0.16, 80, u=(t - edges[3]) / 0.4)
+            self.chip(
+                self.info.get("cta") or "Chọn look bạn thích",
+                self.dw / 2,
+                self.dh * 0.9,
+                48,
+                u=(t - edges[3] - 0.8) / 0.4,
+                fill=0xFFFF3B52,
+            )
+            return
+        n = 0 if t < edges[1] else 1 if t < edges[2] else 2
+        since = t - edges[n]
+        self.background(t, n)
+        slide = (1 - ease(since / 0.45)) * 700
+        if extras:
+            self.figure(t, self.dw * 0.38 - slide, self.dh + 4, self.dh * 0.76)
+            x, y = self.dw * 0.66 + slide, self.dh * 0.52
+            box = skia.Rect.MakeXYWH(x, y, 330, 420)
+            self.c.drawRoundRect(box, 34, 34, paint(_WHITE, 0.95))
+            self.show(extras[n % len(extras)], box.centerX(), box.centerY(), 290, 380)
+        elif n == 1:
+            self.closeup(t, 0.34, 1.75, 0.5 - slide / 3000)
+        else:
+            self.figure(
+                t,
+                self.dw * 0.5 + (slide if n else -slide),
+                self.dh + 4,
+                self.dh * (0.8 if n == 0 else 0.86),
+                angle=0 if n == 0 else 4,
+            )
+        self.chip(f"Look {n + 1}: {labels[n]}", self.dw / 2, self.dh * 0.11, 58, u=since / 0.25)
+        if extras:
+            self.text("Phối cùng món này", self.dh * 0.92, 42, _WHITE, u=(since - 0.5) / 0.4)
+        self.c.drawPaint(paint(_WHITE, 0.6 * math.exp(-since * 14) if n else 0.0))
+
     def t_showcase(self, t: float) -> None:
         self.background(t)
         part = (self.dur - 2.2) / 4
         step = int(t / part)
         since = t - step * part
-        if step == 0:
+        if self.has_model and step != 2:
+            u = since / part
+            if step == 0:
+                self.figure(t, self.dw / 2, self.dh + 4, self.dh * (0.76 + 0.05 * ease(u)))
+                label = self.info.get("name") or "Mặc lên dáng thế này"
+            elif step == 1:
+                self.closeup(t, 0.32, 1.6 + 0.2 * ease(u), 0.45 + 0.08 * u)
+                label = "Phần cổ và vai khi mặc"
+            else:
+                cx = self.dw * (0.42 + 0.16 * ease(u))
+                self.figure(t, cx, self.dh + 4, self.dh * 0.86)
+                label = "Phom dáng khi mặc"
+            self.text(label, self.dh * 0.1, 68, u=since / 0.35)
+        elif step == 0:
             self.show(
                 self.item,
                 self.dw / 2,
@@ -839,7 +1052,9 @@ class Promo:
         self.background(t, beat // 4)
         stage = (beat // 2) % 4
         punch = 1 + 0.2 * math.exp(-max(0.0, since) * 8)
-        if t < 2.4:
+        if t < 2.4 and self.has_model:
+            self.closeup(t, 0.34 + 0.12 * ease(t / 2.4), 1.85 - 0.85 * ease(t / 2.4))
+        elif t < 2.4:
             zoom = 1.6 - 0.7 * ease(t / 2.4)
             self.show(self.item, self.dw / 2, self.dh * 0.56, self.dw * zoom, self.dh * 0.6 * zoom)
         else:
@@ -863,6 +1078,17 @@ class Promo:
             )
         self.end_card(t, 2.0)
 
+    def reflected(self, t: float, rise: float) -> None:
+        """Món đồ nổi lên trên mặt bóng, có hình phản chiếu."""
+        y = self.dh * (0.62 - 0.12 * rise)
+        tilt = math.sin(t * 0.6) * 0.18
+        self.show(self.item, self.dw / 2, y, self.dw * 0.7, self.dh * 0.52, tilt, alpha=rise)
+        self.c.save()
+        self.c.translate(0, 2 * (y + self.dh * 0.26))
+        self.c.scale(1, -1)
+        self.show(self.item, self.dw / 2, y, self.dw * 0.7, self.dh * 0.52, tilt, alpha=0.14 * rise)
+        self.c.restore()
+
     def t_luxury(self, t: float) -> None:
         self.background(t)
         gold = 0xFFD8B46A
@@ -877,29 +1103,14 @@ class Promo:
         measure.getSegment(0, measure.getLength() * grow, piece, True)
         self.c.drawPath(piece, line)
         rise = ease((t - 0.8) / 2.2)
-        y = self.dh * (0.62 - 0.12 * rise)
-        self.show(
-            self.item,
-            self.dw / 2,
-            y,
-            self.dw * 0.7,
-            self.dh * 0.52,
-            math.sin(t * 0.6) * 0.18,
-            alpha=rise,
-        )
-        self.c.save()  # bóng phản chiếu trên mặt bóng
-        self.c.translate(0, 2 * (y + self.dh * 0.26))
-        self.c.scale(1, -1)
-        self.show(
-            self.item,
-            self.dw / 2,
-            y,
-            self.dw * 0.7,
-            self.dh * 0.52,
-            math.sin(t * 0.6) * 0.18,
-            alpha=0.14 * rise,
-        )
-        self.c.restore()
+        if self.has_model:  # đứng trong khung vàng, mép cắt nằm đúng cạnh dưới của khung
+            self.c.save()
+            self.c.clipRect(frame)
+            height = self.dh * (0.7 + 0.04 * ease(t / self.dur))
+            self.figure(t, self.dw / 2, frame.bottom() + (1 - rise) * 260, height, alpha=rise)
+            self.c.restore()
+        else:
+            self.reflected(t, rise)
         brand = (self.info.get("brand") or "Bộ sưu tập").upper()
         self.text(brand, self.dh * 0.15, 46, gold, u=(t - 1.2) / 0.8, weight="Bold")
         self.text(
@@ -913,11 +1124,18 @@ class Promo:
         self.end_card(t, 2.4)
 
     def t_beforeafter(self, t: float) -> None:
-        before_item = self.a.person or (self.a.items[1] if len(self.a.items) > 1 else None)
+        before_item = self.a.items[1] if len(self.a.items) > 1 else None
+        if not self.has_model:
+            before_item = self.a.person or before_item
         wipe = ease((t - self.drop()) / 1.4)
         cut = self.dw * wipe
 
         def side(after: bool) -> None:
+            if after and self.has_model:
+                self.background(t)
+                self.sparkles(t, 16)
+                self.figure(t, self.dw / 2, self.dh + 4, self.dh * 0.79)
+                return
             if after:
                 self.background(t)
                 self.sparkles(t, 16)
@@ -1024,7 +1242,7 @@ def render_promos(jobs: list[dict[str, Any]], ffmpeg: str) -> None:
         if (w, h) not in canvases:  # tạo mới sẽ đổi ngữ cảnh GPU hiện hành: chỉ tạo một lần
             canvases[w, h] = Canvas(w, h)
         canvas = canvases[w, h]
-        key = json.dumps([job["photos"], job.get("person")])
+        key = json.dumps([job["photos"], job.get("person"), bool(job.get("animate"))])
         if key not in assets:
             assets[key] = Assets(job)
         out = Path(job["out"])
@@ -1168,6 +1386,7 @@ def compose_promo(payload: dict[str, Any]) -> dict[str, Any]:
             "style": spec.get("style") or payload.get("style") or "trending",
             "photos": photos,
             "person": person,
+            "animate": bool(payload.get("animate")),
             "info": payload.get("info") or {},
             "mode": payload.get("mode") or "text",
             "music": payload.get("music") or "auto",

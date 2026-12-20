@@ -102,11 +102,23 @@ flowchart LR
   A[1. Ảnh sản phẩm] --> B[2. Chọn mẫu] --> C[3. Bấm Tạo] --> D[Video nét 1080x1920]
 ```
 
-#### Người mẫu AI mặc thử (ADR-0047)
+#### Người mẫu AI trong mọi video (ADR-0047, ADR-0048)
 
-Cài một lần (~8,5 GB, cần GPU NVIDIA): `paosctl ai setup`. Trong màn Tạo video: chọn **Người mẫu AI
-nữ/nam** (hoặc ảnh người thật đã đồng ý) → **👗 Mặc thử** → xem ảnh → chọn mẫu → **Tạo**. Trên GTX
-1050 mỗi lần mặc thử khoảng 6–9 phút. Ảnh người có vẻ dưới 18 tuổi bị từ chối.
+Cài một lần (~8,5 GB, cần GPU NVIDIA): `paosctl ai setup`.
+
+```mermaid
+flowchart LR
+  A[Thả ảnh sản phẩm] --> B[Chọn mẫu] --> C[Bấm Tạo]
+  C --> D{Món này đã mặc thử?}
+  D -- chưa --> E[Người mẫu mặc thử<br/>7-12 phút trên GTX 1050] --> F[Dựng cả loạt video]
+  D -- rồi --> F
+```
+
+- Người mẫu AI nữ được chọn sẵn; đổi sang nam, ảnh người thật (đã đồng ý) hoặc **Chỉ sản phẩm**.
+- **Xem trước mặc thử** nếu muốn ngắm ảnh trước khi dựng; **Người khác** để đổi gương mặt.
+- Người mẫu AI lắc hông, nghiêng đầu, thở, nhún theo nhịp — không bước đi hay vung tay. Ảnh người
+  thật giữ nguyên dáng, chỉ lia máy.
+- Giày, túi: chưa mặc thử được, video chỉ có sản phẩm. Ảnh người có vẻ dưới 18 tuổi bị từ chối.
 
 > Bộ tách vùng cơ thể đang dùng **không cho phép dùng thương mại** (giấy phép NVIDIA) — xem ADR-0047
 > trước khi đăng ảnh mặc thử để bán hàng.

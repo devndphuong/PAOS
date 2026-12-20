@@ -43,6 +43,10 @@
     "person": {
       "type": "string"
     },
+    "animate": {
+      "type": "boolean",
+      "description": "ADR-0048 — làm cử động người mẫu. Chỉ dành cho người mẫu do máy vẽ."
+    },
     "info": {
       "type": "object",
       "additionalProperties": {

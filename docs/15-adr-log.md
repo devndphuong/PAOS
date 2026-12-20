@@ -786,3 +786,23 @@ bước (~12 phút). Bỏ CFG để nhanh gấp đôi làm hỏng họa tiết n
 
 **Phụ thuộc.** `tokenizers` 0.22 ở môi trường chính; PyTorch/diffusers chỉ ở venv riêng.
 
+---
+
+## ADR-0048 — Mọi video dựng quanh người mẫu, người mẫu cử động bằng warp 2D (2026-12-20)
+
+**Bối cảnh.** Người bán muốn video nào cũng có người mẫu mặc sản phẩm và người mẫu phải cử động.
+GTX 1050 4 GB không chạy được mô hình sinh video người đạt chất lượng (bản LTX đã thử, bị loại).
+
+**Quyết định.**
+- 12 mẫu `video.promo` đều đặt người mẫu (đã tách nền bằng U²-Net) làm nhân vật chính khi có ảnh
+  người; ảnh sản phẩm còn là thẻ nhỏ và cận chất liệu.
+- Cử động: bóp méo mềm ảnh tĩnh (`puppet.py`: lắc hông, nghiêng đầu, thở, nhún theo phách), thêm
+  góc máy. **Không** bước đi, xoay người, vung tay.
+- Chỉ người mẫu máy vẽ được làm cử động (ảnh tên `nguoi-mau-ai-*`, payload `animate`). Ảnh người
+  thật chỉ lia máy, không đổi dáng.
+- Màn Tạo video mặc định chọn người mẫu AI nữ; bấm Tạo sẽ mặc thử trước nếu món đó chưa mặc. Ảnh
+  mặc thử được gắn khóa (món + loại + người mẫu) để không dùng nhầm cho món khác.
+
+**Giới hạn.** Giày, túi chưa mặc thử được nên video chỉ có sản phẩm. Thiếu mô hình tách người thì
+không dựng người mẫu cử động. Giấy phép bộ tách vùng cơ thể vẫn như ADR-0047 (phi thương mại).
+
