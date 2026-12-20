@@ -13,6 +13,9 @@ intents:
   video.create:
     - workflow_id: video.studio
       version: 1
+  image.tryon:
+    - workflow_id: image.tryon
+      version: 1
   video.promo:
     - workflow_id: video.promo
       version: 1

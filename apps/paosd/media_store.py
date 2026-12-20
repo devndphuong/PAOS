@@ -44,6 +44,12 @@ def _graph_refs(graph: Any) -> list[str]:
     return refs
 
 
+def _tryon_refs(ask: Any) -> list[str]:
+    if not isinstance(ask, dict):
+        return []
+    return [str(ask[k]) for k in ("garment", "person") if ask.get(k)]
+
+
 def _promo_refs(promo: Any) -> list[str]:
     """Ảnh sản phẩm, ảnh người mặc và file nhạc của một yêu cầu tạo video ngắn."""
     if not isinstance(promo, dict):
@@ -133,6 +139,7 @@ class MediaStore:
             *_graph_refs(spec.get("graph")),
             *_film_refs(spec.get("film")),
             *_promo_refs(spec.get("promo")),
+            *_tryon_refs(spec.get("tryon")),
         ]
         if not wanted:
             return spec

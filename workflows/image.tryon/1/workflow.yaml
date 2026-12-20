@@ -1,0 +1,18 @@
+# Người mẫu mặc thử (ADR-0047).
+id: image.tryon
+version: 1
+description: Ảnh sản phẩm -> người mẫu AI (hoặc ảnh người bạn đưa) mặc thử.
+inputs:
+  tryon: {type: object, required: true}
+  files: {type: object, required: false}
+
+steps:
+  - id: dress
+    kind: agent
+    ref: tryon.agent@1
+    with:
+      tryon: "${inputs.tryon}"
+      files: "${inputs.files}"
+
+outputs:
+  image: "${steps.dress.output.image}"

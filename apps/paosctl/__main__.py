@@ -327,6 +327,44 @@ def media_setup(model: str) -> None:
     click.echo("\nKiểm tra lại: paosctl media status")
 
 
+@cli.group("ai")
+def ai_group() -> None:
+    """Người mẫu AI mặc thử đồ, chạy trên máy: kiểm tra và cài (ADR-0047)."""
+
+
+def _ai_dir() -> Path:
+    from apps.paosd import config  # noqa: PLC0415
+    from providers import media_common as mc  # noqa: PLC0415
+
+    config.apply_to_environment(config.resolve())
+    return mc.ai_dir()
+
+
+@ai_group.command("status")
+def ai_status() -> None:
+    """Đã cài người mẫu AI chưa."""
+    from providers.local_tryon import install  # noqa: PLC0415
+
+    root = _ai_dir()
+    ready = install.installed(root)
+    click.echo(f"thư mục: {root}")
+    click.echo("✓ Người mẫu AI sẵn sàng" if ready else "✗ Chưa cài — chạy `paosctl ai setup`")
+
+
+@ai_group.command("setup")
+def ai_setup() -> None:
+    """Tải và cài (khoảng 8,5 GB, cần GPU NVIDIA hoặc nhiều RAM). Chạy lại được, tải tiếp."""
+    from providers.local_tryon import install  # noqa: PLC0415
+
+    root = _ai_dir()
+    if not (root / "weights" / ".ok").is_file():
+        root = Path.home() / ".paos" / "ai" if not root.is_dir() else root
+    try:
+        install.install(root, click.echo)
+    except (RuntimeError, OSError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
 @cli.command("stop")
 @click.option("--restart", is_flag=True, help="Dừng rồi tự chạy lại ngay.")
 @click.pass_context

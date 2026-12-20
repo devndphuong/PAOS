@@ -762,3 +762,27 @@ nhận video. Nguyên tắc "thao tác tối thiểu". Vẫn 100% trên máy, kh
 **Chưa làm (hướng "AI sinh video").** Sinh cảnh/người mẫu bằng model trên GTX 1050 cho chất lượng
 kém (đã thử và hoàn tác); để ngỏ cho máy mạnh hơn.
 
+---
+
+## ADR-0047 — Người mẫu AI mặc thử đồ và nhận diện sản phẩm, chạy trên máy (2026-12-20)
+
+**Bối cảnh.** Người bán muốn thấy người mẫu mặc sản phẩm. Người dùng đồng ý tải khoảng 8,5 GB.
+
+**Quyết định.**
+- `image.tryon@1` (`local.tryon`): người mẫu vẽ bằng Realistic Vision 5.1 (SD 1.5, OpenRAIL-M) hoặc
+  ảnh người thật; mặc đồ bằng FASHN VTON 1.5 (Apache-2.0) ở fp16 trên GPU 4 GB; dò dáng và tách vùng
+  cơ thể chạy CPU. Chạy trong venv riêng (`<ai_dir>/tryon-venv`), paosd không nạp PyTorch.
+- Mặc thử là bước RIÊNG, chỉ chạy khi bấm; người bán xem ảnh rồi mới đưa vào video.
+- **Rào tuổi:** ảnh người do người dùng đưa vào được CLIP kiểm; có vẻ dưới 18 (hoặc không kiểm
+  được) thì từ chối. Người mẫu vẽ sẵn luôn là người lớn, mô tả cố định, không nhận chữ tự do.
+- CLIP (MIT, ONNX, CPU) còn dùng để chọn sẵn loại sản phẩm và biết ảnh đồ trải phẳng hay đang mặc.
+
+**Giấy phép cần lưu ý.** Bộ tách vùng cơ thể `fashn-human-parser` kế thừa giấy phép NVIDIA
+SegFormer, **không cho dùng thương mại**. Phải thay hoặc xin phép trước khi dùng ảnh mặc thử để bán
+hàng.
+
+**Đo trên GTX 1050 4 GB.** Vẽ người mẫu ~2 phút; mặc thử 14 bước ~6,4 phút, ảnh gần như y hệt 20
+bước (~12 phút). Bỏ CFG để nhanh gấp đôi làm hỏng họa tiết nên không dùng.
+
+**Phụ thuộc.** `tokenizers` 0.22 ở môi trường chính; PyTorch/diffusers chỉ ở venv riêng.
+

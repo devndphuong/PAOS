@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/image.tryon/1/output.schema.json",
+  "title": "image.tryon@1 output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "image"
+  ],
+  "properties": {
+    "image": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "placeholder_text": {
+          "type": "string"
+        }
+      }
+    },
+    "person": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "placeholder_text": {
+          "type": "string"
+        }
+      }
+    },
+    "meta": {
+      "type": "object"
+    }
+  }
+}

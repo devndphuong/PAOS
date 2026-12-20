@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/image.tryon/1/input.schema.json",
+  "title": "image.tryon@1 input",
+  "description": "ADR-0047 — người mẫu (AI hoặc ảnh người thật) mặc thử món đồ.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "garment"
+  ],
+  "properties": {
+    "garment": {
+      "type": "string"
+    },
+    "person": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string",
+      "enum": [
+        "female",
+        "male"
+      ]
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "ao",
+        "quan",
+        "vay"
+      ]
+    },
+    "garment_type": {
+      "type": "string",
+      "enum": [
+        "flat-lay",
+        "model"
+      ]
+    },
+    "seed": {
+      "type": "integer"
+    }
+  }
+}

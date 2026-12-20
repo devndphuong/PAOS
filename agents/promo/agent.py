@@ -24,6 +24,7 @@ _PHOTOS = {".png", ".jpg", ".jpeg", ".webp"}
 _SOUNDS = {".wav", ".mp3", ".m4a", ".ogg", ".weba"}
 _INFO = ("name", "price", "brand", "cta", "category")
 TEMPLATES = (
+    "model",
     "commercial",
     "magic",
     "beatsync",
@@ -39,6 +40,7 @@ TEMPLATES = (
 _NOUNS = {"ao": "chiếc áo", "quan": "chiếc quần", "vay": "chiếc váy", "giay": "đôi giày"}
 # chế độ "giọng + nhạc": mỗi mẫu một câu mở; câu chốt dùng chung
 _OPENERS = {
+    "model": "Mặc {noun} này lên trông thế này.",
     "commercial": "Giới thiệu đến bạn {noun} mới về.",
     "magic": "Đoán xem trong hộp có gì nào?",
     "beatsync": "Xem theo nhịp nhé.",
@@ -95,7 +97,8 @@ class PromoAgent:
         info = {k: " ".join(str(info_raw.get(k) or "").split())[:80] for k in _INFO}
         items = [i for i in ask.get("items") or [] if i.get("template") in TEMPLATES]
         if not items:
-            items = [{"template": t} for t in TEMPLATES]
+            # không chọn mẫu: làm mọi mẫu dựng được từ những gì đang có
+            items = [{"template": t} for t in TEMPLATES if t != "model" or ask.get("person")]
         mode = ask.get("mode") if ask.get("mode") in ("music", "text", "voice") else "text"
         payload: dict[str, Any] = {
             "items": items[:24],

@@ -19,7 +19,7 @@ class StubComposeAdapter:
     async def estimate(self, capability: str, payload: dict[str, Any]) -> Estimate:
         return Estimate(cost=0.0, latency_ms=10, confidence=1.0)
 
-    async def invoke(
+    async def invoke(  # noqa: PLR0911
         self, capability: str, payload: dict[str, Any], ctx: CallContext
     ) -> dict[str, Any]:
         name = capability.partition("@")[0]
@@ -27,6 +27,11 @@ class StubComposeAdapter:
             return {"image": {"placeholder_text": "[stub:image.cutout]"}}
         if name == "image.lookboard":
             return {"images": [{"name": "stub.txt", "placeholder_text": "[stub:lookboard]"}]}
+        if name == "image.tryon":
+            return {
+                "image": {"placeholder_text": "[stub:tryon]"},
+                "person": {"placeholder_text": "[stub:person]"},
+            }
         if name == "video.promo":
             return {
                 "videos": [

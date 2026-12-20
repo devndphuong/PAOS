@@ -102,6 +102,15 @@ flowchart LR
   A[1. Ảnh sản phẩm] --> B[2. Chọn mẫu] --> C[3. Bấm Tạo] --> D[Video nét 1080x1920]
 ```
 
+#### Người mẫu AI mặc thử (ADR-0047)
+
+Cài một lần (~8,5 GB, cần GPU NVIDIA): `paosctl ai setup`. Trong màn Tạo video: chọn **Người mẫu AI
+nữ/nam** (hoặc ảnh người thật đã đồng ý) → **👗 Mặc thử** → xem ảnh → chọn mẫu → **Tạo**. Trên GTX
+1050 mỗi lần mặc thử khoảng 6–9 phút. Ảnh người có vẻ dưới 18 tuổi bị từ chối.
+
+> Bộ tách vùng cơ thể đang dùng **không cho phép dùng thương mại** (giấy phép NVIDIA) — xem ADR-0047
+> trước khi đăng ảnh mặc thử để bán hàng.
+
 Các màn khác (Studio, Phim bán hàng, Quy trình, màn kỹ thuật) nằm trong mục **Nâng cao**.
 
 Tùy chọn: phong cách (Trending, Cinematic, Minimal, UGC), tên và giá, giọng đọc, nhạc của bạn,

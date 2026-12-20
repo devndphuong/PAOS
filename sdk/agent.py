@@ -217,6 +217,7 @@ _TYPE_SUBDIRS = {  # video nằm ngay thư mục gốc của việc
     "preview": "previews",
     "board": "anh-phong-cach",
     "short": "ban-ngan",
+    "tryon": "nguoi-mau",
     "cutout": "tach-nen",
 }
 

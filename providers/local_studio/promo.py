@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -22,8 +23,8 @@ import skia
 
 from providers import media_common as mc
 from providers.local_studio import audio, music
-from providers.local_studio.gfx import Canvas, Fonts, wrap
-from providers.local_studio.lookbook import Item, Stage, ease, load_item, mix_color
+from providers.local_studio.gfx import Canvas, Fonts, to_skia, wrap
+from providers.local_studio.lookbook import Item, Stage, ease, load_item, load_rgba, mix_color
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080)}
@@ -33,6 +34,7 @@ _WHITE, _BLACK = 0xFFFFFFFF, 0xFF101014
 
 # mã mẫu -> (số giây, nhạc mặc định)
 TEMPLATES: dict[str, tuple[float, str]] = {
+    "model": (10, "fashion"),
     "commercial": (10, "luxury"),
     "magic": (10, "cute"),
     "beatsync": (9, "fashion"),
@@ -89,6 +91,11 @@ class Assets:
         rng = random.Random(7)  # noqa: S311
         self.items = [load_item(Path(p), rng, []) for p in job["photos"]]
         self.person = load_item(Path(job["person"]), rng, []) if job.get("person") else None
+        self.wearing = (  # ảnh người mặc giữ nguyên nền, không tách
+            to_skia(np.ascontiguousarray(load_rgba(Path(job["person"]))))
+            if job.get("person")
+            else None
+        )
         image = self.items[0].image
         pixels = image.toarray(colorType=skia.kRGBA_8888_ColorType)
         self.color = color_name(pixels[::4, ::4])
@@ -337,6 +344,65 @@ class Promo:
         self.now = t
         getattr(self, f"t_{self.template}")(t)
         self.finish(t)
+
+    def t_model(self, t: float) -> None:
+        """Người mẫu mặc món đồ: máy quay đi từ toàn thân vào chi tiết áo rồi lùi ra."""
+        if self.a.person is None:  # chưa có ảnh người mặc: trưng bày món đồ, không giả vờ
+            self.t_showcase(t)
+            return
+        photo = self.a.wearing
+        span = self.dur - 2.2
+        stops = [
+            (0.0, 1.0, 0.5),
+            (0.3, 1.0, 0.5),
+            (0.52, 1.75, 0.36),
+            (0.74, 1.45, 0.45),
+            (1.0, 1.08, 0.48),
+        ]
+        u = min(1.0, t / span)
+        zoom, focus = stops[-1][1], stops[-1][2]
+        for (a, za, fa), (b, zb, fb) in pairwise(stops):
+            if u <= b:
+                f = ease((u - a) / max(1e-6, b - a))
+                zoom, focus = za + (zb - za) * f, fa + (fb - fa) * f
+                break
+        zoom += 0.012 * self.pulse(t)
+        k = max(self.dw / photo.width(), self.dh / photo.height()) * zoom
+        w, h = photo.width() * k, photo.height() * k
+        top = min(0.0, max(self.dh - h, self.dh / 2 - focus * h))
+        self.c.drawImageRect(photo, skia.Rect.MakeXYWH((self.dw - w) / 2, top, w, h), _SAMPLING)
+        shade = skia.GradientShader.MakeLinear(
+            [skia.Point(0, self.dh * 0.66), skia.Point(0, self.dh)], [0x00000000, 0xB0000000]
+        )
+        self.c.drawRect(
+            skia.Rect.MakeXYWH(0, self.dh * 0.66, self.dw, self.dh * 0.34), skia.Paint(Shader=shade)
+        )
+        inset = ease((t - 1.2) / 0.5) * (1 - ease((t - span + 0.6) / 0.4))
+        if inset > 0:  # thẻ "món đang mặc"
+            x = self.dw - 300 + (1 - inset) * 340
+            self.c.drawRoundRect(
+                skia.Rect.MakeXYWH(x, self.dh * 0.64, 260, 300), 28, 28, paint(_WHITE, 0.95)
+            )
+            self.show(self.item, x + 130, self.dh * 0.64 + 150, 230, 270)
+        self.text(
+            self.info.get("name") or "Mặc lên là thế này",
+            self.dh * 0.87,
+            66,
+            _WHITE,
+            u=(t - 0.5) / 0.5,
+            width=self.dw * 0.62,
+            cx=self.dw * 0.36,
+        )
+        if self.info.get("price"):
+            self.chip(
+                self.info["price"],
+                self.dw * 0.3,
+                self.dh * 0.93,
+                48,
+                u=(t - 2.0) / 0.4,
+                fill=0xFFFF3B52,
+            )
+        self.end_card(t)
 
     def t_commercial(self, t: float) -> None:
         self.background(t)
@@ -663,6 +729,18 @@ class Promo:
             )
         self.c.restore()
 
+    def partner(
+        self, n: int, combo: tuple[int, int], cx: float, top: float, k: float, u: float
+    ) -> bool:
+        """Đồ phối của look `n`: ảnh THẬT bạn chọn thêm (ảnh 2, 3, 4) nếu có, không thì hình vẽ."""
+        extras = self.a.items[1:]
+        if not extras:
+            self.outfit(combo, cx, top, k, u)
+            return False
+        lift = (1 - ease(u)) * 500
+        self.show(extras[n % len(extras)], cx, top + 290 * k + lift, 520 * k, 580 * k)
+        return True
+
     def t_looks3(self, t: float) -> None:
         looks = [
             ("Đi làm", (0xFF2F3340, 0xFF7A4A2B), "Quần tối màu + giày da"),
@@ -676,7 +754,7 @@ class Promo:
             for n, (label, combo, _tip) in enumerate(looks):
                 u = ease((t - edges[3] - n * 0.18) / 0.4)
                 cx = self.dw * (0.18 + 0.32 * n)
-                self.outfit(combo, cx, self.dh * 0.49, 0.52, u)
+                self.partner(n, combo, cx, self.dh * 0.49, 0.52, u)
                 self.show(self.item, cx, self.dh * 0.38, self.dw * 0.31, self.dh * 0.24, alpha=u)
                 self.chip(label, cx, self.dh * 0.72, 32, u=u)
             self.text("1 món, 3 phong cách", self.dh * 0.15, 80, u=(t - edges[3]) / 0.4)
@@ -693,7 +771,7 @@ class Promo:
         label, combo, tip = looks[n]
         since = t - edges[n]
         self.background(t, n)
-        self.outfit(combo, self.dw / 2, self.dh * 0.5, 1.0, since / 0.45)
+        real = self.partner(n, combo, self.dw / 2, self.dh * 0.5, 1.0, since / 0.45)
         drop = (1 - ease(since / 0.4)) * -600
         self.show(
             self.item,
@@ -704,6 +782,7 @@ class Promo:
             math.sin(since * 2) * 0.2,
         )
         self.chip(f"Look {n + 1}: {label}", self.dw / 2, self.dh * 0.11, 58, u=since / 0.25)
+        tip = "Phối cùng món này" if real else tip
         self.text(tip, self.dh * 0.9, 42, u=(since - 0.5) / 0.4, weight="Bold")
         self.c.drawPaint(paint(_WHITE, 0.6 * math.exp(-since * 14) if n else 0.0))
 

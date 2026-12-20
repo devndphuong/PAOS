@@ -47,6 +47,17 @@ def find_tool(name: str) -> str | None:
     return None
 
 
+def ai_dir() -> Path:
+    """Nơi để mô hình nặng: `PAOS_AI_DIR` > cạnh thư mục dữ liệu > `~/.paos/ai`."""
+    if os.environ.get("PAOS_AI_DIR"):
+        return Path(os.environ["PAOS_AI_DIR"])
+    if os.environ.get("PAOS_DATA_DIR"):
+        beside = Path(os.environ["PAOS_DATA_DIR"]).parent / "ai"
+        if beside.is_dir():
+            return beside
+    return Path.home() / ".paos" / "ai"
+
+
 def find_font() -> str | None:
     override = os.environ.get("PAOS_FONT")
     if override and Path(override).is_file():

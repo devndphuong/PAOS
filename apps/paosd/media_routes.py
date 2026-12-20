@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,8 @@ from fastapi.responses import FileResponse
 
 from apps.paosd import killswitch
 from apps.paosd.media_store import MediaError, MediaStore
+from providers import media_common as mc
+from providers.local_studio.classify import classify
 
 _SAMPLES = Path(__file__).parent / "samples"
 _SAMPLE_NAME = re.compile(r"[a-z0-9]+\.mp4")
@@ -37,6 +40,21 @@ def register_media_routes(app: FastAPI, media: MediaStore) -> None:
             return FileResponse(media.path_of(name))
         except MediaError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/v1/media/{name}/classify")
+    async def classify_media(name: str) -> dict[str, Any]:
+        """Đoán loại sản phẩm để chọn sẵn; không tạo video, không gửi ảnh đi đâu."""
+        try:
+            path = media.path_of(name)
+        except MediaError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        if mc.stub_only():
+            return {"category": None}
+        try:
+            found = await asyncio.to_thread(classify, path)
+        except Exception:  # mô hình hỏng/thiếu thư viện: người dùng tự chọn
+            return {"category": None}
+        return found or {"category": None}
 
     @app.delete("/v1/media/{name}")
     async def delete_media(name: str) -> dict[str, str]:

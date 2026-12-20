@@ -1,0 +1,9 @@
+id: tryon.agent
+version: 1
+needs: [tryon]
+produces: [tryon]
+capabilities: [image.tryon@1]
+emits: []
+checkpointable: false
+timeout_sec: 3600
+entry: agents.tryon.agent:TryOnAgent
