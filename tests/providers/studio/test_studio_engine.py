@@ -38,7 +38,8 @@ def test_timeline_fits_voice_and_captions_break_sensibly() -> None:
     assert total == pytest.approx(scenes[0]["duration"] + scenes[1]["duration"])
     words = word_timings("Áo khoác, áo len, hoodie, áo phao và khăn choàng rất ấm.", 6.0)
     chunks = caption_chunks(words)
-    assert all(len(c) >= 2 for c in chunks[:-1])  # dấu phẩy không cắt vụn
+    assert all(len(c) >= 2 for c in chunks)  # không cụm nào trơ một chữ
+    assert [w for c in chunks for w in c] == words
     assert words[-1]["end"] == pytest.approx(6.15, abs=0.05)
 
 
@@ -117,3 +118,102 @@ def test_compose_real_preview_with_photo_clip_and_recorded_voice(
     assert "Xin chào bạn." in Path(first["srt_path"]).read_text(encoding="utf-8")
     again = compose(payload)
     assert again["qc"]["scenes_cached"] == 2  # không sửa gì thì không dựng lại
+
+
+def test_keyframes_interpolate_and_never_show_black_edges() -> None:
+    from providers.local_studio.gfx import keyframe_at  # noqa: PLC0415
+
+    keys = [{"t": 0, "zoom": 1, "x": 0.4}, {"t": 1, "zoom": 2, "x": 0.9, "y": -0.2}]
+    assert keyframe_at(keys, 0) == (1, 0, 0)  # chưa phóng thì không kéo được
+    assert keyframe_at(keys, 1) == (2, 0.5, -0.2)  # kéo tối đa đúng phần dôi ra
+    zoom, x, _y = keyframe_at(keys, 0.5)
+    assert zoom == pytest.approx(1.5)
+    assert 0 < x < 0.5
+
+
+def test_compose_plays_a_clip_with_keyframes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from providers.local_studio.compose import compose  # noqa: PLC0415
+
+    monkeypatch.setenv("PAOS_DATA_DIR", str(tmp_path / "data"))
+    clip = tmp_path / "doan.mp4"
+    cmd = [mc.find_tool("ffmpeg") or "ffmpeg", "-y", "-v", "error", "-f", "lavfi"]
+    code, err = mc.run([*cmd, "-i", "testsrc=s=192x336:r=24:d=1", "-pix_fmt", "yuv420p", str(clip)])
+    assert code == 0, err
+    scene = {
+        "id": "s01",
+        "title": "ĐỘNG",
+        "media": "doan.mp4",
+        "duration": 2.0,
+        "keyframes": [{"t": 0, "zoom": 1}, {"t": 1, "zoom": 1.4, "x": 0.2}],
+    }
+    out = compose(
+        {
+            "storyboard": {"template": "product", "aspect": "9:16", "scenes": [scene]},
+            "files": {"doan.mp4": str(clip)},
+            "preview": True,
+        }
+    )
+    assert out["qc"]["errors"] == []
+    assert out["duration_sec"] == pytest.approx(2.6, abs=0.7)
+
+
+class _FakeSession:
+    """Đóng vai mô hình tách người: coi vùng tối của ảnh là người."""
+
+    class _Input:
+        name = "x"
+
+    def get_inputs(self) -> list[_Input]:
+        return [self._Input()]
+
+    def run(self, _outputs: object, feed: dict[str, object]) -> list[object]:
+        x = feed["x"]
+        return [(x[:, :1] < 0).astype("float32")]  # type: ignore[index]
+
+
+def test_cutout_uses_the_model_when_present_and_refuses_empty_photos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import numpy as np  # noqa: PLC0415
+
+    from providers.local_studio import cutout  # noqa: PLC0415
+
+    model = tmp_path / cutout.MODEL_FILE
+    model.write_bytes(b"gia")
+    monkeypatch.setenv("PAOS_CUTOUT_MODEL", str(model))
+    monkeypatch.setattr(cutout, "_session", lambda _path: _FakeSession())
+    assert cutout.model_path() == model
+
+    photo = np.full((600, 400, 3), 240, np.uint8)
+    photo[150:600, 120:280] = 20  # "người" tối trên nền sáng
+    parts = cutout.cut_out(photo)
+    assert parts is not None
+    alpha = parts[0][..., 3]
+    assert alpha[400, 200] == 255
+    assert alpha[50, 30] == 0
+    assert parts[1].shape == photo.shape
+
+    assert cutout.cut_out(np.full((600, 400, 3), 240, np.uint8)) is None  # ảnh không có người
+
+    monkeypatch.setenv("PAOS_DATA_DIR", str(tmp_path / "data"))
+    first = cutout.cut_out(photo)
+    monkeypatch.setattr(cutout, "_separate", lambda *_: pytest.fail("phải lấy từ cache"))
+    again = cutout.cut_out(photo)
+    assert first is not None and again is not None
+    assert (first[0] == again[0]).all() and (first[1] == again[1]).all()
+
+
+def test_cutout_falls_back_to_grabcut_without_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    import numpy as np  # noqa: PLC0415
+
+    from providers.local_studio import cutout  # noqa: PLC0415
+
+    monkeypatch.setattr(cutout, "model_path", lambda: None)
+    photo = np.full((300, 200, 3), 230, np.uint8)
+    photo[90:290, 60:140] = (180, 30, 40)
+    parts = cutout.cut_out(photo, [0.2, 0.2, 0.6, 0.78])
+    assert parts is not None
+    assert parts[0][200, 100, 3] > 200
+    assert parts[0][20, 20, 3] < 20

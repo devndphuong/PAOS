@@ -23,7 +23,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080)}
 _VOICE_LEAD = 0.15
 _WORKERS = 3
-_ENGINE_VERSION = "2"  # đổi khi mã vẽ đổi để cache cũ không bị dùng lại
+_ENGINE_VERSION = "5"  # đổi khi mã vẽ đổi để cache cũ không bị dùng lại
 
 
 def size_of(aspect: str, preview: bool) -> tuple[int, int, int]:

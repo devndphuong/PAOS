@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from agents.director.rules import (
     TEMPLATES,
     build_storyboard,
@@ -74,3 +76,15 @@ def test_edited_storyboard_is_cleaned_and_bounded() -> None:
         "Chào",
         30.0,
     )
+
+
+@pytest.mark.parametrize("template", ["edu", "story", "news", "cinematic"])
+def test_point_based_templates_still_get_a_full_video_from_a_product_brief(template: str) -> None:
+    brief = (
+        "- Thông điệp: Ấm áp ngày đông\n- Sản phẩm: Áo khoác, áo len\n"
+        "- Ưu đãi: giảm 30 phần trăm\n- Giá: 399.000đ"
+    )
+    scenes = build_storyboard(brief, [], template=template)["scenes"]
+    assert len(scenes) >= 4
+    voices = [s["voice"] for s in scenes]
+    assert len(set(voices)) == len(voices)

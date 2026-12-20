@@ -178,3 +178,12 @@ def test_check_hot_reload(tmp_path: Path) -> None:
     )
     check = engine.check("video.render@1", _MON_10AM)
     assert check.allowed is False  # hiệu lực NGAY, không cần dựng lại engine
+
+
+def test_shipped_policy_lets_you_make_videos_during_work_hours() -> None:
+    """Chính sách THẬT trong repo: video bạn bấm dựng không bị chặn lúc 10h sáng thứ Hai."""
+    engine = TimeEngine()
+    monday = datetime(2026, 12, 21, 10, 0, tzinfo=UTC)
+    for capability in ("video.compose@1", "audio.tts@1"):
+        assert engine.check(capability, monday).allowed, capability
+    assert not engine.check("text.generate@1", monday).allowed

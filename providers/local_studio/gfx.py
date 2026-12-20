@@ -11,6 +11,7 @@ import random
 import subprocess
 import sys
 from collections.abc import Iterator
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -118,7 +119,15 @@ def caption_chunks(words: list[dict[str, Any]], size: int = 6) -> list[list[dict
         last = word["w"][-1]
         if len(chunks[-1]) >= size or last in ".!?…" or (last in ",;:" and len(chunks[-1]) >= 4):
             chunks.append([])
-    return [x for x in chunks if x]
+    done = [x for x in chunks if x]
+    # không để một chữ đứng trơ: mượn từ của cụm trước, cụm trước quá ngắn thì gộp
+    for i in range(len(done) - 1, 0, -1):
+        if len(done[i]) == 1:
+            if len(done[i - 1]) > 2:
+                done[i].insert(0, done[i - 1].pop())
+            else:
+                done[i - 1] += done.pop(i)
+    return done
 
 
 def load_rgb(path: Path, long_side: int) -> Any:
@@ -178,6 +187,30 @@ class Canvas:
         return self.out
 
 
+def keyframe_at(keys: list[dict[str, Any]], u: float) -> tuple[float, float, float]:
+    """Nội suy (zoom, x, y) tại `u` (0..1). x/y là phần khung hình, giới hạn trong phần dôi ra
+    do phóng to nên không bao giờ lộ viền đen."""
+    points = []
+    for k in keys:
+        zoom = min(3.0, max(1.0, float(k.get("zoom") or 1)))
+        room = (zoom - 1) / 2
+        x = min(room, max(-room, float(k.get("x") or 0)))
+        y = min(room, max(-room, float(k.get("y") or 0)))
+        points.append((min(1.0, max(0.0, float(k.get("t") or 0))), zoom, x, y))
+    points.sort()
+    if u <= points[0][0]:
+        return points[0][1], points[0][2], points[0][3]
+    for a, b in pairwise(points):
+        if u <= b[0]:
+            f = ease_in_out((u - a[0]) / max(1e-6, b[0] - a[0]))
+            return (
+                a[1] + (b[1] - a[1]) * f,
+                a[2] + (b[2] - a[2]) * f,
+                a[3] + (b[3] - a[3]) * f,
+            )
+    return points[-1][1], points[-1][2], points[-1][3]
+
+
 class SceneRenderer:
     def __init__(self, job: dict[str, Any], ffmpeg: str) -> None:
         self.job = job
@@ -194,6 +227,8 @@ class SceneRenderer:
         self.photo: Any = None
         self.blurred: Any = None
         self.person: Any = None
+        self.person_alpha: Any = None
+        self._title_in_front: bool | None = None
         self.clean_bg: Any = None
         self._clip: subprocess.Popen[bytes] | None = None
         self._clip_image: Any = None
@@ -225,6 +260,7 @@ class SceneRenderer:
                 self.warnings.append(f"{self.scene.get('id')}: không tách được chủ thể")
             else:
                 self.person, self.clean_bg = to_skia(parts[0]), to_skia(parts[1])
+                self.person_alpha = parts[0][..., 3]
 
     def _open_clip(self, path: Path) -> None:
         vf = (
@@ -251,7 +287,11 @@ class SceneRenderer:
         c.drawImageRect(image, rect, _SAMPLING, p)
 
     def _camera(self, t: float) -> tuple[float, float, float]:
-        """(zoom, dx, dy) theo kiểu máy quay của cảnh."""
+        """(zoom, dx, dy) theo mốc keyframe người dùng đặt, hoặc kiểu máy quay của cảnh."""
+        keys = self.scene.get("keyframes")
+        if keys:
+            zoom, x, y = keyframe_at(keys, t / self.dur)
+            return zoom, x * self.dw, y * self.dh
         u = ease_in_out(t / self.dur)
         motion = self.scene.get("motion") or "zoom_in"
         if motion == "zoom_out":
@@ -277,15 +317,54 @@ class SceneRenderer:
             )
             c.drawPaint(skia.Paint(Shader=glow))
 
-    def _title(self, c: Any, t: float) -> None:
+    def _title_box(self) -> tuple[Any, list[str], float, float, float] | None:
+        """(font, dòng, cỡ, đỉnh, đáy) của tiêu đề theo tọa độ thiết kế; None nếu không có."""
         text = str(self.scene.get("title") or "").strip()
         if not text:
-            return
+            return None
         st = self.style
         font, lines, size = fit_lines(self.fonts, text, self.dw * 0.86, st.title_size, 3)
-        if size < st.title_size * 0.55:
-            self.warnings.append(f"{self.scene.get('id')}: tiêu đề quá dài, đã thu nhỏ")
         top = self.dh * float(self.scene.get("title_pos") or st.title_pos)
+        return font, lines, size, top, top + (len(lines) - 1) * size * 1.18 + size * 0.38
+
+    def _person_hides_title(self) -> bool:
+        """Người to quá thì "chữ nằm sau người" thành mất chữ: khi đó đưa chữ ra trước."""
+        if self._title_in_front is None:
+            box = self._title_box()
+            self._title_in_front = False
+            if box and self.person_alpha is not None:
+                _font, _lines, size, top, bottom = box
+                ih, iw = self.person_alpha.shape
+                k = max(self.dw / iw, self.dh / ih)
+                left, above = (self.dw - iw * k) / 2, (self.dh - ih * k) / 2
+                region = self.person_alpha[
+                    max(0, int((top - size - above) / k)) : max(1, int((bottom - above) / k)),
+                    max(0, int((self.dw * 0.1 - left) / k)) : int((self.dw * 0.9 - left) / k),
+                ]
+                self._title_in_front = bool(region.size) and float((region > 127).mean()) > 0.22
+        return self._title_in_front
+
+    def _scrim(self, c: Any, top: float, bottom: float) -> None:
+        """Dải tối mờ sau tiêu đề để chữ trắng đọc được cả trên nền trắng."""
+        a, b = max(0.0, top - 260), bottom + 170
+        shade = skia.GradientShader.MakeLinear(
+            points=[skia.Point(0, a), skia.Point(0, b)],
+            colors=[0x00000000, 0x73000000, 0x73000000, 0x00000000],
+            positions=[0.0, 0.3, 0.7, 1.0],
+        )
+        c.drawRect(skia.Rect.MakeLTRB(0, a, self.dw, b), skia.Paint(Shader=shade))
+
+    def _title(self, c: Any, t: float) -> None:
+        box = self._title_box()
+        if box is None:
+            return
+        st = self.style
+        font, lines, size, top, bottom = box
+        warning = f"{self.scene.get('id')}: tiêu đề quá dài, đã thu nhỏ"
+        if size < st.title_size * 0.55 and warning not in self.warnings:
+            self.warnings.append(warning)
+        if self.photo is not None or self._clip is not None:
+            self._scrim(c, top, bottom)
         index = 0
         for li, line in enumerate(lines):
             x = (self.dw - font.measureText(line)) / 2
@@ -351,8 +430,12 @@ class SceneRenderer:
             # parallax: nền zoom ít, chữ ở giữa, người zoom nhiều -> chữ nằm SAU người
             self._cover(c, self.clean_bg, 1 + (zoom - 1) * 0.35, dx * 0.3, dy * 0.3, graded)
             c.drawPaint(paint(0xFF000000, 0.12))
-            self._title(c, t)
+            in_front = self._person_hides_title()
+            if not in_front:
+                self._title(c, t)
             self._cover(c, self.person, 1 + (zoom - 1) * 1.1, dx, dy, graded)
+            if in_front:
+                self._title(c, t)
             return
         layout = self.scene.get("layout") or self.style.layout
         if layout in ("full", "cinema"):
@@ -500,7 +583,8 @@ class SceneRenderer:
         brand = str(self.job.get("brand") or "").strip()
         if brand:
             font = self.fonts.get(34, "Bold")
-            c.drawString(brand, 48, self.dh - 56, font, paint(0xFFFFFFFF, 0.8))
+            lift = 150 if str(self.job.get("ticker") or "").strip() else 56  # chừa chỗ chữ chạy
+            c.drawString(brand, 48, self.dh - lift, font, paint(0xFFFFFFFF, 0.8))
 
     def _ticker(self, c: Any, t: float) -> None:
         text = str(self.job.get("ticker") or "").strip()

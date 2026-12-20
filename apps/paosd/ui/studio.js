@@ -131,6 +131,92 @@ function boxPicker(name, redraw) {
   return wrap;
 }
 
+const easeInOut = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
+
+// phải khớp keyframe_at() của engine: x/y là phần khung hình, không vượt phần dôi ra do phóng to
+export function keyframeAt(keys, u) {
+  const points = keys.map((k) => {
+    const zoom = Math.min(3, Math.max(1, Number(k.zoom) || 1));
+    const room = (zoom - 1) / 2;
+    const fit = (v) => Math.min(room, Math.max(-room, Number(v) || 0));
+    return { t: Math.min(1, Math.max(0, Number(k.t) || 0)), zoom, x: fit(k.x), y: fit(k.y) };
+  }).sort((a, b) => a.t - b.t);
+  if (u <= points[0].t) return points[0];
+  for (let i = 1; i < points.length; i += 1) {
+    const [a, b] = [points[i - 1], points[i]];
+    if (u <= b.t) {
+      const f = easeInOut((u - a.t) / Math.max(1e-6, b.t - a.t));
+      return { zoom: a.zoom + (b.zoom - a.zoom) * f, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+    }
+  }
+  return points[points.length - 1];
+}
+
+function keyframeEditor(scene, media, redraw) {
+  const keys = scene.keyframes;
+  const img = media?.kind === "photo" ? h("img", { src: rawUrl(media.name), draggable: "false", alt: "" }) : h("div", { class: "kf-blank" });
+  const view = h("div", { class: `kf-view r${(board.aspect || "9:16").replace(":", "x")}` }, img);
+  let at = 0;
+  const show = () => {
+    const k = keyframeAt(keys, at);
+    img.style.transform = `translate(${k.x * 100}%, ${k.y * 100}%) scale(${k.zoom})`;
+  };
+  const scrub = h("input", { type: "range", min: "0", max: "100", value: "0", class: "kf-scrub", oninput: () => { at = Number(scrub.value) / 100; show(); } });
+  const slider = (label, key, prop, min, max, step) => {
+    const el = h("input", { type: "range", min, max, step, oninput: () => { key[prop] = Number(el.value); at = key.t; scrub.value = String(Math.round(at * 100)); show(); } });
+    el.value = String(key[prop]);
+    return field(label, el);
+  };
+  const rows = keys.map((key, n) => h("div", { class: "row wrap kf-row" },
+    field("Lúc (%)", input(Math.round(key.t * 100), (v) => { key.t = Math.min(1, Math.max(0, Number(v) / 100 || 0)); show(); }, { type: "number", min: "0", max: "100", class: "kf-t" })),
+    slider("Phóng", key, "zoom", "1", "2.5", "0.01"),
+    slider("Ngang", key, "x", "-0.5", "0.5", "0.01"),
+    slider("Dọc", key, "y", "-0.5", "0.5", "0.01"),
+    h("button", { class: "btn danger", title: "Xóa mốc này", onclick: () => { keys.splice(n, 1); if (!keys.length) delete scene.keyframes; redraw(); } }, "✕")));
+  show();
+  return h("div", { class: "kf" }, view,
+    h("div", {}, field("Tua thử cảnh", scrub), ...rows,
+      h("div", { class: "row wrap" },
+        h("button", { class: "btn", onclick: () => { const k = keyframeAt(keys, at); keys.push({ t: at, zoom: +k.zoom.toFixed(2), x: +k.x.toFixed(2), y: +k.y.toFixed(2) }); keys.sort((a, b) => a.t - b.t); redraw(); } }, "+ Thêm mốc tại chỗ đang tua"),
+        h("span", { class: "hint" }, "Kéo ngang/dọc chỉ có tác dụng khi đã phóng lớn hơn 1. Bố cục “Thẻ ảnh” chỉ dùng phóng."))));
+}
+
+// Kéo khối để đổi thứ tự; kéo mép phải để đổi độ dài cảnh.
+function timelineBlock(s, i, redraw) {
+  const grip = h("span", { class: "tl-grip", title: "Kéo để đổi độ dài" });
+  const block = h("div", { class: `tl r${i % 4}`, style: `flex:${estimate(s)} 1 0`, draggable: "true", title: s.voice || "" },
+    h("span", { class: "tl-name" }, `${i + 1}. ${s.title || s.role || ""}`), grip);
+  block.addEventListener("click", () => document.getElementById(`scene-${i}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  block.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", String(i)); e.dataTransfer.effectAllowed = "move"; });
+  block.addEventListener("dragover", (e) => { e.preventDefault(); block.classList.add("drop"); });
+  block.addEventListener("dragleave", () => block.classList.remove("drop"));
+  block.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const from = Number(e.dataTransfer.getData("text/plain"));
+    if (!Number.isInteger(from) || from === i || !board.scenes[from]) return;
+    board.scenes.splice(i, 0, ...board.scenes.splice(from, 1));
+    redraw();
+  });
+  let drag = null;
+  grip.addEventListener("click", (e) => e.stopPropagation());
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    block.draggable = false;
+    const total = board.scenes.reduce((a, x) => a + estimate(x), 0);
+    drag = { x: e.clientX, seconds: estimate(s), perPx: total / block.parentElement.clientWidth };
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    s.duration = Math.min(30, Math.max(1, Math.round((drag.seconds + (e.clientX - drag.x) * drag.perPx) * 2) / 2));
+    block.style.flex = `${estimate(s)} 1 0`;
+    block.querySelector(".tl-name").textContent = `${i + 1}. ${estimate(s).toFixed(1)}s`;
+  });
+  grip.addEventListener("pointerup", () => { if (drag) { drag = null; redraw(); } });
+  return block;
+}
+
 function sceneCard(scene, i, redraw, retime) {
   const move = (step) => { const j = i + step; if (j < 0 || j >= board.scenes.length) return; [board.scenes[i], board.scenes[j]] = [board.scenes[j], board.scenes[i]]; redraw(); };
   const visuals = library.filter((m) => m.kind !== "audio");
@@ -158,9 +244,14 @@ function sceneCard(scene, i, redraw, retime) {
         h("div", { class: "row wrap" },
           field("Ảnh / clip", select([["", "(không)"], ...visuals.map((m) => [m.name, m.name.slice(-28)])], scene.media, (v) => { scene.media = v || undefined; redraw(); })),
           field("Bố cục", select(LAYOUTS, scene.layout, (v) => { scene.layout = v || undefined; })),
-          field("Máy quay", select(MOTIONS, scene.motion, (v) => { scene.motion = v || undefined; })),
+          field("Máy quay", select([...MOTIONS, ["keys", "Tự chỉnh (keyframe)"]], scene.keyframes ? "keys" : scene.motion, (v) => {
+            if (v === "keys") scene.keyframes = [{ t: 0, zoom: 1, x: 0, y: 0 }, { t: 1, zoom: 1.2, x: 0, y: 0 }];
+            else { delete scene.keyframes; scene.motion = v || undefined; }
+            redraw();
+          })),
           field("Chuyển cảnh", select(TRANSITIONS, scene.transition, (v) => { scene.transition = v || undefined; })),
           field("Giây (0 = tự)", input(scene.duration || 0, (v) => { scene.duration = Number(v) || undefined; retime(); }, { type: "number", min: "0", max: "30", step: "0.5" }))),
+        scene.keyframes ? keyframeEditor(scene, media, redraw) : h("span"),
         h("div", { class: "row wrap" },
           field("Nhãn", input(scene.label, (v) => { scene.label = v; })),
           field("Giá / ưu đãi", input(scene.price, (v) => { scene.price = v; })),
@@ -191,7 +282,7 @@ function buildEditor(nameInput) {
     const summary = h("p", { class: "hint" });
     const retime = () => {
       summary.textContent = `${board.scenes.length} cảnh · khoảng ${Math.round(board.scenes.reduce((a, s) => a + estimate(s), 0))} giây`;
-      timeline.replaceChildren(...board.scenes.map((s, i) => h("button", { class: `tl r${i % 4}`, style: `flex:${estimate(s)} 1 0`, title: s.voice || "", onclick: () => document.getElementById(`scene-${i}`)?.scrollIntoView({ behavior: "smooth", block: "start" }) }, `${i + 1}. ${s.title || s.role || ""}`)));
+      timeline.replaceChildren(...board.scenes.map((s, i) => timelineBlock(s, i, draw)));
     };
     retime();
     const sounds = library.filter((m) => m.kind === "audio");

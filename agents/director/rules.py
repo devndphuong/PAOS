@@ -103,7 +103,23 @@ def _short(text: str, words: int = 6) -> str:
     return " ".join(parts[:words])
 
 
-def _slots(brief: dict[str, Any], text: str) -> dict[str, str]:
+# mẫu kể theo "ý": brief chỉ có các dòng sản phẩm/ưu đãi thì dựng ý từ chính các dòng đó
+_NEEDS_POINTS = ("edu", "story", "news", "cinematic")
+
+
+def _derived_points(brief: dict[str, Any], products: list[str]) -> list[str]:
+    lines = [
+        ("Có {}.", ", ".join(map(_low, products[:4]))),
+        ("{}.", _cap(brief.get("message", ""))),
+        ("{}.", _cap(brief.get("benefit", ""))),
+        ("Ưu đãi: {}.", brief.get("offer", "")),
+        ("Giá chỉ {}.", brief.get("price", "")),
+        ("Dành cho {}.", _low(brief.get("audience", ""))),
+    ]
+    return [pattern.format(value) for pattern, value in lines if value]
+
+
+def _slots(brief: dict[str, Any], text: str, template: str = "") -> dict[str, str]:
     low = f"{text.lower()} "
     season = next((s for key, s in _SEASONS if key in low), "")
     points = brief.get("points") or []
@@ -133,8 +149,11 @@ def _slots(brief: dict[str, Any], text: str) -> dict[str, str]:
         "Season": season,
         "brand": brief.get("brand", ""),
     }
+    ideas = points[1:]
+    if template in _NEEDS_POINTS and len(ideas) < 3:
+        ideas = [*ideas, *_derived_points(brief, products)]
     for i in range(3):
-        point = points[i + 1] if len(points) > i + 1 else ""
+        point = ideas[i] if len(ideas) > i else ""
         slots[f"point{i + 1}"] = point
         slots[f"point{i + 1}_short"] = _short(point)
     return slots
@@ -257,7 +276,7 @@ def build_storyboard(
 ) -> dict[str, Any]:
     brief = parse_brief(text)
     name = template if template in TEMPLATES else choose_template(text)
-    slots = _slots(brief, text)
+    slots = _slots(brief, text, name)
     scenes: list[dict[str, Any]] = []
     used: set[str] = set()
     for key in _PLANS[name]:

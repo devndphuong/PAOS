@@ -111,7 +111,7 @@ def resolve() -> Resolved:
 
 def apply_to_environment(cfg: Resolved) -> None:
     """Đẩy cấu hình xuống biến môi trường cho các provider đọc env (docsearch, searxng)."""
-    for key in ("docs_dir", "searxng_url"):
+    for key in ("data_dir", "docs_dir", "searxng_url"):
         env = KEYS[key][0]
         if cfg.values[key] and not os.environ.get(env):
             os.environ[env] = str(cfg.values[key])

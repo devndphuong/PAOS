@@ -8,8 +8,10 @@ Router tự chuyển sang stub. Trả `path` .wav + `duration_sec` ĐO THẬT t�
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib.util
 import os
+import shutil
 import sys
 import threading
 import wave
@@ -96,6 +98,17 @@ def _speak_sapi(text: str, out: Path) -> tuple[int, str]:
     )
 
 
+def _cached_voice(engine: str, text: str) -> Path | None:
+    base = os.environ.get("PAOS_DATA_DIR")
+    if not base:
+        return None
+    model = _piper_model() if engine == "piper" else None
+    key = hashlib.sha256(f"{engine}|{model.name if model else ''}|{text}".encode()).hexdigest()
+    folder = Path(base) / "cache" / "tts"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"{key[:24]}.wav"
+
+
 class LocalTtsAdapter:
     manifest = load_provider_manifest(_MANIFEST_PATH)
 
@@ -128,7 +141,16 @@ class LocalTtsAdapter:
             )
         out = mc.new_work_dir() / "voice.wav"
         speak = _speak_piper if engine == "piper" else _speak_sapi
-        code, err = await asyncio.to_thread(speak, payload["text"], out)
+        # nhớ theo (engine, giọng, câu): dựng lại hoặc chạy tiếp việc dở dùng đúng file cũ,
+        # nhờ vậy độ dài cảnh không đổi và cảnh đã dựng được lấy lại từ cache
+        cached = _cached_voice(engine, payload["text"])
+        if cached is not None and cached.is_file():
+            code, err = 0, ""
+            await asyncio.to_thread(shutil.copyfile, cached, out)
+        else:
+            code, err = await asyncio.to_thread(speak, payload["text"], out)
+            if cached is not None and code == 0 and out.is_file():
+                await asyncio.to_thread(shutil.copyfile, out, cached)
         if code != 0 or not out.is_file():
             raise ProviderError(
                 ErrorCode.INTERNAL,

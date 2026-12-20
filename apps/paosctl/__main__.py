@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -165,6 +166,41 @@ def media_group() -> None:
     """Công cụ dựng video thật trên máy: ffmpeg, giọng đọc Piper, Ollama (viết kịch bản)."""
 
 
+_CUTOUT_URL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx"
+_CUTOUT_MD5 = "c09ddc2e0104f800e3e1bb4652583d1f"
+
+
+def _cutout_model() -> Path | None:
+    from apps.paosd import config  # noqa: PLC0415
+    from providers.local_studio.cutout import model_path  # noqa: PLC0415
+
+    config.apply_to_environment(config.resolve())
+    return model_path()
+
+
+def _download_cutout_model() -> None:
+    """Tải mô hình tách người (176 MB) cạnh thư mục dữ liệu đã cấu hình, đối chiếu mã kiểm."""
+    from apps.paosd import config  # noqa: PLC0415
+    from providers.local_studio.cutout import MODEL_FILE  # noqa: PLC0415
+
+    cfg = config.resolve()
+    base = Path.home() / ".paos" if cfg.sources["data_dir"] == "default" else cfg.data_dir.parent
+    target = base / "models" / "cutout" / MODEL_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(".part")
+    digest = hashlib.md5(usedforsecurity=False)
+    with httpx.stream("GET", _CUTOUT_URL, follow_redirects=True, timeout=120) as response:
+        response.raise_for_status()
+        with partial.open("wb") as out:
+            for chunk in response.iter_bytes(1024 * 1024):
+                digest.update(chunk)
+                out.write(chunk)
+    if digest.hexdigest() != _CUTOUT_MD5:
+        partial.unlink()
+        raise click.ClickException("Mô hình tách người tải về sai mã kiểm — thử lại")
+    partial.replace(target)
+
+
 def _media_status() -> list[tuple[str, bool, str]]:
     from providers import media_common as mc  # noqa: PLC0415
     from providers.local_tts import adapter as tts  # noqa: PLC0415
@@ -178,6 +214,7 @@ def _media_status() -> list[tuple[str, bool, str]]:
         ("ffmpeg (dựng video)", mc.find_tool("ffmpeg") is not None, "winget install Gyan.FFmpeg"),
         ("font hệ thống (chữ trên ảnh/phụ đề)", mc.find_font() is not None, "đặt PAOS_FONT"),
         ("thư viện dựng hình (skia, moderngl, opencv)", _studio_libs(), "paosctl media setup"),
+        ("mô hình tách người (u2net, 176 MB)", _cutout_model() is not None, "paosctl media setup"),
         ("piper-tts (giọng đọc)", tts._piper_available(), "pip install piper-tts + tải giọng Việt"),
         (
             "Ollama (viết kịch bản)",
@@ -271,6 +308,13 @@ def media_setup(model: str) -> None:
             )
         )
     steps.append((f"model {model}", ["ollama", "pull", model]))
+    if _cutout_model() is None:
+        click.echo("→ Tải mô hình tách người (176 MB)…")
+        try:
+            _download_cutout_model()
+            click.echo("  ✓ xong")
+        except (httpx.HTTPError, OSError) as exc:
+            click.echo(f"  ✗ lỗi: {exc}")
     for name, cmd in steps:
         click.echo(f"→ Cài {name}…")
         try:

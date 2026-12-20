@@ -87,7 +87,9 @@ flowchart LR
 ```
 
 - **Giọng của bạn:** bấm 🎤 Ghi giọng ở từng cảnh, hoặc chọn file tiếng đã tải lên.
-- **Tách người khỏi nền:** tích "Tách người", nếu tách sai thì kéo chuột khoanh quanh người trên ảnh.
+- **Tách người khỏi nền:** tích "Tách người" (mô hình U²-Net chạy trên máy, `paosctl media setup` tải một lần); nếu tách sai thì kéo chuột khoanh quanh người trên ảnh.
+- **Timeline:** kéo khối để đổi thứ tự, kéo mép phải để đổi độ dài cảnh.
+- **Keyframe:** ở "Máy quay" chọn "Tự chỉnh (keyframe)", đặt mức phóng và vị trí theo từng mốc.
 - **🎲 Lời khác:** sinh bộ lời thoại khác. PAOS không dùng AI viết lời, nên hãy sửa cho đúng ý.
 - Không tự làm người trong ảnh tĩnh đi lại được; muốn người hoạt động thật hãy đưa clip.
 

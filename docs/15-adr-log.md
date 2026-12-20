@@ -685,3 +685,19 @@ NVENC (đòi driver 610, máy 552.12); Playwright/Edge.
 linh hoạt hơn LLM; GrabCut viền không hoàn hảo; mốc từng từ là ước lượng; QC không chấm được đẹp.
 Video preset cũ (`video.plan_and_script@1-4`) giữ nguyên để tái lập.
 
+---
+
+## ADR-0043 — Tách người bằng mô hình U²-Net chạy CPU (2026-12-20)
+
+**Bối cảnh.** GrabCut (ADR-0042) thất bại trên 2/3 ảnh thật của người dùng: dính trời, nhà phía sau,
+thủng mất áo trắng.
+
+**Quyết định.** Dùng `u2net_human_seg.onnx` (176 MB, Apache-2.0, từ kho phát hành của rembg, đối
+chiếu MD5) qua `onnxruntime` trên CPU; người dùng đã đồng ý tải. Chạy 2 lượt (cả ảnh, rồi đúng vùng
+người) để viền nét khi người nhỏ. Không có mô hình thì rơi về GrabCut. Mô hình chỉ tách, không sinh
+hình: không đổi khuôn mặt hay quần áo.
+
+**Đo.** 0,6–8 giây mỗi ảnh trên máy phát triển (BiRefNet-lite: 44–89 giây, đã loại).
+
+**Phụ thuộc.** `onnxruntime` (đã có sẵn theo `piper-tts`, nay khai rõ).
+
