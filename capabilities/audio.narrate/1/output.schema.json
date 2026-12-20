@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/audio.narrate/1/output.schema.json",
+  "title": "audio.narrate@1 output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scenes"],
+  "properties": {
+    "scenes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "duration_sec"],
+        "properties": {
+          "id": { "type": "string" },
+          "path": { "type": "string" },
+          "duration_sec": { "type": "number", "minimum": 0 },
+          "cues": { "type": "array" },
+          "placeholder_text": { "type": "string" }
+        }
+      }
+    },
+    "meta": { "type": "object" }
+  }
+}

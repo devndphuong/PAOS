@@ -111,6 +111,21 @@ def word_timings(text: str, duration: float, lead: float = 0.15) -> list[dict[st
     return out
 
 
+def scene_words(scene: dict[str, Any], lead: float = 0.15) -> list[dict[str, Any]]:
+    """Mốc từng từ của một cảnh. Có `cues` (từng câu kèm độ dài thật) thì phụ đề khớp từng câu."""
+    cues = scene.get("cues")
+    if not cues:
+        text = str(scene.get("voice") or "")
+        return word_timings(text, float(scene.get("voice_duration") or 0), lead)
+    words: list[dict[str, Any]] = []
+    at = lead
+    for cue in cues:
+        spoken = float(cue.get("speech_sec") or cue["duration_sec"])
+        words += word_timings(str(cue["text"]), spoken, at)
+        at += float(cue["duration_sec"])
+    return words
+
+
 def caption_chunks(words: list[dict[str, Any]], size: int = 6) -> list[list[dict[str, Any]]]:
     """Gom từ thành cụm phụ đề: ngắt ở cuối câu, hoặc ở dấu phẩy khi cụm đã đủ dài."""
     chunks: list[list[dict[str, Any]]] = [[]]
@@ -236,9 +251,7 @@ class SceneRenderer:
         self.effects = self.scene.get("effects")
         if self.effects is None:
             self.effects = [self.style.particles]
-        self.words = word_timings(
-            str(self.scene.get("voice") or ""), float(self.scene.get("voice_duration") or 0)
-        )
+        self.words = scene_words(self.scene)
         self._load_media()
         self.flakes = [(self.rng.random(), self.rng.random(), self.rng.random()) for _ in range(90)]
 

@@ -1,0 +1,18 @@
+# Đọc truyện thành video (ADR-0050).
+id: story.read
+version: 1
+description: Toàn văn một tập truyện -> hồ sơ nhân vật, tranh, giọng đọc -> video, chạy trên máy.
+inputs:
+  story: {type: object, required: true}
+  files: {type: object, required: false}
+
+steps:
+  - id: work
+    kind: agent
+    ref: storyread.agent@1
+    with:
+      story: "${inputs.story}"
+      files: "${inputs.files}"
+
+outputs:
+  result: "${steps.work.output.script}"

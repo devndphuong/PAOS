@@ -77,13 +77,20 @@ def new_work_dir() -> Path:
     return path
 
 
-def run(cmd: list[str], *, cwd: Path | None = None, timeout: float = 600) -> tuple[int, str]:
+def run(
+    cmd: list[str],
+    *,
+    cwd: Path | None = None,
+    timeout: float = 600,
+    env: dict[str, str] | None = None,
+) -> tuple[int, str]:
     """Chạy lệnh đồng bộ (gọi qua asyncio.to_thread). Trả (mã thoát, đuôi stderr)."""
     flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
     try:
         proc = subprocess.run(  # noqa: S603 — lệnh do provider tự dựng, không lấy chuỗi từ ngoài
             cmd,
             cwd=cwd,
+            env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",

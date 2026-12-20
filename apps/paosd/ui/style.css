@@ -284,3 +284,19 @@ a.card:hover { border-color: var(--accent); }
 .rv-status { position: sticky; bottom: 0; display: flex; gap: 10px; align-items: center; padding: 10px 0; background: var(--bg); }
 @media (max-width: 640px) { .rv-scene { grid-template-columns: 1fr; } }
 
+/* Đọc truyện (ADR-0050) */
+.rd-voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.rd-voice { display: flex; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
+.rd-voice.on { border-color: var(--accent); background: var(--surface2); }
+.rd-pick { flex: 1; text-align: left; background: none; border: 0; cursor: pointer; }
+.rd-voice.on .rd-pick { font-weight: 700; }
+.rd-player { display: block; width: 100%; max-width: 420px; margin-bottom: 8px; }
+.rd-entry { border-top: 1px solid var(--line); padding: 8px 0; }
+.rd-entry textarea { width: 100%; box-sizing: border-box; min-height: 40px; }
+.rd-text { white-space: pre-wrap; max-height: 150px; overflow: auto; }
+.rv-scene.rd-wide { grid-template-columns: 240px 1fr; }
+.rv-scene.rd-wide .rv-shot img, .rv-scene.rd-wide .rv-empty { width: 240px; }
+.rv-scene.rd-wide .rv-empty { height: 137px; }
+.rd-result { width: 100%; max-width: 720px; max-height: 70vh; border-radius: 10px; }
+@media (max-width: 640px) { .rv-scene.rd-wide { grid-template-columns: 1fr; } }
+

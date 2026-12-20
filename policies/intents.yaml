@@ -13,6 +13,9 @@ intents:
   video.create:
     - workflow_id: video.studio
       version: 1
+  story.read:
+    - workflow_id: story.read
+      version: 1
   review.video:
     - workflow_id: review.video
       version: 1

@@ -838,3 +838,28 @@ chọn — chưa có capability đó.
 **Đổi chính sách.** `policies/time.yaml`: `text.generate@1` được chạy trong giờ làm (T2-T6 8-18h), vì
 màn review chỉ sinh chữ khi người dùng bấm.
 
+---
+
+## ADR-0050 — Màn Đọc truyện: nguyên văn, giọng VieNeu, tranh huyền huyễn (2026-12-20)
+
+**Bối cảnh.** Màn review (ADR-0049) viết lại và rút gọn lời, không đúng điều người dùng cần: đọc
+truyện huyền huyễn thành video, giữ từng chữ, nhiều giọng truyền cảm, máy hiểu truyện rồi mới vẽ.
+
+**Quyết định.**
+- Màn riêng "Đọc truyện", intent `story.read`, agent `storyread` (`study` / `illustrate` /
+  `render`). Mỗi tập là một dự án `<data>/stories/<id>.json`; hồ sơ nhân vật chép sang tập sau.
+- Chữ truyện chỉ được CẮT (`split.py`), không sửa; độ dài video theo chữ.
+- "Hiểu truyện" chỉ đọc văn bản người dùng dán (không tra mạng — người dùng chọn). Người dùng
+  xem và sửa hồ sơ trước khi vẽ.
+- Giọng: capability mới `audio.narrate@1`, provider `local.vieneu` (VieNeu-TTS v3 Turbo bản
+  3.7.1, Apache-2.0, 23 giọng, CPU, venv riêng, ghim `tokenizers==0.22`). Phụ đề theo mốc từng
+  câu (`cues`).
+- Tranh: DreamShaper 8 (CreativeML OpenRAIL-M, 2,1 GB) qua `image.illustrate@1`.
+
+**Giới hạn.** Cảnh là tranh tĩnh có máy quay và hiệu ứng, không phải hoạt hình 3D. Một giọng cho
+cả tập (chưa phân vai). Mô hình chữ nhỏ có thể ghi sai hồ sơ: cần người duyệt. Đọc nguyên văn tác
+phẩm còn bản quyền rồi đăng công khai có thể vi phạm — trách nhiệm người dùng.
+
+**Cài đặt.** `python -m providers.local_voice.install`, `python -m
+providers.local_illustrate.install` (cần `paosctl ai setup` trước).
+

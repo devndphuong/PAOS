@@ -1,0 +1,10 @@
+id: storyread.agent
+version: 1
+needs: [story]
+produces: [script]
+capabilities:
+  [text.generate@1, image.illustrate@1, audio.narrate@1, video.compose@1]
+emits: []
+checkpointable: false
+timeout_sec: 21600
+entry: agents.storyread.agent:StoryReadAgent

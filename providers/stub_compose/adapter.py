@@ -41,6 +41,13 @@ class StubComposeAdapter:
                     for s in payload["shots"]
                 ]
             }
+        if name == "audio.narrate":
+            return {
+                "scenes": [
+                    {"id": s["id"], "duration_sec": 1.0, "placeholder_text": "[stub:narrate]"}
+                    for s in payload["scenes"]
+                ]
+            }
         if name == "video.promo":
             return {
                 "videos": [

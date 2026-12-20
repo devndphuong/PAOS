@@ -13,15 +13,46 @@ from fastapi.responses import FileResponse
 from apps.paosd import killswitch
 from apps.paosd.media_store import MediaError, MediaStore
 from providers import media_common as mc
+from providers.local_docread.adapter import read_document
 from providers.local_studio.classify import classify
+from providers.local_voice.adapter import voices
+from providers.local_voice.install import sample_path
 
 _SAMPLES = Path(__file__).parent / "samples"
 _SAMPLE_NAME = re.compile(r"[a-z0-9]+\.mp4")
 
 
+def _bad(exc: MediaError) -> HTTPException:
+    return HTTPException(status_code=400, detail=str(exc))
+
+
+def register_story_routes(app: FastAPI, media: MediaStore) -> None:
+    """Đường dẫn cho màn Đọc truyện: lấy chữ từ file, danh sách giọng và câu đọc thử."""
+
+    @app.get("/v1/media/{name}/text")
+    async def media_text(name: str) -> dict[str, Any]:
+        try:
+            path = media.path_of(name)
+            return await asyncio.to_thread(read_document, path)
+        except MediaError as exc:
+            raise _bad(exc) from exc
+        except Exception as exc:  # file hỏng hoặc định dạng không đọc được
+            raise HTTPException(status_code=400, detail=f"Không đọc được file: {exc}") from exc
+
+    @app.get("/v1/voices")
+    async def list_voices() -> list[dict[str, Any]]:
+        return [{"id": v[1], "name": v[0]} for v in voices(mc.ai_dir())]
+
+    @app.get("/v1/voices/{index}/sample")
+    async def voice_sample(index: int) -> FileResponse:
+        path = sample_path(mc.ai_dir(), index)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Chưa có câu đọc thử cho giọng này")
+        return FileResponse(path, media_type="audio/wav")
+
+
 def register_media_routes(app: FastAPI, media: MediaStore) -> None:
-    def _bad(exc: MediaError) -> HTTPException:
-        return HTTPException(status_code=400, detail=str(exc))
+    register_story_routes(app, media)
 
     @app.get("/v1/media")
     async def list_media() -> list[dict[str, Any]]:

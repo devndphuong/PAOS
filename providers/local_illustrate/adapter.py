@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from providers import media_common as mc
+from providers.local_illustrate.install import weights
 from providers.local_tryon import install
 from sdk.provider import (
     CallContext,
@@ -35,7 +36,9 @@ def cache_dir() -> Path:
     return path
 
 
-def plan(shots: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+def plan(
+    shots: list[dict[str, Any]], checkpoint: str = ""
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """(những tranh còn phải vẽ, danh sách kết quả theo đúng thứ tự được hỏi)."""
     missing, results = [], []
     for shot in shots:
@@ -45,7 +48,8 @@ def plan(shots: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[s
             shot.get("width", 512),
             shot.get("height", 896),
         ]
-        key = hashlib.sha256(json.dumps(keyed).encode("utf-8")).hexdigest()[:24]
+        stamp = [*keyed, checkpoint] if checkpoint else keyed
+        key = hashlib.sha256(json.dumps(stamp).encode("utf-8")).hexdigest()[:24]
         out = cache_dir() / f"{key}.png"
         results.append({"id": str(shot["id"]), "path": str(out)})
         if not out.is_file():
@@ -61,10 +65,11 @@ def plan(shots: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[s
     return missing, results
 
 
-def _run(root: Path, shots: list[dict[str, Any]]) -> None:
+def _run(root: Path, shots: list[dict[str, Any]], checkpoint: str) -> None:
     work = mc.new_work_dir()
     spec = work / "illustrate.json"
-    spec.write_text(json.dumps({"root": str(root), "shots": shots}), encoding="utf-8")
+    job = {"root": str(root), "checkpoint": str(weights(root, checkpoint)), "shots": shots}
+    spec.write_text(json.dumps(job), encoding="utf-8")
     code, err = mc.run([str(install.venv_python(root)), str(_WORKER), str(spec)], timeout=3600)
     if code != 0 or not all(Path(s["out"]).is_file() for s in shots):
         raise RuntimeError(f"Vẽ tranh lỗi (mã {code}): {err}")
@@ -88,10 +93,17 @@ class LocalIllustrateAdapter:
     async def invoke(
         self, capability: str, payload: dict[str, Any], ctx: CallContext
     ) -> dict[str, Any]:
-        missing, results = plan(list(payload["shots"]))
+        checkpoint = str(payload.get("checkpoint") or "")
+        # chưa tải mô hình được yêu cầu thì vẽ bằng mô hình có sẵn, và cache riêng cho nó
+        if (
+            checkpoint == "dreamshaper"
+            and "dreamshaper" not in weights(mc.ai_dir(), checkpoint).name
+        ):
+            checkpoint = ""
+        missing, results = plan(list(payload["shots"]), checkpoint)
         if missing:
             try:
-                await asyncio.to_thread(_run, mc.ai_dir(), missing)
+                await asyncio.to_thread(_run, mc.ai_dir(), missing, checkpoint)
             except RuntimeError as exc:
                 raise ProviderError(
                     ErrorCode.PROVIDER_DOWN,

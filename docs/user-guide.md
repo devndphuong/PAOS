@@ -123,6 +123,22 @@ flowchart LR
 > Bộ tách vùng cơ thể đang dùng **không cho phép dùng thương mại** (giấy phép NVIDIA) — xem ADR-0047
 > trước khi đăng ảnh mặc thử để bán hàng.
 
+### Đọc truyện (ADR-0050)
+
+```mermaid
+flowchart LR
+  A[Tên truyện, tập số, tên tập, toàn văn] --> B[Chọn giọng và kiểu tranh]
+  B --> C[Tìm hiểu truyện] --> D[Xem, sửa hồ sơ nhân vật] --> E[Vẽ tranh] --> F[Đọc và dựng video]
+```
+
+- Máy đọc **đúng từng chữ** bạn dán; video dài bao nhiêu là theo chữ.
+- 23 giọng Bắc, Trung, Nam; bấm ▶ để nghe thử.
+- Hồ sơ nhân vật (ngoại hình bằng tiếng Anh) quyết định tranh; bấm **Làm tập tiếp theo** để giữ
+  nguyên hồ sơ cho tập sau.
+- Tranh là hình tĩnh có máy quay, mưa, sương, tàn lửa — không phải phim 3D cử động.
+- Một chương khoảng 3.000 chữ: video chừng 15 phút, máy làm hơn 1 giờ trên GTX 1050.
+- Đọc truyện còn bản quyền rồi đăng công khai có thể bị gỡ hoặc kiện.
+
 ### Review truyện & sách (ADR-0049)
 
 ```mermaid

@@ -27,7 +27,7 @@ def main() -> None:
 
     cuda = torch.cuda.is_available()
     pipe = StableDiffusionPipeline.from_single_file(
-        str(weights / "realistic-vision.safetensors"),
+        str(job.get("checkpoint") or weights / "realistic-vision.safetensors"),
         config=str(weights / "config"),
         torch_dtype=torch.float16 if cuda else torch.float32,
         safety_checker=None,

@@ -779,3 +779,16 @@ async def test_review_project_is_saved_listed_and_deleted(client: httpx.AsyncCli
     assert (await client.put("/v1/reviews/x", json={**project, "id": "x"})).status_code == 422
     assert (await client.delete("/v1/reviews/rv-test01")).status_code == 200
     assert (await client.get("/v1/reviews/rv-test01")).status_code == 404
+
+
+async def test_story_episode_is_saved_with_its_series(client: httpx.AsyncClient) -> None:
+    """ADR-0050: mỗi tập truyện là một dự án, danh sách kèm số tập; file chữ lấy được nội dung."""
+    episode = {"id": "st-test01", "series": "Kiếm Đạo", "volume": 2, "text": "Một câu."}
+    assert (await client.put("/v1/stories/st-test01", json=episode)).status_code == 200
+    listed = (await client.get("/v1/stories")).json()
+    assert [(e["title"], e["volume"]) for e in listed] == [("Kiếm Đạo", 2)]
+    bad = {**episode, "extra": 1}
+    assert (await client.put("/v1/stories/st-test01", json=bad)).status_code == 422
+    assert (await client.put("/v1/media/a.txt", content="Xin chào".encode())).status_code == 200
+    assert (await client.get("/v1/media/a.txt/text")).json()["text"] == "Xin chào"
+    assert (await client.get("/v1/voices")).status_code == 200

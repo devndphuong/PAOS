@@ -16,7 +16,7 @@ from typing import Any
 
 from providers import media_common as mc
 from providers.local_studio import audio, qc
-from providers.local_studio.gfx import caption_chunks, word_timings
+from providers.local_studio.gfx import caption_chunks, scene_words
 from providers.local_studio.style import style_of
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -101,7 +101,7 @@ def _srt(scenes: list[dict[str, Any]]) -> str:
 
     cues: list[str] = []
     for scene in scenes:
-        words = word_timings(str(scene.get("voice") or ""), scene["voice_duration"], _VOICE_LEAD)
+        words = scene_words(scene, _VOICE_LEAD)
         for chunk in caption_chunks(words):
             a = scene["start"] + chunk[0]["start"]
             b = scene["start"] + chunk[-1]["end"]
