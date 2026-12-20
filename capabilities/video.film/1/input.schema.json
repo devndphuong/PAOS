@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/video.film/1/input.schema.json",
+  "title": "video.film@1 input",
+  "description": "ADR-0045 — phim bán hàng nhiều đoạn từ ảnh, đoạn quay thật và giọng đọc.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "segments",
+    "photos"
+  ],
+  "properties": {
+    "segments": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 80
+    },
+    "voices": {
+      "type": "object"
+    },
+    "photos": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 12
+    },
+    "clips": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "model_photo": {
+      "type": "string"
+    },
+    "info": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "aspect": {
+      "type": "string",
+      "enum": [
+        "9:16",
+        "16:9",
+        "1:1"
+      ]
+    },
+    "preview": {
+      "type": "boolean"
+    },
+    "seed": {
+      "type": "integer"
+    }
+  }
+}

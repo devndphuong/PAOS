@@ -1,0 +1,18 @@
+# Phim bán hàng (ADR-0045): kịch bản theo mẫu -> giọng từng câu -> dựng và cắt bản ngắn.
+id: video.film
+version: 1
+description: Mẫu kịch bản + ảnh + đoạn quay người mẫu -> phim 2-3 phút và ba bản ngắn.
+inputs:
+  film: {type: object, required: true}
+  files: {type: object, required: false}
+
+steps:
+  - id: make
+    kind: agent
+    ref: film.agent@1
+    with:
+      film: "${inputs.film}"
+      files: "${inputs.files}"
+
+outputs:
+  video: "${steps.make.output.video}"

@@ -21,7 +21,12 @@ def main() -> None:
         raise SystemExit("thiếu ffmpeg")
     kind = spec.get("kind") or "scene"
     result: dict[str, Any]
-    if kind == "scene":
+    if kind == "film":
+        from providers.local_studio import film  # noqa: PLC0415
+
+        film.render_segments(spec["job"], ffmpeg)
+        result = {}
+    elif kind == "scene":
         result = {"warnings": render_scene(spec["job"], ffmpeg, Path(spec["out"]))}
     else:
         from providers.local_studio import lookbook  # noqa: PLC0415

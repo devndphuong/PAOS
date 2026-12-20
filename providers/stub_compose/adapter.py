@@ -27,6 +27,12 @@ class StubComposeAdapter:
             return {"image": {"placeholder_text": "[stub:image.cutout]"}}
         if name == "image.lookboard":
             return {"images": [{"name": "stub.txt", "placeholder_text": "[stub:lookboard]"}]}
+        if name == "video.film":
+            seconds = 6.0 * len(payload["segments"])
+            return {
+                "video": {"placeholder_text": "[stub:film]", "duration_sec": seconds},
+                "shorts": [],
+            }
         if name == "video.lookbook":
             seconds = float(payload.get("seconds") or 9)
             return {"video": {"placeholder_text": "[stub:lookbook]", "duration_sec": seconds}}

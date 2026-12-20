@@ -13,6 +13,9 @@ intents:
   video.create:
     - workflow_id: video.studio
       version: 1
+  video.film:
+    - workflow_id: video.film
+      version: 1
   flow.run:
     - workflow_id: flow.run
       version: 1

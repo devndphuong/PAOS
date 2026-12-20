@@ -245,3 +245,35 @@ def test_lookbook_video_and_ten_boards_from_one_garment_photo(tmp_path: Path) ->
     )
     assert info["duration_sec"] == 5
     assert out.read_bytes()[4:8] == b"ftyp"
+
+
+def test_sales_film_renders_segments_and_three_short_cuts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PIL import Image, ImageDraw  # noqa: PLC0415
+
+    from providers.local_studio.film import compose_film  # noqa: PLC0415
+
+    monkeypatch.setenv("PAOS_DATA_DIR", str(tmp_path / "data"))
+    photo = tmp_path / "ao.jpg"
+    img = Image.new("RGB", (500, 700), (240, 240, 240))
+    ImageDraw.Draw(img).rectangle((130, 160, 370, 580), fill=(60, 40, 90))
+    img.save(photo)
+    kinds = ["hook", "alive", "court", "board", "quiz", "stats", "chat", "versus", "eras", "offer"]
+    segments = [
+        {
+            "kind": kind,
+            "line": "Xin chào bạn.",
+            "head": "THỬ",
+            "media": "auto",
+            "short": [1, 2, 3] if kind in ("hook", "offer") else [],
+            "data": {"options": ["a", "b"], "answer": 0, "messages": [[0, "chào"]], "era": "80s"},
+        }
+        for kind in kinds
+    ]
+    made = compose_film(
+        {"segments": segments, "photos": [str(photo)], "preview": True, "info": {"name": "Áo"}}
+    )
+    assert Path(made["video"]["path"]).read_bytes()[4:8] == b"ftyp"
+    assert made["video"]["duration_sec"] == pytest.approx(9 * 4 + 6, abs=0.5)
+    assert len(made["shorts"]) == 3

@@ -44,6 +44,15 @@ def _graph_refs(graph: Any) -> list[str]:
     return refs
 
 
+def _film_refs(film: Any) -> list[str]:
+    """Ảnh sản phẩm, ảnh người mẫu và đoạn quay mà một phim bán hàng trỏ tới."""
+    if not isinstance(film, dict):
+        return []
+    refs = [*(film.get("photos") or []), film.get("model_photo")]
+    refs += list((film.get("clips") or {}).values())
+    return [str(r) for r in refs if r]
+
+
 def _storyboard_refs(storyboard: Any) -> list[str]:
     if not isinstance(storyboard, dict):
         return []
@@ -114,6 +123,7 @@ class MediaStore:
             *(names or []),
             *_storyboard_refs(spec.get("storyboard")),
             *_graph_refs(spec.get("graph")),
+            *_film_refs(spec.get("film")),
         ]
         if not wanted:
             return spec

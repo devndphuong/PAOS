@@ -708,3 +708,37 @@ async def test_node_flow_runs_from_saved_graph_and_rejects_bad_wiring(
     status = await _wait_for_terminal(client, created["pid"], max_wait_s=20.0)
     assert status["state"] == "FAILED", status
     assert (await client.delete("/v1/flows/bo ao")).status_code == 200
+
+
+async def test_sales_film_script_then_render_with_footage_slots(client: httpx.AsyncClient) -> None:
+    """ADR-0045: xem kịch bản trước; ô quay trống thì lời không giả vờ có người đang mặc."""
+    assert (await client.put("/v1/media/ao.jpg", content=b"anh")).status_code == 200
+    assert (await client.put("/v1/media/xoay.mp4", content=b"clip")).status_code == 200
+    info = {"name": "áo len", "price": "499.000đ", "sizes": "M, L"}
+
+    async def _run(name: str, film: dict[str, Any]) -> list[dict[str, Any]]:
+        body = {"intent": "video.film", "name": name, "spec": {"film": film}}
+        created = (await client.post("/v1/jobs", json=body)).json()
+        status = await _wait_for_terminal(client, created["pid"], max_wait_s=20.0)
+        assert status["state"] == "SUCCEEDED", status
+        listed = await client.get("/v1/artifacts", params={"process_id": created["process_id"]})
+        return list(listed.json())
+
+    async def _board(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        art = next(a for a in files if a["type"] == "storyboard")
+        content = (await client.get(f"/v1/artifacts/{art['artifact_id']}")).json()["content"]
+        return list(json.loads(content))
+
+    planned = await _run("kich ban", {"template": "court", "info": info, "plan_only": True})
+    assert sorted(a["type"] for a in planned) == ["script", "storyboard"]
+    board = await _board(planned)
+    assert any(s["kind"] == "court" for s in board)
+
+    made = await _run(
+        "phim",
+        {"template": "court", "info": info, "photos": ["ao.jpg"], "clips": {"turn": "xoay.mp4"}},
+    )
+    assert {"video", "report"} <= {a["type"] for a in made}
+    lines = {s["media"]: s["line"] for s in await _board(made) if s["kind"] == "model"}
+    assert "Xoay một vòng" in lines["clip:turn"]  # có đoạn quay: giữ lời người mẫu
+    assert "Xoay" not in lines["clip:walk"] and "Bước đi" not in lines["clip:walk"]  # còn trống

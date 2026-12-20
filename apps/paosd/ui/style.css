@@ -227,3 +227,23 @@ a.card:hover { border-color: var(--accent); }
 .fl-out { margin: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .fl-out img, .fl-out video { width: 100%; border-radius: 8px; background: #000; }
 
+/* ---- Phim bán hàng (ADR-0045) ---- */
+.fm-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.fm-card { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.fm-card small { color: var(--dim); }
+.fm-card.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.fm-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.fm-thumb { position: relative; padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; }
+.fm-thumb img { width: 78px; height: 78px; object-fit: cover; display: block; border-radius: 6px; }
+.fm-thumb.on { border-color: var(--accent); }
+.fm-thumb span { position: absolute; top: 4px; left: 4px; background: var(--accent); color: #fff; border-radius: 99px; padding: 0 7px; font-size: 12px; }
+.fm-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.fm-slot { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; min-width: 0; }
+.fm-slot.on { border-style: solid; border-color: var(--good); }
+.fm-slot video { width: 100%; max-height: 160px; border-radius: 6px; background: #000; }
+.fm-slot select, .fm-slot input { max-width: 100%; font-size: 12px; }
+.fm-line { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 6px; }
+.fm-line small { color: var(--dim); }
+.fm-outs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin: 12px 0; }
+@media (max-width: 700px) { .fm-line { grid-template-columns: minmax(0, 1fr); } }
+

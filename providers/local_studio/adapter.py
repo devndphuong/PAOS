@@ -47,6 +47,15 @@ def _run(capability: str, payload: dict[str, Any]) -> dict[str, Any]:
         from providers.local_studio.compose import compose  # noqa: PLC0415
 
         return {"video": compose(payload)}
+    if name == "video.film":
+        from providers.local_studio.film import compose_film  # noqa: PLC0415
+
+        made = compose_film(payload)
+        return {
+            "video": made["video"],
+            "shorts": made["shorts"],
+            "meta": {"warnings": made["warnings"]},
+        }
     work = mc.new_work_dir()
     if name == "image.cutout":
         from PIL import Image  # noqa: PLC0415

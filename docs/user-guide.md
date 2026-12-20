@@ -93,6 +93,25 @@ flowchart LR
 - **🎲 Lời khác:** sinh bộ lời thoại khác. PAOS không dùng AI viết lời, nên hãy sửa cho đúng ý.
 - Không tự làm người trong ảnh tĩnh đi lại được; muốn người hoạt động thật hãy đưa clip.
 
+### Phim bán hàng 2–3 phút (ADR-0045)
+
+Vào **Phim bán hàng** → chọn 1 trong 12 mẫu → điền tên, giá, size → chọn ảnh sản phẩm → thả các
+đoạn quay người mẫu vào 12 ô (ô nào chưa có thì dùng ảnh thay) → **📝 Xem kịch bản** để sửa lời →
+**⚡ Dựng phim**. Kết quả: một phim dài và ba bản ngắn trong thư mục của việc.
+
+```mermaid
+flowchart LR
+  M[Mẫu + thông tin] --> K[Kịch bản sửa được]
+  K --> D[Dựng]
+  A[Ảnh sản phẩm] --> D
+  Q[Đoạn quay người mẫu] --> D
+  D --> P[Phim 2-3 phút]
+  D --> N[3 bản ngắn]
+```
+
+Quay dọc, đứng gần cửa sổ, mỗi đoạn 5–10 giây. Mẫu "Trả lời khách": dán mỗi dòng
+`câu hỏi thật | câu trả lời`.
+
 ### Quy trình kéo-nối (ADR-0044)
 
 Vào **Quy trình** → chọn mẫu có sẵn → chọn ảnh trong khối **Ảnh** → đặt tên → **▶ Chạy**.

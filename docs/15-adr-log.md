@@ -722,3 +722,22 @@ phí, 100% trên máy, không gửi ảnh ra ngoài.
 
 **Đánh đổi.** Không có người mẫu đi lại hay mặc áo như sản phẩm của dịch vụ đám mây.
 
+---
+
+## ADR-0045 — Phim bán hàng 2–3 phút từ tư liệu thật (2026-12-20)
+
+**Bối cảnh.** Người dùng cần 10–15 mẫu video dài 2–3 phút để thu hút khách, có người mẫu mặc và
+hoạt động. Máy (GTX 1050) không sinh được chuyển động người bằng AI đủ đẹp.
+
+**Quyết định.**
+- 12 mẫu kịch bản theo luật (không LLM) trong `agents/film/scripts.py`; `film.agent` tạo giọng
+  từng câu rồi gọi `video.film@1` (`local.studio`).
+- Người mẫu chuyển động là **đoạn quay thật** do người dùng đưa vào 12 ô góc quay. Ô trống thì dùng
+  ảnh và **đổi lời** để không nói như đang có người mặc.
+- Chỉ nói điều người bán đã điền (giá, size, chất liệu); không bịa đánh giá, tồn kho. Đoạn tiểu
+  phẩm (tin nhắn, tòa án, hoa văn biết nói, bản tin) ghi nhãn "Tiểu phẩm".
+- Mỗi phim tự cắt ba bản 20–35 giây từ các đoạn đã dựng.
+- Người xem được kịch bản và sửa từng câu trước khi dựng.
+
+**Đo.** Phim 144 giây 1080×1920 dựng 88 giây (3 tiến trình); bản xem trước ~40 giây gồm giọng đọc.
+

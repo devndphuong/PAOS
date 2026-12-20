@@ -11,8 +11,9 @@ import * as system from "./system.js";
 import * as settings from "./settings.js";
 import * as studio from "./studio.js";
 import * as flow from "./flow.js";
+import * as film from "./film.js";
 
-const SCREENS = { flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
+const SCREENS = { film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
 const root = document.getElementById("view");
 const statusEl = document.getElementById("status");
 let timer = null;

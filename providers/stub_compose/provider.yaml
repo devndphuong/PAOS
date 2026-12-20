@@ -1,5 +1,5 @@
 id: stub.compose
-implements: [video.compose@1, image.cutout@1, image.lookboard@1, video.lookbook@1]
+implements: [video.compose@1, image.cutout@1, image.lookboard@1, video.lookbook@1, video.film@1]
 class: local
 privacy: private
 cost: {unit: minute, in: 0, out: 0, currency: JPY}

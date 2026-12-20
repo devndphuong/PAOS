@@ -1,0 +1,9 @@
+id: film.agent
+version: 1
+needs: [film]
+produces: [video, short, script]
+capabilities: [audio.tts@1, video.film@1]
+emits: []
+checkpointable: false
+timeout_sec: 7200
+entry: agents.film.agent:FilmAgent
