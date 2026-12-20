@@ -1,0 +1,9 @@
+id: promo.agent
+version: 1
+needs: [promo]
+produces: [video]
+capabilities: [audio.tts@1, video.promo@1]
+emits: []
+checkpointable: false
+timeout_sec: 3600
+entry: agents.promo.agent:PromoAgent

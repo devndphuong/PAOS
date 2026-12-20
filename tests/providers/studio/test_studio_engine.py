@@ -277,3 +277,41 @@ def test_sales_film_renders_segments_and_three_short_cuts(
     assert Path(made["video"]["path"]).read_bytes()[4:8] == b"ftyp"
     assert made["video"]["duration_sec"] == pytest.approx(9 * 4 + 6, abs=0.5)
     assert len(made["shorts"]) == 3
+
+
+def test_promo_previews_every_template_in_every_style(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PIL import Image, ImageDraw  # noqa: PLC0415
+
+    from providers.local_studio.promo import TEMPLATES, compose_promo  # noqa: PLC0415
+
+    monkeypatch.setenv("PAOS_DATA_DIR", str(tmp_path / "data"))
+    photo = tmp_path / "ao.jpg"
+    img = Image.new("RGB", (400, 560), (240, 240, 240))
+    ImageDraw.Draw(img).rectangle((100, 130, 300, 470), fill=(30, 90, 170))
+    img.save(photo)
+    styles = ("trending", "cinematic", "minimal", "ugc")
+    items = [{"template": t, "style": styles[i % 4]} for i, t in enumerate(TEMPLATES)]
+    made = compose_promo({"items": items, "photos": [str(photo)], "preview": True})
+    assert [v["template"] for v in made["videos"]] == list(TEMPLATES)
+    assert made["color"] == "Xanh dương"
+    for video in made["videos"]:
+        assert Path(video["path"]).stat().st_size > 8000  # không ra video đen rỗng
+
+
+def test_beat_detection_finds_the_tempo_of_a_click_track() -> None:
+    import numpy as np  # noqa: PLC0415
+
+    from providers.local_studio import audio, music  # noqa: PLC0415
+
+    track, beats = music.compose_track("fashion", 8.0, seed=3)
+    assert beats[1] - beats[0] == pytest.approx(60 / 118, abs=1e-3)
+    clicks = np.zeros(audio.SR * 12)
+    for i in range(24):  # 120 BPM
+        start = int(i * 0.5 * audio.SR)
+        clicks[start : start + 800] = np.random.default_rng(i).standard_normal(800)
+    bpm, found = music.detect_beats(clicks)
+    assert bpm == pytest.approx(120, abs=2)
+    assert found[1] - found[0] == pytest.approx(0.5, abs=0.02)
+    assert len(track) == int(8.0 * audio.SR)

@@ -741,3 +741,24 @@ hoạt động. Máy (GTX 1050) không sinh được chuyển động người b
 
 **Đo.** Phim 144 giây 1080×1920 dựng 88 giây (3 tiến trình); bản xem trước ~40 giây gồm giọng đọc.
 
+---
+
+## ADR-0046 — Thả một ảnh ra nhiều video bán hàng (2026-12-20)
+
+**Bối cảnh.** Người dùng: chủ shop không phải người dựng phim; họ chỉ đưa ảnh, chọn phong cách và
+nhận video. Nguyên tắc "thao tác tối thiểu". Vẫn 100% trên máy, không phí.
+
+**Quyết định.**
+- Màn **Tạo video** là màn mặc định. Thả ảnh -> tự dựng bản xem trước của cả 11 mẫu; bấm mới xuất
+  bản nét. Mọi tùy chỉnh đều có mặc định (Nhạc + Chữ, phong cách Trending, 9:16).
+- `video.promo@1` (`local.studio`) + `promo.agent`: 11 mẫu x 4 phong cách, cắt theo lưới nhịp.
+- Nhạc SINH BẰNG THUẬT TOÁN theo 5 kiểu; hoặc file người dùng có quyền dùng (tự dò nhịp). Không tải
+  âm thanh đang viral: bản quyền thuộc người khác.
+- Sản phẩm giữ đúng như ảnh (không AI vẽ lại). Không mặc thử lên người, không tạo người mẫu: mẫu
+  cần người thì dùng ảnh người đang mặc nếu người dùng đưa vào.
+
+**Đo.** 11 bản xem trước (360x640) 9-16 giây; một bản nét 1080x1920 10 giây, ~10 giây.
+
+**Chưa làm (hướng "AI sinh video").** Sinh cảnh/người mẫu bằng model trên GTX 1050 cho chất lượng
+kém (đã thử và hoàn tác); để ngỏ cho máy mạnh hơn.
+

@@ -93,6 +93,19 @@ flowchart LR
 - **🎲 Lời khác:** sinh bộ lời thoại khác. PAOS không dùng AI viết lời, nên hãy sửa cho đúng ý.
 - Không tự làm người trong ảnh tĩnh đi lại được; muốn người hoạt động thật hãy đưa clip.
 
+### Tạo video nhanh (ADR-0046) — màn mặc định
+
+**Thả ảnh sản phẩm** → PAOS tự dựng 11 mẫu → bấm **⬇ Xuất bản nét** ở mẫu ưng ý. Xong.
+
+```mermaid
+flowchart LR
+  A[1 ảnh sản phẩm] --> B[11 video xem trước]
+  B --> C[Chọn mẫu] --> D[Video nét 1080x1920]
+```
+
+Tùy chọn: phong cách (Trending, Cinematic, Minimal, UGC), tên và giá, giọng đọc, nhạc của bạn,
+ảnh người đang mặc. Bấm vào video để bật tiếng.
+
 ### Phim bán hàng 2–3 phút (ADR-0045)
 
 Vào **Phim bán hàng** → chọn 1 trong 12 mẫu → điền tên, giá, size → chọn ảnh sản phẩm → thả các

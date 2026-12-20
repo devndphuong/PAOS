@@ -742,3 +742,14 @@ async def test_sales_film_script_then_render_with_footage_slots(client: httpx.As
     lines = {s["media"]: s["line"] for s in await _board(made) if s["kind"] == "model"}
     assert "Xoay một vòng" in lines["clip:turn"]  # có đoạn quay: giữ lời người mẫu
     assert "Xoay" not in lines["clip:walk"] and "Bước đi" not in lines["clip:walk"]  # còn trống
+
+
+async def test_promo_makes_every_template_from_one_photo(client: httpx.AsyncClient) -> None:
+    """ADR-0046: chỉ cần một ảnh; không chọn mẫu thì làm mọi mẫu."""
+    assert (await client.put("/v1/media/ao.jpg", content=b"anh")).status_code == 200
+    body = {"intent": "video.promo", "name": "mau", "spec": {"promo": {"photos": ["ao.jpg"]}}}
+    created = (await client.post("/v1/jobs", json=body)).json()
+    status = await _wait_for_terminal(client, created["pid"], max_wait_s=20.0)
+    assert status["state"] == "SUCCEEDED", status
+    listed = await client.get("/v1/artifacts", params={"process_id": created["process_id"]})
+    assert [a["type"] for a in listed.json()].count("video") == 11

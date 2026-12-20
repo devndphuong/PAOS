@@ -12,8 +12,9 @@ import * as settings from "./settings.js";
 import * as studio from "./studio.js";
 import * as flow from "./flow.js";
 import * as film from "./film.js";
+import * as create from "./create.js";
 
-const SCREENS = { film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
+const SCREENS = { create, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
 const root = document.getElementById("view");
 const statusEl = document.getElementById("status");
 let timer = null;
@@ -27,7 +28,7 @@ const playing = () => [...root.querySelectorAll("video, audio")].some((m) => !m.
 
 async function show(auto = false) {
   if (auto === true && (typing() || playing())) { timer = setTimeout(() => show(true), 1000); return; }
-  const [name = "overview", arg] = location.hash.slice(1).split("/");
+  const [name, arg] = (location.hash.slice(1) || "create").split("/");
   const screen = SCREENS[name] ?? overview;
   if (auto === true && screen.changed && !(await screen.changed().catch(() => true))) {
     timer = setTimeout(() => show(true), screen.refreshMs);

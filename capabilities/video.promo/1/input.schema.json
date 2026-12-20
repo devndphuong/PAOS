@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/video.promo/1/input.schema.json",
+  "title": "video.promo@1 input",
+  "description": "ADR-0046 — loạt video bán hàng ngắn từ ảnh sản phẩm.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "items",
+    "photos"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "required": [
+          "template"
+        ],
+        "properties": {
+          "template": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "seed": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "photos": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 8
+    },
+    "person": {
+      "type": "string"
+    },
+    "info": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "style": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "music",
+        "text",
+        "voice"
+      ]
+    },
+    "music": {
+      "type": "string"
+    },
+    "music_file": {
+      "type": "string"
+    },
+    "voices": {
+      "type": "object"
+    },
+    "aspect": {
+      "type": "string",
+      "enum": [
+        "9:16",
+        "16:9",
+        "1:1"
+      ]
+    },
+    "preview": {
+      "type": "boolean"
+    },
+    "seed": {
+      "type": "integer"
+    }
+  }
+}

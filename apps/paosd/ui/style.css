@@ -247,3 +247,21 @@ a.card:hover { border-color: var(--accent); }
 .fm-outs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin: 12px 0; }
 @media (max-width: 700px) { .fm-line { grid-template-columns: minmax(0, 1fr); } }
 
+/* ---- Tạo video (ADR-0046) ---- */
+.cv-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 34px 16px; margin-bottom: 10px; border: 2px dashed var(--line); border-radius: 14px; cursor: pointer; text-align: center; }
+.cv-drop strong { font-size: 18px; }
+.cv-drop small { color: var(--dim); }
+.cv-drop:hover, .cv-drop.over { border-color: var(--accent); background: var(--surface2); }
+.cv-chip { padding: 6px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); cursor: pointer; }
+.cv-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cv-more { margin: 10px 0; }
+.cv-more summary { cursor: pointer; color: var(--dim); margin-bottom: 8px; }
+.cv-go { font-size: 16px; padding: 10px 26px !important; }
+.cv-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin-top: 14px; }
+.cv-card { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cv-card figcaption { display: flex; flex-direction: column; }
+.cv-card figcaption small { color: var(--dim); }
+.cv-video { width: 100%; border-radius: 12px; background: #000; display: block; cursor: pointer; }
+.cv-video.r9x16 { aspect-ratio: 9 / 16; } .cv-video.r16x9 { aspect-ratio: 16 / 9; } .cv-video.r1x1 { aspect-ratio: 1; }
+.cv-wait { display: grid; place-items: center; background: var(--surface2); color: var(--dim); cursor: default; }
+

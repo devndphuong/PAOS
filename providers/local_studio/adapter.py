@@ -47,6 +47,14 @@ def _run(capability: str, payload: dict[str, Any]) -> dict[str, Any]:
         from providers.local_studio.compose import compose  # noqa: PLC0415
 
         return {"video": compose(payload)}
+    if name == "video.promo":
+        from providers.local_studio.promo import compose_promo  # noqa: PLC0415
+
+        made = compose_promo(payload)
+        return {
+            "videos": made["videos"],
+            "meta": {"color": made["color"], "seconds": made["seconds"]},
+        }
     if name == "video.film":
         from providers.local_studio.film import compose_film  # noqa: PLC0415
 

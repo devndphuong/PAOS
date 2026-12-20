@@ -1,0 +1,18 @@
+# Video bán hàng ngắn (ADR-0046): ảnh sản phẩm -> một hoặc nhiều mẫu video.
+id: video.promo
+version: 1
+description: Ảnh sản phẩm + phong cách + mẫu -> video bán hàng 8-12 giây.
+inputs:
+  promo: {type: object, required: true}
+  files: {type: object, required: false}
+
+steps:
+  - id: make
+    kind: agent
+    ref: promo.agent@1
+    with:
+      promo: "${inputs.promo}"
+      files: "${inputs.files}"
+
+outputs:
+  videos: "${steps.make.output.videos}"
