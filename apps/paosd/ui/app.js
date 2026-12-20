@@ -34,7 +34,10 @@ async function show(auto = false) {
     timer = setTimeout(() => show(true), screen.refreshMs);
     return;
   }
-  for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("active", a.dataset.screen === name);
+  for (const a of document.querySelectorAll("#nav a")) {
+    a.classList.toggle("active", a.dataset.screen === name);
+    if (a.dataset.screen === name && a.closest("details")) a.closest("details").open = true;
+  }
   const mine = ++generation;
   const ctx = { arg, refresh: () => show() };
   try {

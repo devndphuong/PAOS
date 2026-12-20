@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -9,6 +11,9 @@ from fastapi.responses import FileResponse
 
 from apps.paosd import killswitch
 from apps.paosd.media_store import MediaError, MediaStore
+
+_SAMPLES = Path(__file__).parent / "samples"
+_SAMPLE_NAME = re.compile(r"[a-z0-9]+\.mp4")
 
 
 def register_media_routes(app: FastAPI, media: MediaStore) -> None:
@@ -40,6 +45,14 @@ def register_media_routes(app: FastAPI, media: MediaStore) -> None:
         except MediaError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"deleted": name}
+
+    @app.get("/v1/samples/{name}")
+    async def sample_video(name: str) -> FileResponse:
+        """Video mẫu đi kèm mã nguồn để chọn mẫu (không chạy gì)."""
+        path = _SAMPLES / name
+        if not _SAMPLE_NAME.fullmatch(name) or not path.is_file():
+            raise HTTPException(status_code=404, detail="Không có video mẫu này")
+        return FileResponse(path, media_type="video/mp4")
 
     @app.post("/v1/shutdown-all")
     async def shutdown_all(x_paos_action: str = Header(default="")) -> dict[str, str]:

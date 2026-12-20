@@ -753,3 +753,16 @@ async def test_promo_makes_every_template_from_one_photo(client: httpx.AsyncClie
     assert status["state"] == "SUCCEEDED", status
     listed = await client.get("/v1/artifacts", params={"process_id": created["process_id"]})
     assert [a["type"] for a in listed.json()].count("video") == 11
+
+
+async def test_sample_videos_exist_for_every_template_and_reject_other_names(
+    client: httpx.AsyncClient,
+) -> None:
+    from agents.promo.agent import TEMPLATES  # noqa: PLC0415
+
+    for template in TEMPLATES:
+        response = await client.get(f"/v1/samples/{template}.mp4")
+        assert response.status_code == 200, template
+        assert response.content[4:8] == b"ftyp"
+    assert (await client.get("/v1/samples/khong-co.mp4")).status_code == 404
+    assert (await client.get("/v1/samples/..%2Fapp.py")).status_code == 404

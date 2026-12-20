@@ -1,4 +1,4 @@
-// Tạo video (ADR-0046): thả ảnh sản phẩm -> PAOS tự dựng mọi mẫu -> chọn và xuất bản nét.
+// Tạo video (ADR-0046/0047): thả ảnh sản phẩm -> chọn mẫu -> bấm Tạo. Không có gì tự chạy.
 // Người bán không phải dựng phim: mọi thứ khác đều có mặc định, đổi cũng được.
 import { api, h, toast, intro, postJson } from "./lib.js";
 
@@ -8,6 +8,7 @@ const TEMPLATES = [
   ["pov", "POV tìm thấy"], ["luxury", "Sang trọng"], ["beforeafter", "Trước / Sau"], ["fan", "Chuyển cảnh cánh quạt"],
 ];
 const NAMES = Object.fromEntries(TEMPLATES);
+const sampleUrl = (template) => `/v1/samples/${template}.mp4`;
 const STYLES = [["trending", "🔥 Trending"], ["cinematic", "🎬 Cinematic"], ["minimal", "⚪ Minimal"], ["ugc", "📱 UGC"]];
 const CATEGORIES = [["ao", "Áo"], ["quan", "Quần"], ["vay", "Váy"], ["giay", "Giày"], ["tui", "Túi"], ["", "Khác"]];
 const MODES = [["text", "Nhạc + Chữ (khuyên dùng)"], ["music", "Chỉ nhạc"], ["voice", "Giọng đọc + Nhạc"]];
@@ -20,15 +21,13 @@ const artifactUrl = (id) => `/v1/artifacts/${id}/raw`;
 let page = null;
 let state = null;
 let library = [];
-let previews = {}; // mẫu -> { id, seconds }
-let finals = {}; // mẫu -> id bản nét
+let results = []; // video đã tạo trong phiên: { template, id, seconds }
 let busy = false;
-let dirty = false; // đổi lựa chọn trong lúc đang dựng -> dựng lại ngay sau đó
 const ui = {};
 
 const persist = () => localStorage.setItem(STORE, JSON.stringify(state));
 function restore() {
-  const base = { photos: [], person: "", music_file: "", style: "trending", mode: "text", music: "auto", aspect: "9:16", info: { category: "ao" } };
+  const base = { photos: [], person: "", music_file: "", picked: [], style: "trending", mode: "text", music: "auto", aspect: "9:16", info: { category: "ao" } };
   try { return { ...base, ...JSON.parse(localStorage.getItem(STORE) || "{}") }; } catch { return base; }
 }
 
@@ -59,53 +58,51 @@ const jobName = () => (state.info.name?.trim() || `video ${new Date().toLocaleSt
 
 async function generate() {
   if (!state.photos.length) { toast("Thả ảnh sản phẩm vào trước đã", "err"); return; }
-  if (busy) { dirty = true; return; }
-  busy = true; dirty = false; previews = {}; finals = {};
-  drawGallery();
+  if (!state.picked.length) { toast("Chọn ít nhất một mẫu video", "err"); return; }
+  if (busy) return;
+  busy = true;
+  drawGo();
   try {
-    const out = await runJob(TEMPLATES.map(([template]) => ({ template })), true, `xem trước · ${jobName()}`);
-    for (const f of out.files) previews[templateOf(f)] = { id: f.artifact_id };
-    ui.status.textContent = `${out.files.length} video mẫu sẵn sàng sau ${out.seconds}s. Bấm “Xuất bản nét” ở mẫu bạn thích.`;
+    const out = await runJob(state.picked.map((template) => ({ template })), false, `${jobName()} · ${state.picked.length} video`);
+    results = [...out.files.map((f) => ({ template: templateOf(f), id: f.artifact_id })), ...results];
+    ui.status.textContent = `Xong ${out.files.length} video sau ${out.seconds}s.`;
+    drawResults();
+    ui.results.scrollIntoView({ behavior: "smooth" });
   } catch (e) { ui.status.textContent = `Không dựng được: ${e.message}`; }
   busy = false;
-  drawGallery();
-  if (dirty) generate();
-}
-
-async function exportFinal(template, button) {
-  button.disabled = true; button.textContent = "Đang xuất…";
-  try {
-    const out = await runJob([{ template }], false, `${jobName()} · ${NAMES[template]}`);
-    finals[template] = out.files[0]?.artifact_id;
-    ui.status.textContent = `Đã xuất bản nét “${NAMES[template]}” sau ${out.seconds}s.`;
-  } catch (e) { toast(e.message, "err"); }
-  drawGallery();
+  drawGo();
 }
 
 function card([template, title]) {
-  const made = previews[template];
-  const media = made
-    ? h("video", { src: artifactUrl(made.id), autoplay: true, loop: true, playsinline: true, preload: "auto", class: `cv-video r${state.aspect.replace(":", "x")}` })
-    : h("div", { class: `cv-video cv-wait r${state.aspect.replace(":", "x")}` }, busy ? "Đang dựng…" : "Chưa có");
-  if (made) {
-    media.muted = true;
-    media.addEventListener("click", () => { media.muted = !media.muted; });
-    media.title = "Bấm để bật/tắt tiếng";
-  }
-  const actions = [];
-  if (made && !finals[template]) actions.push(h("button", { class: "btn primary", onclick: (e) => exportFinal(template, e.target) }, "⬇ Xuất bản nét"));
-  if (finals[template]) {
-    actions.push(h("a", { class: "btn primary", href: artifactUrl(finals[template]), download: `${template}.mp4` }, "⬇ Tải về"),
-      h("button", { class: "btn", onclick: () => postJson("/v1/open-folder", { target: "artifacts", artifact_id: finals[template] }).catch((e) => toast(e.message, "err")) }, "📂"));
-  }
-  const need = template === "ootd" || template === "transform" ? (state.person ? "có người mẫu" : "đẹp hơn nếu có ảnh người mặc") : "chỉ cần ảnh";
-  return h("figure", { class: "cv-card" }, media, h("figcaption", {}, h("strong", {}, title), h("small", {}, need)), h("div", { class: "row" }, ...actions));
+  const order = state.picked.indexOf(template);
+  const video = h("video", { src: `${sampleUrl(template)}#t=4`, loop: true, playsinline: true, preload: "metadata", class: "cv-video r9x16" });
+  video.muted = true;
+  const toggle = () => { if (order >= 0) state.picked.splice(order, 1); else state.picked.push(template); persist(); drawGallery(); };
+  return h("figure", { class: order >= 0 ? "cv-card on" : "cv-card", role: "button", tabindex: "0", onclick: toggle, onmouseenter: () => video.play().catch(() => {}), onmouseleave: () => video.pause(), onkeydown: (e) => { if (e.key === "Enter") toggle(); } },
+    video, order >= 0 ? h("span", { class: "cv-tick" }, "✓") : "", h("figcaption", {}, h("strong", {}, title)));
 }
 
 function drawGallery() {
   if (!page) return;
-  ui.go.disabled = busy;
-  ui.gallery.replaceChildren(...(state.photos.length ? TEMPLATES.map(card) : []));
+  ui.gallery.replaceChildren(...TEMPLATES.map(card));
+  drawGo();
+}
+
+function drawGo() {
+  const n = state.picked.length;
+  ui.go.disabled = busy || !n || !state.photos.length;
+  ui.go.textContent = busy ? "Đang tạo…" : n ? `✨ Tạo ${n} video` : "✨ Tạo video";
+  if (!busy && !state.photos.length) ui.status.textContent = "Thả ảnh sản phẩm ở bước 1.";
+  else if (!busy && !n) ui.status.textContent = "Chọn mẫu ở bước 2.";
+  else if (!busy && ui.status.textContent.startsWith("Thả ảnh")) ui.status.textContent = "";
+}
+
+function drawResults() {
+  ui.results.replaceChildren(...(results.length ? [h("h3", {}, "Video của bạn")] : []), h("div", { class: "cv-gallery" }, ...results.map((r) => h("figure", { class: "cv-card" },
+    h("video", { src: artifactUrl(r.id), controls: true, playsinline: true, preload: "metadata", class: `cv-video r${state.aspect.replace(":", "x")}` }),
+    h("figcaption", {}, h("strong", {}, NAMES[r.template] ?? r.template)),
+    h("div", { class: "row" }, h("a", { class: "btn primary", href: artifactUrl(r.id), download: `${r.template}.mp4` }, "⬇ Tải về"),
+      h("button", { class: "btn", title: "Mở thư mục", onclick: () => postJson("/v1/open-folder", { target: "artifacts", artifact_id: r.id }).catch((e) => toast(e.message, "err")) }, "📂"))))));
 }
 
 async function upload(files, done) {
@@ -116,12 +113,13 @@ async function upload(files, done) {
   library = await api("/v1/media").catch(() => library);
   persist();
   draw();
+  drawResults();
 }
 
 // Ô thả ảnh sản phẩm: kéo file vào, bấm chọn, hoặc chọn ảnh đã có.
 function dropZone() {
   const input = h("input", { type: "file", multiple: true, accept: ".jpg,.jpeg,.png,.webp", hidden: true });
-  const add = (files) => upload(files, (name) => { if (!state.photos.includes(name)) state.photos.push(name); }).then(generate);
+  const add = (files) => upload(files, (name) => { if (!state.photos.includes(name)) state.photos.push(name); });
   input.addEventListener("change", () => add(input.files));
   const zone = h("div", { class: "cv-drop", onclick: (e) => { if (!e.target.closest("button")) input.click(); } },
     h("strong", {}, "Thả ảnh sản phẩm vào đây"), h("small", {}, "hoặc bấm để chọn · ảnh trải phẳng trên nền trơn là đẹp nhất"), input);
@@ -135,7 +133,7 @@ function thumbs() {
   const toggle = (name) => {
     const i = state.photos.indexOf(name);
     if (i >= 0) state.photos.splice(i, 1); else state.photos.push(name);
-    previews = {}; finals = {}; persist(); draw();
+    persist(); draw();
   };
   return h("div", { class: "fm-thumbs" }, ...library.filter((m) => m.kind === "photo").map((m) => {
     const order = state.photos.indexOf(m.name);
@@ -151,20 +149,20 @@ const select = (options, value, onchange) => {
   return el;
 };
 const labelled = (label, control) => h("label", { class: "fld" }, h("span", {}, label), control);
-const set = (key, value) => { state[key] = value; finals = {}; persist(); draw(); if (state.photos.length) generate(); };
+const set = (key, value) => { state[key] = value; persist(); draw(); };
 
 function options() {
   const text = (key, label, hint) => {
-    const el = h("input", { type: "text", placeholder: hint, onchange: () => { state.info[key] = el.value; finals = {}; persist(); if (state.photos.length) generate(); } });
+    const el = h("input", { type: "text", placeholder: hint, onchange: () => { state.info[key] = el.value; persist(); } });
     el.value = state.info[key] ?? "";
     return labelled(label, el);
   };
   const stills = library.filter((m) => m.kind === "photo");
   const sounds = library.filter((m) => m.kind === "audio");
   const personFile = h("input", { type: "file", accept: ".jpg,.jpeg,.png,.webp" });
-  personFile.addEventListener("change", () => upload(personFile.files, (name) => { state.person = name; }).then(generate));
+  personFile.addEventListener("change", () => upload(personFile.files, (name) => { state.person = name; }));
   const musicFile = h("input", { type: "file", accept: ".mp3,.wav,.m4a,.ogg" });
-  musicFile.addEventListener("change", () => upload(musicFile.files, (name) => { state.music_file = name; state.music = "custom"; }).then(generate));
+  musicFile.addEventListener("change", () => upload(musicFile.files, (name) => { state.music_file = name; state.music = "custom"; }));
   return h("details", { class: "cv-more", open: ui.open || undefined, ontoggle: (e) => { ui.open = e.target.open; } },
     h("summary", {}, "Tùy chỉnh (không bắt buộc)"),
     h("div", { class: "row wrap" }, text("name", "Tên sản phẩm", "Áo len thêu hình"), text("price", "Giá", "349.000đ"), text("cta", "Lời kêu gọi", "Nhắn tin đặt ngay"), text("brand", "Thương hiệu", "")),
@@ -179,7 +177,7 @@ function options() {
 function draw() {
   if (!page) return;
   ui.thumbs.replaceChildren(thumbs());
-  ui.category.replaceChildren(chips(CATEGORIES, state.info.category, (v) => { state.info.category = v; finals = {}; persist(); draw(); if (state.photos.length) generate(); }));
+  ui.category.replaceChildren(chips(CATEGORIES, state.info.category, (v) => { state.info.category = v; persist(); draw(); }));
   ui.style.replaceChildren(chips(STYLES, state.style, (v) => set("style", v)));
   ui.options.replaceChildren(options());
   drawGallery();
@@ -192,13 +190,14 @@ function build() {
   ui.options = h("div", {});
   ui.status = h("span", { class: "hint" });
   ui.gallery = h("div", { class: "cv-gallery" });
+  ui.results = h("div", {});
   ui.go = h("button", { class: "btn primary cv-go", onclick: generate }, "✨ Tạo video");
   return h("div", {},
-    ...intro("Tạo video", "Thả ảnh sản phẩm, PAOS tự dựng 11 mẫu video ngắn. Chạy trên máy bạn, không tốn phí."),
-    h("div", { class: "panel" }, dropZone(), ui.thumbs),
-    h("div", { class: "panel" }, h("h3", {}, "Loại sản phẩm"), ui.category, h("h3", {}, "Phong cách"), ui.style, ui.options,
-      h("div", { class: "row wrap" }, ui.go, ui.status)),
-    ui.gallery);
+    ...intro("Tạo video", "Ba bước: thả ảnh sản phẩm, chọn mẫu, bấm Tạo. Chạy trên máy bạn, không tốn phí."),
+    h("div", { class: "panel" }, h("h3", {}, "1. Sản phẩm"), dropZone(), ui.thumbs, ui.category),
+    h("div", { class: "panel" }, h("h3", {}, "2. Chọn mẫu"), h("p", { class: "hint" }, "Rê chuột để xem video mẫu, bấm để chọn (chọn được nhiều)."), ui.gallery),
+    h("div", { class: "panel cv-bar" }, h("h3", {}, "3. Phong cách rồi Tạo"), ui.style, ui.options, h("div", { class: "row wrap" }, ui.go, ui.status)),
+    ui.results);
 }
 
 export async function render(root) {

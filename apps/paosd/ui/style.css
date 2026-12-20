@@ -265,3 +265,10 @@ a.card:hover { border-color: var(--accent); }
 .cv-video.r9x16 { aspect-ratio: 9 / 16; } .cv-video.r16x9 { aspect-ratio: 16 / 9; } .cv-video.r1x1 { aspect-ratio: 1; }
 .cv-wait { display: grid; place-items: center; background: var(--surface2); color: var(--dim); cursor: default; }
 
+.nav-more summary { cursor: pointer; color: var(--dim); padding: 8px 10px; }
+.nav-more a { padding-left: 22px; }
+.cv-card[role="button"] { cursor: pointer; position: relative; padding: 4px; border: 2px solid transparent; border-radius: 16px; }
+.cv-card[role="button"].on { border-color: var(--accent); background: var(--surface2); }
+.cv-tick { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 99px; background: var(--accent); color: #fff; font-weight: 700; }
+.cv-bar { position: sticky; bottom: 0; z-index: 3; box-shadow: 0 -10px 30px -18px rgba(0, 0, 0, .5); }
+

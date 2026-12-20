@@ -53,3 +53,6 @@ Thumbs.db
 !.vscode/settings.json
 .claude/settings.local.json
 .claude/*.lock
+
+# video mẫu nhỏ đi kèm giao diện (dựng từ hình tự vẽ) là mã nguồn, không phải sản phẩm của người dùng
+!apps/paosd/samples/*.mp4

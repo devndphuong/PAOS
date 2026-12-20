@@ -95,13 +95,14 @@ flowchart LR
 
 ### Tạo video nhanh (ADR-0046) — màn mặc định
 
-**Thả ảnh sản phẩm** → PAOS tự dựng 11 mẫu → bấm **⬇ Xuất bản nét** ở mẫu ưng ý. Xong.
+**Thả ảnh sản phẩm** → **chọn mẫu** (rê chuột để xem video mẫu) → bấm **✨ Tạo**. Không có gì tự chạy.
 
 ```mermaid
 flowchart LR
-  A[1 ảnh sản phẩm] --> B[11 video xem trước]
-  B --> C[Chọn mẫu] --> D[Video nét 1080x1920]
+  A[1. Ảnh sản phẩm] --> B[2. Chọn mẫu] --> C[3. Bấm Tạo] --> D[Video nét 1080x1920]
 ```
+
+Các màn khác (Studio, Phim bán hàng, Quy trình, màn kỹ thuật) nằm trong mục **Nâng cao**.
 
 Tùy chọn: phong cách (Trending, Cinematic, Minimal, UGC), tên và giá, giọng đọc, nhạc của bạn,
 ảnh người đang mặc. Bấm vào video để bật tiếng.
