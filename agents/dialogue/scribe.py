@@ -61,6 +61,7 @@ class Scribe:
         self._translate = translate
         self.notes: list[str] = []
         self._written = "vi"
+        self._people: dict[str, Any] = {}  # nhân vật đã chốt ở lượt viết đầu
         key = str(settings.get("form") or DEFAULT_FORM)
         self.form_key = key if key in FORMS else DEFAULT_FORM
         self.form = form_of(key)
@@ -178,14 +179,7 @@ class Scribe:
                     ask + (again if faults else ""), shape, 6000, scriptwriter.SYSTEM
                 )
             if not self._outside():
-                data = quick.story_data(
-                    self.form,
-                    await self._ask(
-                        quick.story_prompt(self.form, text, seconds, self.theme)
-                        + (again if faults else ""),
-                        quick.story_schema(self.form, seconds), 2600, scriptwriter.SYSTEM,
-                    ),
-                )  # fmt: skip
+                data = await self._quick_story(text, seconds, again if faults else "")
             script = scriptwriter.build(self.form, data, text, self.theme)
             if not script["lines"]:
                 faults = faults or ["không có lời nào đúng khuôn"]
@@ -207,6 +201,19 @@ class Scribe:
                 "Nội dung bạn nhập ngắn nên máy viết thêm từ kiến thức chung: hãy kiểm lại dữ kiện"
             )
         return best
+
+    async def _quick_story(self, text: str, seconds: float, again: str) -> dict[str, Any]:
+        """Viết bằng mô hình trên máy: chốt nhân vật trước, rồi mới viết lời."""
+        if quick.told(self.form) and not self._people:
+            ask, shape = quick.plan(self.form, text, self.theme)
+            self._people = await self._ask(ask, shape, 500, scriptwriter.SYSTEM)
+            await self._progress(5.0, "Đang viết lời thoại")
+        who = quick.names(self.form, self._people)
+        people = writer._rows(self._people, "characters")
+        ask = quick.story_prompt(self.form, text, seconds, self.theme, people) + again
+        shape = quick.story_schema(self.form, seconds, who)
+        lines = await self._ask(ask, shape, 2200, scriptwriter.SYSTEM)
+        return quick.story_data(self.form, {**self._people, **lines})
 
     # --- dịch và cảm xúc --------------------------------------------------------------------
     async def _fill(self, script: dict[str, Any], target: str, acting: bool) -> None:

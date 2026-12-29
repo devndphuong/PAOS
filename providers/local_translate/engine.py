@@ -128,13 +128,14 @@ class Server:
         home = folder()
         if home is None:
             raise RuntimeError("Chưa cài Ollama")
+        cores = os.cpu_count() or 4
         self._proc = subprocess.Popen(  # noqa: S603 — chương trình đi kèm Ollama đã cài
             [
                 str(home / _EXE), "--model", str(self._weights.path), "--host", "127.0.0.1",
                 "--port", str(self._weights.port), "-c", "2048", "-np", "1", "--no-webui",
                 "--offline", "--no-jinja", "--chat-template", "chatml",
                 "--sleep-idle-seconds", str(_IDLE_S),
-                "--device", "none",
+                "--device", "none", "-t", str(max(2, cores - 2)), "-tb", str(cores),
             ],
             env=_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, creationflags=_WINDOW,

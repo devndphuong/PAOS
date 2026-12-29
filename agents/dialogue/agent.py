@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from agents.dialogue import casting, director, parse, writer
-from agents.dialogue.forms import form_of
+from agents.dialogue.forms import DEFAULT_FORM, form_of
 from agents.dialogue.scribe import Scribe, settle_acts
 from agents.dialogue.themes import DEFAULT_STYLE, STYLES, theme_of
 from sdk.agent import (
@@ -135,13 +135,14 @@ class DialogueAgent:
         self, prompt: str, schema: dict[str, Any], tokens: int, system: str
     ) -> dict[str, Any]:
         """Hỏi máy viết. Người dùng chọn dịch vụ ngoài mà nó không trả lời thì dùng máy tại chỗ."""
+        form = str(self._settings.get("form") or "")
         payload = {
             "prompt": prompt,
             "system": system,
             "max_tokens": tokens,
             "temperature": 0.3,
             "json_schema": schema,
-            "task_class": "dialogue_script",
+            "task_class": "dialogue_script" if form in ("", DEFAULT_FORM) else "story_script",
         }
         if self._outside:
             try:

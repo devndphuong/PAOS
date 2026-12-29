@@ -6,6 +6,7 @@ health() timeout 3s, invoke() timeout 180s (lần gọi đầu Ollama nạp mode
 
 from __future__ import annotations
 
+import asyncio
 import os
 from http import HTTPStatus
 from pathlib import Path
@@ -15,6 +16,7 @@ import httpx
 import yaml
 
 from providers.media_common import stub_only
+from providers.ollama.program import small_card
 from sdk.provider import CallContext, Estimate, Health, ProviderError, load_provider_manifest
 
 _MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
@@ -69,8 +71,9 @@ class OllamaAdapter:
                 hint="OllamaAdapter chỉ implement text.generate@1 ở M0",
                 context={"capability": capability},
             )
+        model = await self._pick(payload)
         body = {
-            "model": self._model,
+            "model": model,
             "prompt": payload["prompt"],
             "stream": False,
             "think": False,
@@ -128,8 +131,12 @@ class OllamaAdapter:
                 "in_tokens": data.get("prompt_eval_count", 0),
                 "out_tokens": data.get("eval_count", 0),
             },
-            "meta": {"model": self._model},
+            "meta": {"model": model},
         }
+
+    async def _pick(self, payload: dict[str, Any]) -> str:
+        """Mô hình cho việc này; lớp con đổi được theo loại việc."""
+        return self._model
 
     async def _post_generate(self, body: dict[str, Any]) -> httpx.Response:
         """Gọi /api/generate. GPU cũ (vd GTX 1050, Pascal) có thể làm llama-server sập với lỗi
@@ -138,7 +145,8 @@ class OllamaAdapter:
         # CPU chỉ ~8 token/giây: việc sinh dài cần chờ lâu hơn
         wait = max(_INVOKE_TIMEOUT_S, body["options"]["num_predict"] / 4)
         async with httpx.AsyncClient(timeout=wait) as client:
-            if self._cpu_only:
+            if self._cpu_only or await asyncio.to_thread(small_card):
+                self._cpu_only = True
                 body["options"]["num_gpu"] = 0
             resp = await client.post(f"{self._base_url}/api/generate", json=body)
             if (

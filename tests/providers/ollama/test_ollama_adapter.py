@@ -8,9 +8,11 @@ thành công cần Ollama thật, đánh dấu requires_ollama, bị loại kh�
 import asyncio
 from pathlib import Path
 
+import httpx
 import pytest
 
 from kernel.registry.registry import Registry
+from providers.ollama import adapter as adapter_module
 from providers.ollama.adapter import OllamaAdapter
 from sdk.provider import CallContext, ProviderError
 
@@ -107,3 +109,27 @@ async def test_invoke_raises_not_found_when_model_not_pulled() -> None:
     with pytest.raises(ProviderError) as exc_info:
         await adapter.invoke("text.generate@1", {"prompt": "x"}, _ctx())
     assert exc_info.value.code == "NOT_FOUND"
+
+
+def test_a_small_card_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR-0058: card nhỏ thì yêu cầu CPU ngay lần đầu, không thử card rồi mới lùi."""
+    sent: list[dict[str, object]] = []
+
+    class _Client:
+        def __init__(self, **_more: object) -> None: ...
+
+        async def __aenter__(self) -> "_Client":
+            return self
+
+        async def __aexit__(self, *_error: object) -> None: ...
+
+        async def post(self, _url: str, json: dict[str, object]) -> httpx.Response:
+            sent.append(json)
+            return httpx.Response(200, json={"response": "ok"})
+
+    monkeypatch.setattr(adapter_module, "small_card", lambda: True)
+    monkeypatch.setattr(adapter_module.httpx, "AsyncClient", _Client)
+    out = asyncio.run(OllamaAdapter().invoke("text.generate@1", {"prompt": "chào"}, _ctx()))
+    assert out["text"] == "ok"
+    assert sent[0]["options"]["num_gpu"] == 0  # type: ignore[index]
+    assert len(sent) == 1

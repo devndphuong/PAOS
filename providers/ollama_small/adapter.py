@@ -7,13 +7,17 @@ model đọc từ provider.yaml của chính nó. Router chọn theo quality_hin
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
+import httpx
 import yaml
 
 from providers.ollama.adapter import OllamaAdapter
 from sdk.provider import load_provider_manifest
 
 _MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
+# viết truyện cần câu chữ tốt hơn: có bản này thì dùng, chậm hơn nhưng vẫn vừa máy yếu (ADR-0057)
+_STORYTELLER = "qwen3.5:4b"
 
 
 class OllamaSmallAdapter(OllamaAdapter):
@@ -22,3 +26,13 @@ class OllamaSmallAdapter(OllamaAdapter):
     def __init__(self, base_url: str = "") -> None:
         super().__init__(base_url)
         self._model = str(yaml.safe_load(_MANIFEST_PATH.read_text(encoding="utf-8"))["model"])
+
+    async def _pick(self, payload: dict[str, Any]) -> str:
+        if payload.get("task_class") != "story_script":
+            return self._model
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                found = (await client.get(f"{self._base_url}/api/tags")).json()["models"]
+        except (httpx.HTTPError, ValueError, KeyError):
+            return self._model
+        return _STORYTELLER if any(m.get("name") == _STORYTELLER for m in found) else self._model

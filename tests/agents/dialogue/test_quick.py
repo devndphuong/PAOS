@@ -20,7 +20,7 @@ def _data() -> dict[str, Any]:
         {"name": "Bà", "role": "bà cụ bán hoa", "gender": "female", "age": "elder"},
     ]
     parts = {
-        f"p{i}_{b}": _part("Trời đổ mưa.", ("Tí", "Bà ơi, cháu đây ạ!"))
+        f"p{i}_{b}": _part(f"Trời đổ mưa lần {i}.", ("Tí", f"Bà ơi, cháu đây {i} ạ!"))
         for i, (b, _d) in enumerate(_STORY.beats, 1)
     }
     return {
@@ -33,10 +33,12 @@ def _data() -> dict[str, Any]:
 
 
 def test_every_part_of_the_story_is_a_required_field() -> None:
-    shape = quick.story_schema(_STORY, 60)
+    shape = quick.story_schema(_STORY, 60, ["Tí", "Bà"])
     keys = [f"p{i}_{b}" for i, (b, _d) in enumerate(_STORY.beats, 1)]
     assert set(keys) <= set(shape["required"])
     assert shape["properties"][keys[0]]["properties"]["say"]["minItems"] == 1
+    said = shape["properties"][keys[0]]["properties"]["say"]["items"]["properties"]
+    assert said["speaker"]["enum"] == ["Tí", "Bà"]  # không thể bịa ra người khác
 
 
 def test_the_answer_becomes_a_complete_script() -> None:
@@ -58,11 +60,11 @@ def test_a_character_narrating_itself_is_given_to_the_narrator() -> None:
 
 
 def test_long_and_cut_off_lines_are_cleaned() -> None:
-    long = "Trời tối dần và gió thổi mạnh qua con phố nhỏ vắng người. " * 3
+    long = " ".join(f"Trời tối dần và gió thổi qua con phố nhỏ thứ {i}." for i in range(4))
     data = _data()
-    data["p1_hook"] = _part(long + "Cậu bé đứng ở", ("Tí", "Bà đâu rồi?"))
+    data["p1_hook"] = _part(long + " Cậu bé đứng ở", ("Tí", "Bà đâu rồi?"))
     first = [x["text"] for x in quick.story_data(_STORY, data)["lines"] if x["beat"] == "hook"]
-    assert len(first) >= 3
+    assert len(first) == 3
     assert not any("đứng ở" in x for x in first)
 
 

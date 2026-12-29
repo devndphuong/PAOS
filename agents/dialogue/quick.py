@@ -109,30 +109,48 @@ def _cards(form: Form) -> tuple[str, ...]:
     return tuple(k for k in form.cards if k in scriptwriter._CARD_HELP)
 
 
-def _told(form: Form) -> bool:
+def told(form: Form) -> bool:
     """Hình thức có người dẫn ngoài hình và nhân vật trong chuyện: tách lời kể khỏi lời nói."""
     return bool(form.extra_cast) and any(r.offscreen for r in form.roles)
 
 
-def story_schema(form: Form, seconds: float) -> dict[str, Any]:
+def plan(form: Form, source: str, theme_key: str) -> tuple[str, dict[str, Any]]:
+    """Lượt đầu của hình thức kể chuyện: ai có mặt, ở đâu. Lượt sau chỉ dùng đúng những tên này."""
+    ask = (
+        f"CÂU CHUYỆN:\n<<<\n{source}\n>>>\n\ncharacters: từng người trong chuyện, quan trọng nhất "
+        "trước. name = tên hoặc cách gọi ngắn 1-3 chữ (Tí, Bà cụ), không có người kể. "
+        "role là quan hệ hoặc nghề, vài từ. title: tên video ngắn, không khí "
+        f"{theme_of(theme_key).tone}. place: nơi chính của chuyện. {_PLACE_HELP}"
+    )
+    shape = writer._object(
+        title=_SHORT, place=_SHORT, scene_en={"type": "string", "maxLength": 160},
+        characters=_list(writer._object(**_PERSON), 2, min(4, 1 + form.extra_cast)),
+    )  # fmt: skip
+    return ask, shape
+
+
+def names(form: Form, data: dict[str, Any]) -> list[str]:
+    """Ai được nói: người trong chuyện, hoặc đúng dàn vai của hình thức."""
+    if not told(form):
+        return [r.name for r in form.roles]
+    banned = {r.name.lower() for r in form.roles} | {"người kể chuyện", "người dẫn"}
+    found = [str(c.get("name") or "").strip()[:40] for c in writer._rows(data, "characters")]
+    return list(dict.fromkeys(n for n in found if n and n.lower() not in banned)) or ["Nhân vật"]
+
+
+def story_schema(form: Form, seconds: float, who: list[str]) -> dict[str, Any]:
     low, high = line_target(seconds, form)
     count = len(form.beats)
-    said = {"type": "string", "maxLength": 240}
-    line = writer._object(speaker=_SHORT, text=said, feel=writer._enum(_FEELINGS))
+    said = {"type": "string", "maxLength": 200}
+    line = writer._object(speaker=writer._enum(tuple(who)), text=said, feel=writer._enum(_FEELINGS))
     least, most = max(1, round(low / count)), max(2, -(-high // count))
     beat: dict[str, Any] = _list(line, least, most)
-    if _told(form):  # mỗi phần: người dẫn một lời, rồi nhân vật nói
+    if told(form):  # mỗi phần: một câu kể, rồi nhân vật nói
         beat = writer._object(tell=said, say=_list(line, 1, max(1, most - 1)))
-    cast = {**_PERSON, "part": writer._enum((*(r.key for r in form.roles), "other"))}
-    people = _list(writer._object(**cast), max(1, len(form.roles)), len(form.roles) + 1)
-    if form.extra_cast:
-        shown = writer._object(**_PERSON)
-        people = _list(shown, min(2, form.extra_cast), min(3, form.extra_cast))
-    fields: dict[str, Any] = {
-        "title": _SHORT, "characters": people, "place": _SHORT,
-        "scene_en": {"type": "string", "maxLength": 160},
-        **{f"p{i}_{key}": beat for i, (key, _d) in enumerate(form.beats, 1)},
-    }  # fmt: skip
+    fields: dict[str, Any] = {f"p{i}_{key}": beat for i, (key, _d) in enumerate(form.beats, 1)}
+    if not told(form):
+        scene = {"type": "string", "maxLength": 160}
+        fields = {"title": _SHORT, "place": _SHORT, "scene_en": scene, **fields}
     if _cards(form):
         item = writer._object(label=_SHORT, text=_SHORT, value=_SHORT)
         whole = {"type": "integer"}
@@ -143,7 +161,9 @@ def story_schema(form: Form, seconds: float) -> dict[str, Any]:
     return writer._object(**fields)
 
 
-def story_prompt(form: Form, source: str, seconds: float, theme_key: str) -> str:
+def story_prompt(
+    form: Form, source: str, seconds: float, theme_key: str, people: list[dict[str, Any]]
+) -> str:
     low, high = line_target(seconds, form)
     beats = "\n".join(f"- p{i}_{key}: {duty}" for i, (key, duty) in enumerate(form.beats, 1))
     facts = (
@@ -151,32 +171,30 @@ def story_prompt(form: Form, source: str, seconds: float, theme_key: str) -> str
         if form.facts_only
         else "Số liệu cụ thể chỉ lấy từ nội dung gốc."
     )
-    roles = "\n".join(f"- {r.name} (part={r.key}): {r.duty}" for r in form.roles)
-    if _told(form):
+    if told(form):
+        cast = "; ".join(f"{c.get('name')} ({c.get('role') or ''})" for c in people)
         voices = (
-            "characters: những người có trong chuyện (không tính người kể), đặt tên ngắn.\n"
-            "Mỗi phần gồm: tell = MỘT câu của người kể, tả việc đang xảy ra. say = lời nhân vật "
-            "nói THÀNH TIẾNG với nhau, xưng hô đúng quan hệ (cháu, bà, con, tôi); "
-            "không tả hành động, không gọi mình bằng tên. speaker = tên trong characters. "
-            "Mọi nhân vật đều phải được nói.\n"
+            f"NHÂN VẬT: {cast}.\nMỗi phần có hai ô. tell = MỘT câu kể ngôi thứ ba, tả nhân vật "
+            "đang làm gì; mỗi phần một việc MỚI, chuyện phải tiến lên, không nhắc lại câu trước. "
+            "say = câu nhân vật nói thành tiếng với nhau, xưng hô đúng vai (cháu với bà), "
+            "không tả hành động. Mọi nhân vật đều phải được nói ít nhất một lần.\n"
         )
     else:
-        voices = (
-            f"VAI:\n{roles}\nspeaker = đúng tên trong characters. text chỉ là lời nói, không ghi "
-            "tên ai đang nói.\n"
-        )
+        roles = "\n".join(f"- {r.name}: {r.duty}" for r in form.roles)
+        voices = f"VAI:\n{roles}\ntext chỉ là lời nói, không ghi tên ai đang nói.\n"
     helps = "; ".join(scriptwriter._CARD_HELP[k] for k in _cards(form))
     board = (
         f"cards: tối đa 2 bảng minh họa rất ngắn, gắn với lời từ from_line đến to_line. {helps}.\n"
         if helps
         else ""
     )
+    craft = "" if told(form) else f"{form.craft} "
+    tail = "" if told(form) else f"title: tên video ngắn. place: tên nơi chốn. {_PLACE_HELP}"
     return (
         f"NỘI DUNG GỐC:\n<<<\n{source}\n>>>\n\nViết kịch bản video {form.name.upper()} bằng "
         f"tiếng Việt, không khí {theme_of(theme_key).tone}. Khoảng {low}-{high} lời, mỗi lời một "
-        f"câu trọn vẹn 6-20 từ, nói như người thật, không lặp ý, bám sát nội dung.\nCÁC PHẦN:\n"
-        f"{beats}\n{voices}LUẬT: {form.craft} {facts}\n{board}"
-        f"title: tên video ngắn. place: tên nơi chốn. {_PLACE_HELP}"
+        f"câu trọn vẹn 6-20 từ, nói như người thật, bám sát nội dung.\n{voices}"
+        f"CÁC PHẦN, đúng thứ tự:\n{beats}\n{craft}{facts}\n{board}{tail}"
     )
 
 
@@ -205,9 +223,14 @@ def story_data(form: Form, data: dict[str, Any]) -> dict[str, Any]:
     """Về đúng dạng `scriptwriter.build` đọc: một danh sách lời kèm phần, ai lên hình, cảm xúc."""
     teller = next((r for r in form.roles if r.offscreen), None)
     cast = writer._rows(data, "characters")
-    if _told(form) and teller:
+    if not told(form):
+        cast = [{"name": r.name, "part": r.key, "role": r.name} for r in form.roles]
+    elif teller:
+        allowed = names(form, data)
+        cast = [c for c in cast if str(c.get("name") or "").strip()[:40] in allowed]
         cast = [{**c, "part": "other"} for c in cast]
         cast.insert(0, {"name": teller.name, "part": teller.key, "role": teller.name})
+    heard: set[str] = set()  # mô hình nhỏ hay chép lại y câu trước
     seen = [str(c.get("name") or "").strip() for c in cast if not teller or c["part"] != teller.key]
     lines: list[dict[str, Any]] = []
     shown: list[str] = seen[:1]
@@ -221,6 +244,9 @@ def story_data(form: Form, data: dict[str, Any]) -> dict[str, Any]:
         named = [n for n in seen if n and re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text)]
         shown = [speaker] if speaker in seen else named[:2] or shown
         for part in _pieces(text):
+            if part.lower() in heard:
+                continue
+            heard.add(part.lower())
             lines.append(
                 {"speaker": speaker, "beat": beat, "text": part, "emotion": feel, "action": "talk",
                  "listener": _REPLY.get(feel, "neutral") if speaker in seen else feel,
