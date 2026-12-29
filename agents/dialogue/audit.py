@@ -98,7 +98,8 @@ def _show(value: float) -> str:
 _EMPTY = frozenset(
     "ạ à ơi á ấy ừ ừm vâng dạ này kia đó đấy đây thế vậy nhé nha nhỉ mà thì là và với của cho có "
     "được bị rồi đã đang sẽ cũng vẫn chỉ mới lại ra vào lên xuống đi nào gì sao ai nếu vì nên để "
-    "những các một cái con chiếc người tôi tớ tao mình ta chúng bạn cậu mày anh chị em cháu ông bà "
+    "những các một cái con chiếc quyển cuốn tập tờ bức tấm quả trái cây đôi bộ "
+    "người tôi tớ tao mình ta chúng bạn cậu mày anh chị em cháu ông bà "
     "bác cô chú dì bố mẹ ba má thầy nó họ hắn rất quá lắm thật hãy đừng không chưa phải trời ôi "
     "như từ ở trong trên khi lúc nữa hơn còn xin giúp thôi ngay "
     "luôn cứ việc điều chuyện hả hở".split()

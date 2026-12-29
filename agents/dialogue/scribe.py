@@ -12,10 +12,12 @@ from agents.dialogue import (
     casting,
     director,
     interpreter,
+    native,
     parse,
     quick,
     scriptwriter,
     terms,
+    things,
     writer,
 )
 from agents.dialogue.forms import DEFAULT_FORM, FORMS, form_of
@@ -24,6 +26,7 @@ from agents.dialogue.themes import DEFAULT_STYLE, theme_of
 from sdk.agent import AgentError
 from sdk.provider import ErrorCode
 
+_LONGEST_NAME = 12
 _KEEP = 5  # số bản dịch cũ giữ cho mỗi lời
 Progress = Callable[[float, str], Awaitable[None]]
 
@@ -60,6 +63,7 @@ class Scribe:
         self._settings = settings
         self._translate = translate
         self.notes: list[str] = []
+        self.names: dict[str, str] = {}  # tên nhân vật viết bằng chữ của ngôn ngữ video
         self._written = "vi"
         self._people: dict[str, Any] = {}  # nhân vật đã chốt ở lượt viết đầu
         key = str(settings.get("form") or DEFAULT_FORM)
@@ -92,6 +96,8 @@ class Scribe:
         if target:
             await self._translate_cards(script)
         self.notes += settle_acts(script, str(self._settings.get("style") or DEFAULT_STYLE))
+        if written == "vi":
+            things.fill(script["lines"])
         casting.cast_voices(script["characters"], self.language, self.form)
         for line in script["lines"]:
             line["subtitle"] = line["spoken"]
@@ -120,6 +126,9 @@ class Scribe:
             )
         for line in stale:
             line["subtitle"] = line["spoken"]
+        if written == "vi":
+            things.fill(script["lines"])
+        script["names"] = {**(script.get("names") or {}), **self.names}
         return script
 
     # --- hội thoại có sẵn -------------------------------------------------------------------
@@ -257,15 +266,45 @@ class Scribe:
                 )
                 writer.apply_fixes(batch, fixes, target, names)
         if target:
-            source = str(script.get("script_language") or self._written)
-            wrong = 0
-            for line in lines:
-                line["check"] = interpreter.inspect(line, source, target, names)
-                wrong += bool(line["check"])
-            if wrong and len(lines) == len(script["lines"]):
-                self.notes.append(f"{wrong} lời máy không chắc đã dịch đúng, cần bạn xem lại")
+            await self._settle_words(script, lines, target)
         if acting and not self._outside():
             writer.second_guess(lines)
+
+    async def _settle_words(
+        self, script: dict[str, Any], lines: list[dict[str, Any]], target: str
+    ) -> None:
+        """Những chữ có đúng một cách viết: tên riêng, đây đó kia. Rồi soát từng lời."""
+        source = str(script.get("script_language") or self._written)
+        names = [c["name"] for c in script["characters"]]
+        await self._own_names(script, lines)
+        wrong = 0
+        for line in lines:
+            if source == "vi":
+                line["spoken"] = things.point_right(line["original"], line["spoken"], target)
+            line["check"] = interpreter.inspect(line, source, target, names)
+            wrong += bool(line["check"])
+        if wrong and len(lines) == len(script["lines"]):
+            self.notes.append(f"{wrong} lời máy không chắc đã dịch đúng, cần bạn xem lại")
+
+    async def _own_names(self, script: dict[str, Any], lines: list[dict[str, Any]]) -> None:
+        """Tên nhân vật viết bằng chữ của ngôn ngữ video, cùng một cách ở mọi lời."""
+        if self.language not in native.NEEDS:
+            return
+        cast = [c["name"] for c in script["characters"]]
+        forms, unknown = native.table(cast, self.language)
+        for word in unknown if self._translate else []:
+            ask = {"text": word, "source": "vi", "target": self.language, "quick": True}
+            try:
+                said = " ".join((await self._translate(ask)).split()).strip("。.!？? ")  # type: ignore[misc]  # noqa: RUF001
+            except Exception:
+                break
+            if fits(said, self.language, []) and len(said) <= _LONGEST_NAME:
+                forms[word] = said
+        forms |= {k: v for k, v in (script.get("names") or {}).items() if v}  # người dùng đã sửa
+        script["names"] = self.names = forms
+        for line in lines:
+            for key in ("spoken", "translated"):
+                line[key] = native.apply(str(line.get(key) or line["spoken"]), forms)
 
     async def _ask_lines(
         self, batch: list[dict[str, Any]], script: dict[str, Any], goal: str, acting: bool
@@ -365,6 +404,7 @@ class Scribe:
             i, text = row.get("i"), " ".join(str(row.get("text") or "").split())
             if isinstance(i, int) and 0 <= i < len(found) and fits(text, self.language, []):
                 table[found[i]] = text
+        table = {k: native.apply(v, script.get("names") or {}) for k, v in table.items()}
         script["title_translated"] = table.get(script["title"], script["title"])
         missing = [x for x in found[1:] if x not in table]
         if missing:  # bảng còn chữ chưa dịch thì bỏ bảng đó, không chiếu lẫn hai thứ tiếng

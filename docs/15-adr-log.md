@@ -1098,3 +1098,30 @@ minh được là an toàn. Chưa phân tích tệp dump nên chưa biết lỗi
 `GGML_BACKEND_PATH`); bộ nối Ollama lại chỉ lùi về CPU như trước ADR-0055. Có test canh. Khâu vẽ nền dùng CUDA
 qua PyTorch không đổi: nó chạy lâu nay không gây sập.
 Card dưới 6 GB thì PAOS cũng yêu cầu Ollama chạy CPU ngay từ đầu, không thử card rồi mới lùi.
+
+## ADR-0059 — Vật được nhắc tới phải có trong hình; nhiều khung hình một lần; tên riêng đúng chữ (2026-12-29)
+
+**Bối cảnh.** Người dùng làm video dạy tiếng Nhật ("đây là cái gì, kia là cái gì") và thấy ba điều: video chỉ có
+người khua tay, không có món đồ nào; tên "Yuki" để nguyên chữ Latin; mỗi lần chỉ tạo được một khung hình.
+
+**Quyết định.**
+- **Vật trong hình.** Mã tra từ điển 68 món (`agents/dialogue/things.py`) và chữ chỉ chỗ: đây là trong tay người
+  nói, đó là chỗ người nghe, kia là ở xa và người nói chỉ tay. Câu hỏi "đây là cái gì" lấy vật từ câu trả lời ngay
+  sau. Vật mới xuất hiện thì có cảnh cận kèm tên gọi. Người dùng đổi vật, chỗ đứng, hoặc đưa ảnh của mình ở bước 5;
+  vật nằm trong phần phải xác nhận.
+- **Hình đồ vật** lấy từ bộ hình màu có sẵn của Windows (Segoe UI Emoji); vở, từ điển, bàn giáo viên, bảng đen,
+  cục tẩy, cốc nước thì vẽ bằng mã. Phong cách 3D hiện vật trong khung tròn phía trên.
+- **Chữ có đúng một đáp án thì mã làm**: tên nhân vật (Yuki ユキ, Tanaka 田中, An アン; có tiếng Hàn, Trung), và
+  đây, đó, kia thành これ, それ, あれ (Nhật, Hàn). Người dùng sửa tên ở một chỗ, mọi lời đổi theo.
+- **Nhiều khung hình** (dọc, ngang, vuông) trong một lần tạo, mỗi khung một kiểu phụ đề. Giọng chỉ thu một lần. Khung
+  nào xong được lưu và hiện ngay; một khung hỏng không kéo theo khung khác.
+- Đổi hình nhân vật sang giới khác thì giọng đổi theo.
+
+**Lỗi đã sửa.** Màn hình đọc tệp tiến độ đúng lúc máy ghi đè làm hỏng cả video (WinError 5): giờ bỏ qua nhịp đó.
+
+**Phương án bị loại.** Để Stable Diffusion vẽ đồ vật: thử 12 món thì phần lớn sai (sách méo, đồng hồ hỏng, túi kèm
+người), không dùng để dạy được.
+
+**Đo.** Ví dụ 18 lời của người dùng: ba khung hình 49 giây xong trong 282 giây, khung đầu có sau 134 giây.
+
+**Giới hạn.** Vật ngoài 68 món thì phải đưa ảnh. Mỗi lời một vật. Chỉ tra được khi lời gốc là tiếng Việt.

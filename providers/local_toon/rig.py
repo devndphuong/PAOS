@@ -11,13 +11,14 @@ from typing import Any
 
 import skia
 
-from providers.local_toon import props3d
+from providers.local_toon import props3d, things2d
 from providers.local_toon.acting import Pose
 from providers.local_toon.blocking import State
 from providers.local_toon.looks import CLOTH, EYES, HAIR, SKIN, Look, darker, lighter
 
 _SHOULDER, _HIP, _NECK, _HEAD = 762.0, 470.0, 792.0, 884.0
 _UPPER, _FORE = 148.0, 146.0
+SHOWN = "@"  # `State.prop` đặc biệt: đang cầm `Rig.showing`
 
 
 def _rect(x: float, y: float, a: float, b: float) -> Any:
@@ -65,6 +66,7 @@ class Rig:
         self.sleeve = self.cloth  # áo gi-lê, áo yếm có tay áo khác màu
         self.drop = 18.0  # khớp vai thấp hơn vai áo bao nhiêu
         self.bottoms = 0  # màu quần váy; 0 = theo kiểu áo
+        self.showing: dict[str, Any] = {}  # vật đang giơ ra cho người xem thấy
         self.c: Any = None
 
     @property
@@ -209,7 +211,9 @@ class Rig:
         self._head(pose)
         if not under:
             self._arm(pose, pose.near, pose.facing, pose.hand)
-        if now.prop:
+        if now.prop == SHOWN:
+            things2d.draw(canvas, self.showing, pose.near[0] * pose.facing, -pose.near[1] + 62, 176)
+        elif now.prop:
             self._thing(now.prop, pose.near[0] * pose.facing, -pose.near[1])
         canvas.restore()
 

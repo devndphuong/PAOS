@@ -244,6 +244,9 @@ class Stage3D(Stage):
         self._scenery(place, view)
         self._shadows(scene, view)
         self._people(scene, view, self._light(place), t)
+        seen = self.show.at(t)
+        if seen:
+            self.show.bubble(self.c, seen[0], seen[2], (self.w, self.h))
         self._finish(shot, t)
 
     def _reaches(  # noqa: PLR0911 — mỗi loại tiếp xúc một cách với tay

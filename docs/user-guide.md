@@ -146,6 +146,16 @@ flowchart LR
   F --> G[Video và file phụ đề]
 ```
 
+**Vật trong hình (ADR-0059)**: ở bước 5, dưới mỗi lời có ô "Vật trong hình". Máy tự nhận "đây là quyển sách", "kia là
+cái túi" và cho vật đó hiện trong tay người nói hoặc ở đằng xa, kèm cảnh cận có tên gọi. Bạn đổi được vật, chỗ đứng,
+hoặc bấm "＋ Ảnh của tôi" với món máy chưa có hình.
+
+**Tên nhân vật**: video tiếng Nhật, Hàn, Trung có ô "Tên nhân vật bằng tiếng ..." ở đầu bước 5. Sửa ở đó thì mọi lời
+đổi theo. Dự án cũ còn chữ Latin thì bấm "Đổi hết".
+
+**Nhiều khung hình một lần**: ở bước 7 đánh dấu dọc, ngang, vuông tùy ý, mỗi khung chọn phụ đề riêng. Khung nào xong hiện
+ngay ở bước 8, không phải đợi các khung còn lại.
+
 **Nhân vật vẽ sẵn (ADR-0056)**: ở bước 6 chọn phong cách "Nhân vật vẽ sẵn". Máy tự chọn người hợp với từng vai;
 mở "Đổi ngoại hình" để bấm chọn người khác trong 10 người. Đưa bảng nhân vật vào máy:
 `python -m providers.local_toon.sheet anh.png`.

@@ -149,7 +149,12 @@ async def test_vietnamese_video_says_exactly_what_was_typed() -> None:
     assert [x["subtitle"] for x in ctx.toon["lines"]] == said
     assert len(set(ctx.voices)) == 2
     assert "text.assist@1" not in ctx.calls  # không chọn ChatGPT thì chữ không rời máy
-    assert ctx.saved == ["kich-ban.json", "canh-p1.png", "hoat-hinh.srt", "hoat-hinh.mp4"]
+    assert ctx.saved == [
+        "kich-ban.json",
+        "canh-p1-16x9.png",
+        "hoat-hinh-16x9.srt",
+        "hoat-hinh-16x9.mp4",
+    ]
 
 
 async def test_translation_keeps_every_version_of_a_line() -> None:
@@ -368,3 +373,39 @@ async def test_previewing_one_line_keeps_its_action_and_partner() -> None:
     assert lines[0]["act"]["action"] == "hug"
     assert lines[0]["act"]["target"] == lines[0]["to"] == "Lan"
     assert "action" in {s["kind"] for s in ctx.toon["shots"]}
+
+
+async def test_each_frame_has_its_own_subtitles_and_one_failure_spares_the_rest() -> None:
+    ctx = _Ctx()
+    seen: list[dict[str, Any]] = []
+    call = ctx.call
+
+    async def film(capability: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if capability == "video.toon@1":
+            seen.append(payload)
+            if payload["aspect"] == "1:1":
+                raise RuntimeError("hết chỗ")
+        return await call(capability, payload)
+
+    ctx.call = film  # type: ignore[method-assign]
+    outputs = [
+        {"aspect": "9:16", "subtitles": "yes", "captions": {"look": "full"}},
+        {"aspect": "1:1", "subtitles": "yes", "captions": {}},
+        {"aspect": "16:9", "subtitles": "none", "captions": {}},
+    ]
+    out = await _run(ctx, outputs=outputs)
+    assert [(x["aspect"], x["subtitles"], x["captions"]["look"]) for x in seen] == [
+        ("9:16", True, "full"), ("1:1", True, "karaoke"), ("16:9", False, "karaoke"),
+    ]  # fmt: skip
+    assert out["outputs"] == ["9:16", "16:9"]
+    assert any("1:1" in x for x in out["notes"])
+    assert {"hoat-hinh-9x16.mp4", "hoat-hinh-16x9.mp4"} <= set(ctx.saved)
+    assert ctx.calls.count("audio.narrate@1") == 2  # mỗi người thu giọng một lần cho mọi khung
+
+
+def test_an_old_confirmation_still_counts_and_a_new_picture_needs_a_new_one() -> None:
+    line = {"speaker": "A", "original": "x", "spoken": "x", "act": None}
+    old = {"lines": [line]}
+    shown = {"lines": [{**line, "thing": {"key": "book", "place": "near"}}]}
+    assert fingerprint(old) == fingerprint({"lines": [{**line, "thing": None}]})
+    assert fingerprint(old) != fingerprint(shown)

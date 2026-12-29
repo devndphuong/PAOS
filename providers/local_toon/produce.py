@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -26,7 +27,7 @@ from providers.local_toon.stage3d import make_stage
 _ROOT = Path(__file__).resolve().parents[2]
 _SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 _WORKERS = 3
-_ENGINE = "24"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
+_ENGINE = "27"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
 FPS = 30
 
 
@@ -171,7 +172,9 @@ def _note(process: str, **what: Any) -> None:
     folder.mkdir(exist_ok=True)
     partial = folder / f"{process}.part"
     partial.write_text(json.dumps(what), encoding="utf-8")
-    partial.replace(folder / f"{process}.json")
+    # màn hình có thể đang đọc đúng tệp này: Windows không cho ghi đè, bỏ qua một nhịp là xong
+    with contextlib.suppress(OSError):
+        partial.replace(folder / f"{process}.json")
 
 
 def progress(process: str) -> dict[str, Any]:

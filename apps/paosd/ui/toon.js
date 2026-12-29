@@ -5,7 +5,6 @@ import { NAMES, actsTab, castTab, labelled, listCast, lookEditor, modelPicker, n
 
 const ICONS = { conversation: "💬", story: "📖", education: "🎓", concept: "💡", analysis: "🔍", comparison: "⚖️", debate: "🗣", documentary: "🎥", news: "📰", product: "🛍" };
 const LENGTH_NAMES = { 30: "Khoảng 30 giây", 60: "Khoảng 1 phút", 120: "Khoảng 2 phút", 180: "Khoảng 3 phút" };
-const ASPECTS = [["16:9", "Ngang 16:9 (YouTube)"], ["9:16", "Dọc 9:16 (TikTok, Reels)"], ["1:1", "Vuông 1:1"]];
 const SUBS = [["yes", "Chỉ ngôn ngữ của video"], ["both", "Thêm dòng tiếng Việt"]];
 const DISPLAY = [["over", "Phụ đề trên hình"], ["full", "Hiện tất cả nội dung"], ["none", "Không phụ đề"]];
 const LOOKS = [["karaoke", "Chữ sáng theo tiếng"], ["pop", "Từ đang nói nảy lên"], ["box", "Có khung nền"], ["outline", "Chữ trắng viền đen"]];
@@ -13,7 +12,7 @@ const SIZES = [["small", "Nhỏ"], ["medium", "Vừa"], ["large", "Lớn"]];
 const PLACES = [["bottom", "Dưới cùng"], ["lower", "Cao hơn một chút"], ["top", "Trên cùng"]];
 const FONTS = [["BeVietnamPro", "Be Vietnam Pro"], ["Rounded", "Bahnschrift"], ["Serif", "Cambria (có chân)"]];
 const CARD_NAMES = { points: "Ý chính", steps: "Các bước", bars: "Biểu đồ cột", number: "Con số", versus: "So sánh hai cột" };
-const STEPS = ["Nội dung", "Hình thức", "Ngôn ngữ", "AI viết và dịch", "Kiểm tra, xác nhận", "Hình, giọng, phụ đề", "Tạo video", "Kết quả"];
+const STEPS = ["Nội dung", "Hình thức", "Ngôn ngữ", "AI viết và dịch", "Kiểm tra, xác nhận", "Hình và giọng", "Khung hình, tạo video", "Kết quả"];
 const DONE = ["SUCCEEDED", "FAILED", "CANCELLED", "FAILED_FINAL"];
 const STEP_NAMES = { write: "Đang viết và dịch kịch bản", translate: "Đang dịch lại câu đã sửa", make: "Đang tạo video", draft: "Đang tạo bản nháp", peek: "Đang dựng thử một lời" };
 const SAMPLE = "Lan: Minh ơi, tớ đậu phỏng vấn rồi!\nMinh: Thật á? Cậu giỏi quá!\nLan: Nhưng mà... tớ phải chuyển vào Sài Gòn.\nMinh: Tớ sẽ nhớ cậu lắm.";
@@ -37,11 +36,23 @@ const fresh = () => ({
 });
 
 // Phải giống hệt `fingerprint` ở agents/dialogue/agent.py: đây là thứ người dùng đã đồng ý.
-const fingerprint = (script) => ({ language: script.language || "vi", lines: (script.lines ?? []).map((x) => [x.speaker, x.original, x.spoken, x.act ? [x.act.character, x.act.action, x.act.target ?? "", x.act.prop ?? ""] : null]) });
+const fingerprint = (script) => ({ language: script.language || "vi", lines: (script.lines ?? []).map((x) => [x.speaker, x.original, x.spoken, x.act ? [x.act.character, x.act.action, x.act.target ?? "", x.act.prop ?? ""] : null, ...(x.thing ? [[x.thing.key ?? "", x.thing.picture ?? "", x.thing.place ?? ""]] : [])]) });
 const basis = () => { const s = project.settings; return JSON.stringify([project.text.trim(), s.form, s.language, s.form === "conversation" ? 0 : s.length, s.theme]); };
 const written = () => (project.script.lines ?? []).length > 0;
 const outdated = () => written() && project.settings.basis !== basis();
 const confirmed = () => written() && !outdated() && JSON.stringify(project.confirmed) === JSON.stringify(fingerprint(project.script));
+// Mỗi khung hình một kiểu phụ đề riêng; dự án cũ chỉ có một khung thì lấy lựa chọn cũ làm khung đó.
+const FRAMES = ["9:16", "16:9", "1:1"];
+const FRAME_NAMES = { "9:16": "Dọc 9:16 · TikTok, Reels, Shorts", "16:9": "Ngang 16:9 · YouTube", "1:1": "Vuông 1:1 · Facebook, Instagram" };
+function frames() {
+  const s = project.settings;
+  s.frames ??= Object.fromEntries(FRAMES.map((a) => [a, a === s.aspect
+    ? { on: true, subtitles: s.subtitles, captions: { ...s.captions } }
+    : { on: false, subtitles: s.subtitles === "none" ? "yes" : s.subtitles, captions: { ...s.captions, look: a === "9:16" ? "full" : "karaoke" } }]));
+  return s.frames;
+}
+const chosen = () => FRAMES.filter((a) => frames()[a].on);
+const outputs = () => chosen().map((a) => ({ aspect: a, subtitles: frames()[a].subtitles, captions: frames()[a].captions }));
 const stale = () => (project.script.lines ?? []).filter((x) => x.stale).length;
 const lang = (id) => options.languages.find((x) => x.id === id) ?? { name: id, native: id };
 const formOf = () => options.forms.find((x) => x.id === project.settings.form) ?? options.forms[0];
@@ -57,7 +68,6 @@ const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 7
 
 const chips = (list, value, onpick) => h("div", { class: "row wrap" }, ...list.map(([v, label]) => h("button", { class: v === value ? "cv-chip on" : "cv-chip", "aria-pressed": String(v === value), onclick: () => onpick(v) }, label)));
 const setSetting = (key, value) => { project.settings[key] = value; saveSoon(); draw(); };
-const setCaption = (key, value) => { project.settings.captions = { ...project.settings.captions, [key]: value }; saveSoon(); draw(); };
 function area(value, oninput, rows = 2, placeholder = "") {
   const el = h("textarea", { rows, placeholder, oninput: () => oninput(el.value) });
   el.value = value ?? "";
@@ -79,11 +89,13 @@ async function startStep(step, only = 0) {
   const names = { write: "viết kịch bản", translate: "dịch lại", make: "tạo video", draft: "bản nháp", peek: `xem lời ${only}` };
   const sent = structuredClone(project);
   sent.settings.preview = step === "draft" || step === "peek";
+  sent.settings.outputs = only ? outputs().slice(0, 1) : outputs();
   if (only) sent.settings.only = only;
   if (step === "write") sent.script = {};
   const job = await postJson("/v1/jobs", { intent: "toon.make", name: `${names[step]} · ${(project.script.title || project.text).slice(0, 40)}`, spec: { toon: { mode: ["draft", "peek"].includes(step) ? "make" : step, project: sent } } });
   project.jobs = { [step]: job.pid };
   if (step === "write") project.settings.pending = basis(); // chữ có thể đổi trong lúc máy viết
+  if (["make", "draft"].includes(step)) project.export = { ...project.export, wanted: chosen(), outputs: {} };
   await save();
   return follow(step, job.pid, project.id, only);
 }
@@ -100,6 +112,7 @@ async function follow(step, pid, projectId, only = 0) {
     if (!p) continue;
     run.percent = Math.round(p.progress ?? 0);
     if (run.percent >= 55 && p.process_id) run.shots = await api(`/v1/toon/progress/${p.process_id}`).catch(() => null);
+    if (["make", "draft"].includes(step) && run.percent >= 55) await showFinished(step, pid);
     showProgress();
     if (!DONE.includes(p.state)) continue;
     detail = await api(`/v1/processes/${pid}/detail`);
@@ -119,6 +132,27 @@ async function follow(step, pid, projectId, only = 0) {
   return ok;
 }
 
+// Video của từng khung hình trong các tệp một lần tạo đã lưu.
+function finished(step, files) {
+  const found = {};
+  for (const f of files) {
+    const [, size, kind] = baseName(f.path).match(/^hoat-hinh-(\d+x\d+)\.(mp4|srt)$/) ?? [];
+    if (size) (found[size.replace("x", ":")] ??= { draft: step === "draft" })[kind === "mp4" ? "video" : "subtitle"] = f.artifact_id;
+  }
+  return Object.fromEntries(Object.entries(found).filter(([, x]) => x.video));
+}
+// Khung nào xong thì hiện ngay khung đó, không đợi các khung còn lại.
+async function showFinished(step, pid) {
+  const detail = await api(`/v1/processes/${pid}/detail`).catch(() => null);
+  const have = project.export.outputs ?? {};
+  const fresh = Object.entries(finished(step, detail?.files ?? [])).filter(([a, x]) => have[a]?.video !== x.video);
+  if (!fresh.length) return;
+  project.export.outputs = { ...have, ...Object.fromEntries(fresh) };
+  project.export.video ||= fresh[0][1].video;
+  await save();
+  for (const [a] of fresh) { ui.results?.[a]?.replaceWith(resultCard(a)); toast(`Xong khung ${FRAME_NAMES[a]}`); }
+}
+
 async function harvest(step, detail) {
   if (detail.state !== "SUCCEEDED") return;
   const files = detail.files ?? [];
@@ -130,15 +164,14 @@ async function harvest(step, detail) {
     if (step === "write") {
       project.settings.basis = project.settings.pending;
       project.export = {};
-      if (["ja", "zh", "ko"].includes(project.script.language) && project.script.translated && project.settings.subtitles === "yes") project.settings.subtitles = "both";
+      if (["ja", "zh", "ko"].includes(project.script.language) && project.script.translated) for (const f of Object.values(frames())) if (f.subtitles === "yes") f.subtitles = "both";
     }
     return;
   }
   const video = files.find((f) => f.mime === "video/mp4");
-  const srt = files.find((f) => baseName(f.path).endsWith(".srt"));
   if (step === "peek") { ui.peek = video ? { n: running?.only, video: video.artifact_id } : null; return; }
   const images = files.filter((f) => baseName(f.path).startsWith("canh-")).map((f) => f.artifact_id);
-  if (video) project.export = { images, video: video.artifact_id, subtitle: srt?.artifact_id ?? "", draft: step === "draft" };
+  if (video) project.export = { ...project.export, images, video: video.artifact_id, outputs: finished(step, files) };
 }
 
 const launch = (step, only = 0) => { ui.message = ""; startStep(step, only).catch((e) => { toast(e.message, "err"); running = null; draw(); }); };
@@ -160,10 +193,12 @@ function showProgress() {
   if (!running || !ui.fill) return;
   let text = ["make", "draft", "peek"].includes(running.step) ? PHASES.find(([at]) => running.percent >= at)[1] : "";
   let percent = running.percent;
+  const all = project.export.wanted?.length ?? 1;
+  const made = Object.keys(project.export.outputs ?? {}).length;
   if (running.shots?.total) { // giai đoạn dựng: đếm từng cảnh quay thật
     const { done, total, seconds } = running.shots;
-    percent = Math.round(55 + 45 * (done / total));
-    text = `đã dựng ${done}/${total} cảnh quay${done && done < total ? `, còn khoảng ${Math.max(1, Math.round((seconds / done) * (total - done)))} giây` : ""}`;
+    percent = Math.round(55 + 45 * ((Math.min(made, all - 1) + done / total) / all));
+    text = `${running.step !== "peek" && all > 1 ? `khung ${Math.min(made + 1, all)}/${all} (${project.export.wanted[Math.min(made, all - 1)]}): ` : ""}đã dựng ${done}/${total} cảnh quay${done && done < total ? `, còn khoảng ${Math.max(1, Math.round((seconds / done) * (total - done)))} giây` : ""}`;
   }
   ui.fill.style.width = `${percent}%`;
   ui.label.textContent = `${STEP_NAMES[running.step]}… ${percent}% · ${Math.round((Date.now() - running.started) / 1000)} giây${text ? ` · ${text}` : ""}`;
@@ -255,8 +290,62 @@ function lineRow(line, i) {
     script.translated ? h("div", { class: "row wrap" },
       (line.check ?? []).length ? h("button", { class: line.seen ? "btn on" : "btn", "aria-pressed": String(Boolean(line.seen)), onclick: () => { line.seen = !line.seen; saveSoon(); draw(); } }, line.seen ? "✓ Bạn đã xem câu này" : "Tôi đã xem, câu này đúng") : "",
       h("button", { class: "btn", disabled: Boolean(running), title: "Dùng mô hình dịch lớn cho riêng câu này (khoảng 20 giây); bản cũ vẫn được giữ", onclick: () => { line.retry = (line.retry ?? 0) + 1; line.stale = true; line.seen = false; saveSoon(); launch("translate"); } }, "🔍 Dịch kỹ câu này")) : "",
-    actingRow(line, i));
+    thingRow(line), actingRow(line, i));
   return row;
+}
+
+// Vật được nhắc tới trong lời này: hiện trong tay ai hoặc ở đằng xa, kèm cảnh cận và tên gọi.
+const THING_PLACES = [["near", "Trong tay người nói"], ["there", "Ở chỗ người nghe"], ["far", "Ở đằng xa, người nói chỉ tay"], ["said", "Chỉ hiện cận cảnh"]];
+function thingRow(line) {
+  const now = line.thing;
+  const set = (thing) => { line.thing = thing; line.thing_set = true; line.edited = true; saveSoon(); draw(); };
+  const other = project.script.characters.find((c) => c.name !== line.speaker && !c.offscreen)?.name ?? "";
+  const put = (base, place) => ({ ...base, place, holder: place === "near" ? line.speaker : place === "there" ? other : "", new: true, point: place === "there" || place === "far" });
+  const photos = library.filter((m) => m.kind === "photo");
+  const pick = select([["", "Không có vật nào"], ...options.library.things.map((t) => [t.id, t.name]), ...photos.map((m) => [`@${m.name}`, `Ảnh: ${m.name.slice(0, 30)}`])], now ? now.key || `@${now.picture}` : "",
+    (v) => set(!v ? null : put(v.startsWith("@") ? { key: "", picture: v.slice(1), name: "" } : { key: v, picture: "" }, now?.place ?? "near")));
+  const image = now ? h("img", { class: "tn-thing", src: now.key ? `/v1/toon/things/${now.key}.png` : `/v1/media/${encodeURIComponent(now.picture)}/raw`, alt: "" }) : "";
+  const title = now && !now.key ? h("input", { type: "text", placeholder: "Tên gọi hiện dưới ảnh", oninput: (e) => { now.name = e.target.value; line.thing_set = true; saveSoon(); } }) : "";
+  if (title) title.value = now.name ?? "";
+  return h("div", { class: "row wrap tn-thingrow" }, image, labelled("🖼 Vật trong hình", pick),
+    now ? labelled("Ở đâu", select(THING_PLACES, now.place, (v) => set(put(now, v)))) : "",
+    title ? labelled("Tên gọi", title) : "",
+    now?.ask ? h("span", { class: "hint" }, "Đang hỏi nên tên gọi để dấu “?”") : "",
+    picker("＋ Ảnh của tôi", ".jpg,.jpeg,.png,.webp", async (name) => { library = await api("/v1/media"); set(put({ key: "", picture: name, name: "" }, now?.place ?? "near")); }));
+}
+
+// Tên nhân vật viết bằng chữ Nhật, Hàn, Trung. Sửa ở đây thì mọi lời đổi theo.
+const SCRIPT_NAMES = { ja: "tiếng Nhật", ko: "tiếng Hàn", zh: "tiếng Trung" };
+const latin = (word) => new RegExp(`(?<![A-Za-zÀ-ỹ])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-zÀ-ỹ])`, "g");
+function renameAll(word, from, to) {
+  for (const x of project.script.lines) {
+    const next = from ? x.spoken.split(from).join(to) : x.spoken.replace(latin(word), to);
+    if (next !== x.spoken) { x.spoken = next; x.edited = true; }
+  }
+  project.script.names = { ...project.script.names, [word]: to };
+  saveSoon(); draw();
+}
+function namesBox() {
+  const code = project.script.language;
+  if (!SCRIPT_NAMES[code] || !project.script.translated) return "";
+  const words = [...new Set(project.script.characters.flatMap((c) => c.name.match(/[A-Za-zÀ-ỹ]+/g) ?? []))];
+  const left = words.filter((w) => project.script.lines.some((x) => latin(w).test(x.spoken)));
+  const forms = project.script.names ?? {};
+  const fix = async () => {
+    const found = await postJson("/v1/toon/names", { names: left, language: code }).catch(() => ({}));
+    for (const w of left) if (found[w]) renameAll(w, "", found[w]);
+    const rest = left.filter((w) => !found[w]);
+    if (rest.length) toast(`Chưa biết cách viết ${rest.join(", ")}: hãy tự điền ở ô tên`, "err");
+  };
+  const rows = [...new Set([...Object.keys(forms), ...left])].map((w) => {
+    const box = h("input", { type: "text", class: "tn-name", onchange: () => { const v = box.value.trim(); if (v && v !== forms[w]) renameAll(w, forms[w] ?? "", v); } });
+    box.value = forms[w] ?? "";
+    return labelled(w, box);
+  });
+  if (!rows.length) return "";
+  return h("div", { class: "tn-names" }, h("strong", {}, `Tên nhân vật bằng ${SCRIPT_NAMES[code]}`),
+    left.length ? h("p", { class: "rv-flag" }, `Còn để chữ Latin trong câu dịch: ${left.join(", ")}. `, h("button", { class: "btn", onclick: fix }, `Đổi hết sang ${SCRIPT_NAMES[code]}`)) : "",
+    h("div", { class: "row wrap" }, ...rows));
 }
 
 // Storyboard của một lời: làm gì, với ai, cầm gì, nét mặt, cử chỉ, góc máy.
@@ -329,6 +418,7 @@ function reviewStep() {
     h("p", {}, h("strong", {}, script.title || "Chưa có tên"), script.title_translated && script.translated ? ` · ${script.title_translated}` : "", h("span", { class: "hint" }, ` · ${script.lines.length} lời · ${script.engine === "chatgpt" ? "ChatGPT viết" : "mô hình trên máy viết"}${found}`)),
     ...(script.notes ?? []).map((n) => h("p", { class: "rv-flag" }, n)),
     script.translated ? h("p", { class: "hint" }, "“Dịch ngược” là nghĩa tiếng Việt của đúng câu sẽ được đọc, để bạn kiểm được cả khi không biết thứ tiếng đó.") : "",
+    namesBox(),
     h("div", { class: "tn-lines" }, ...script.lines.map(lineRow)),
     (script.cards ?? []).length ? h("details", { open: true }, h("summary", {}, `Bảng minh họa (${script.cards.length})`), ...script.cards.map(cardRow)) : "",
     h("details", {}, h("summary", {}, `Bối cảnh (${(script.places ?? []).length})`), ...(script.places ?? []).map(placeRow)),
@@ -348,6 +438,18 @@ async function fillModels() {
   } catch (e) { toast(e.message, "err"); }
 }
 
+// Đổi sang hình của giới khác thì giọng cũng phải đổi theo, không để hình nữ nói giọng nam.
+function matchVoice(person, model) {
+  if (model.gender === person.gender && model.age === person.age) return;
+  const changed = model.gender !== person.gender;
+  Object.assign(person, { gender: model.gender, age: model.age });
+  if (!changed || !person.voice) return;
+  const used = project.script.characters.filter((c) => c !== person).map((c) => c.voice?.id);
+  const list = (options.voices[project.script.language || "vi"] ?? []).filter((v) => v.gender === model.gender);
+  const next = list.find((v) => !used.includes(v.id)) ?? list[0];
+  if (next) { person.voice.id = next.id; toast(`${person.name}: đã đổi sang giọng ${next.name}`); }
+}
+
 function voiceRow(person) {
   const language = project.script.language || "vi";
   const list = options.voices[language] ?? [];
@@ -364,7 +466,7 @@ function voiceRow(person) {
   const keep = async () => {
     try { await saveCast({ ...person, id: newId(), role: (person.role ?? "").slice(0, 80), voices: { [language]: person.voice.id } }); savedCast = await listCast(); toast(`Đã lưu ${person.name} vào thư viện`); draw(); } catch (e) { toast(e.message, "err"); }
   };
-  const looks = person.offscreen ? "" : h("details", { open: ui.openLooks.has(person.name), ontoggle: (e) => { if (e.target.open) ui.openLooks.add(person.name); else ui.openLooks.delete(person.name); } }, h("summary", {}, "Đổi ngoại hình"), drawnStyle() ? modelPicker(person, options.library, () => { saveSoon(); draw(); }) : lookEditor(person, options.library, () => { saveSoon(); draw(); }),
+  const looks = person.offscreen ? "" : h("details", { open: ui.openLooks.has(person.name), ontoggle: (e) => { if (e.target.open) ui.openLooks.add(person.name); else ui.openLooks.delete(person.name); } }, h("summary", {}, "Đổi ngoại hình"), drawnStyle() ? modelPicker(person, options.library, (m) => { matchVoice(person, m); saveSoon(); draw(); }) : lookEditor(person, options.library, () => { saveSoon(); draw(); }),
     h("div", { class: "row wrap" }, savedCast.length ? labelled("Lấy từ thư viện", select([["", "Chọn nhân vật…"], ...savedCast.map((x) => [x.id, x.name])], "", apply)) : "", h("button", { class: "btn", onclick: keep }, "Lưu vào thư viện")));
   const speaks = project.script.lines.some((x) => x.speaker === person.name);
   return h("div", { class: "tn-castrow" }, person.offscreen || !(project.settings.style === "anime3d" || (drawnStyle() && person.look.model)) ? "" : portrait(drawnStyle() ? person : { ...person, look: { ...person.look, model: "" } }), h("div", {}, h("div", { class: "row wrap tn-voice" }, h("strong", {}, person.name), h("span", { class: "hint" }, person.role),
@@ -381,52 +483,62 @@ const DEMO = {
   en: [["You're", "", ""], ["late!", "", ""]],
   vi: [["Bạn", "", ""], ["đến", "", ""], ["muộn!", "", ""]],
 };
-function captionDemo() {
-  const c = project.settings.captions;
+function captionDemo(aspect) {
+  const frame = frames()[aspect];
+  const c = frame.captions;
   const code = project.script.language || "vi";
   const reading = c.reading !== false;
   const words = DEMO[code].map(([w, top, low], i) => h("span", { class: `tn-word ${i === 0 && c.look !== "outline" ? "on" : ""}` },
     reading && code === "ja" ? h("i", {}, top || "\u00a0") : "", h("b", {}, w), reading && low ? h("small", {}, low) : ""));
-  const vietnamese = code !== "vi" && (c.look === "full" || project.settings.subtitles === "both") ? h("div", { class: "tn-vi" }, "Bạn đến muộn đó.") : "";
+  const vietnamese = code !== "vi" && (c.look === "full" || frame.subtitles === "both") ? h("div", { class: "tn-vi" }, "Bạn đến muộn đó.") : "";
+  const picture = options.styles.find((x) => x.id === project.settings.style)?.image ?? "toon/anime3d.jpg";
+  if (frame.subtitles === "none") return h("div", { class: "tn-demo at-bottom" });
   if (c.look === "full") {
-    const wide = project.settings.aspect === "16:9";
     const block = (dim) => h("div", { class: dim ? "tn-block dim" : "tn-block" }, h("div", { class: "tn-words" }, ...words.map((w) => w.cloneNode(true))), vietnamese ? vietnamese.cloneNode(true) : "");
-    return h("div", { class: wide ? "tn-full wide" : "tn-full" }, h("img", { src: options.styles.find((x) => x.id === project.settings.style)?.image ?? "toon/anime3d.jpg", alt: "" }), h("div", {}, block(false), block(true)));
+    return h("div", { class: aspect === "16:9" ? "tn-full wide" : "tn-full" }, h("img", { src: picture, alt: "" }), h("div", {}, block(false), block(true)));
   }
   return h("div", { class: `tn-demo at-${c.place} size-${c.size} look-${c.look} font-${c.font}` }, h("div", {}, h("div", { class: "tn-words" }, ...words), vietnamese));
 }
 
+// Một khung hình: có làm không, và phụ đề của riêng nó.
+function frameCard(aspect) {
+  const frame = frames()[aspect];
+  const c = frame.captions;
+  const code = project.script.language || "vi";
+  const set = (part) => { Object.assign(frame, part); saveSoon(); draw(); };
+  const setLook = (key, value) => set({ captions: { ...c, [key]: value } });
+  const box = h("input", { type: "checkbox", onchange: () => set({ on: box.checked }) });
+  box.checked = frame.on;
+  const show = (v) => set(v === "none" ? { subtitles: "none" } : {
+    subtitles: frame.subtitles === "none" ? (project.script.translated ? "both" : "yes") : frame.subtitles,
+    captions: { ...c, look: v === "full" ? "full" : c.look === "full" ? "karaoke" : c.look },
+  });
+  const full = c.look === "full";
+  return h("div", { class: frame.on ? "tn-frame on" : "tn-frame" },
+    h("label", { class: "tn-pick" }, box, h("span", { class: `tn-ratio r${aspect.replace(":", "x")}` }), h("strong", {}, FRAME_NAMES[aspect])),
+    !frame.on ? "" : h("div", {},
+      labelled("Phụ đề", select(DISPLAY, frame.subtitles === "none" ? "none" : full ? "full" : "over", show)),
+      frame.subtitles === "none" ? "" : h("div", { class: "row wrap" },
+        full ? "" : labelled("Nội dung", select(project.script.translated ? SUBS : SUBS.slice(0, 1), frame.subtitles, (v) => set({ subtitles: v }))),
+        full ? "" : labelled("Kiểu", select(LOOKS, c.look, (v) => setLook("look", v))),
+        labelled("Cỡ chữ", select(SIZES, c.size, (v) => setLook("size", v))),
+        full ? "" : labelled("Vị trí", select(PLACES, c.place, (v) => setLook("place", v))),
+        ["ja", "zh", "ko"].includes(code) ? labelled(code === "ja" ? "Furigana, romaji" : "Cách đọc", select([["yes", "Hiện"], ["no", "Ẩn"]], c.reading === false ? "no" : "yes", (v) => setLook("reading", v === "yes"))) : "",
+        ["vi", "en"].includes(code) ? labelled("Font", select(FONTS, c.font, (v) => setLook("font", v))) : ""),
+      captionDemo(aspect)));
+}
+
 function lookStep() {
-  if (!written()) return step(6, "Hình, giọng, phụ đề", false, h("p", { class: "hint" }, "Chọn sau khi có kịch bản."));
+  if (!written()) return step(6, "Hình và giọng", false, h("p", { class: "hint" }, "Chọn sau khi có kịch bản."));
   const s = project.settings;
   const sounds = library.filter((m) => m.kind === "audio");
   const styles = options.styles.map((x) => h("button", { class: x.id === s.style ? "tn-style on" : "tn-style", "aria-pressed": String(x.id === s.style), onclick: () => setSetting("style", x.id) }, h("img", { src: x.image, alt: "", loading: "lazy" }), h("span", {}, x.name)));
-  const subs = project.script.translated ? SUBS : SUBS.slice(0, 1);
-  return step(6, "Hình, giọng, phụ đề", true,
+  return step(6, "Hình và giọng", true,
     h("h4", {}, "Phong cách"), h("div", { class: "tn-styles" }, ...styles),
     s.style === "anime3d" && !options.ready.cast3d ? h("p", { class: "rv-flag" }, "Chưa tải nhân vật 3D. Chạy: python -m providers.local_toon.cast3d") : "",
     h("h4", {}, "Nhân vật và giọng nói"), ...project.script.characters.map(voiceRow), ui.player,
-    h("h4", {}, "Phụ đề"),
-    chips(DISPLAY, s.subtitles === "none" ? "none" : s.captions.look === "full" ? "full" : "over", (v) => {
-      if (v === "none") s.subtitles = "none";
-      else {
-        if (s.subtitles === "none") s.subtitles = project.script.translated ? "both" : "yes";
-        s.captions = { ...s.captions, look: v === "full" ? "full" : s.captions.look === "full" ? "karaoke" : s.captions.look };
-      }
-      saveSoon(); draw();
-    }),
-    s.captions.look === "full" && s.subtitles !== "none" ? h("p", { class: "hint" }, `Hình ở ${s.aspect === "16:9" ? "bên trái" : "phía trên"}, toàn bộ lời thoại ở ${s.aspect === "16:9" ? "bên phải" : "phía dưới"}: ${project.script.translated ? `tiếng ${lang(project.script.language).name} kèm cách đọc và dòng tiếng Việt` : "tiếng Việt"}. Từ đang nói được tô sáng, bảng tự cuộn theo tiếng.`) : "",
-    s.subtitles === "none" ? "" : h("div", { class: "row wrap" },
-      s.captions.look === "full" ? "" : labelled("Nội dung", select(subs, s.subtitles, (v) => setSetting("subtitles", v))),
-      s.captions.look === "full" ? "" : labelled("Kiểu", select(LOOKS, s.captions.look, (v) => setCaption("look", v))),
-      labelled("Cỡ chữ", select(SIZES, s.captions.size, (v) => setCaption("size", v))),
-      s.captions.look === "full" ? "" : labelled("Vị trí", select(PLACES, s.captions.place, (v) => setCaption("place", v))),
-      ["ja", "zh", "ko"].includes(project.script.language) ? labelled(project.script.language === "ja" ? "Furigana và romaji" : "Cách đọc bên dưới", select([["yes", "Hiện"], ["no", "Ẩn"]], s.captions.reading === false ? "no" : "yes", (v) => setCaption("reading", v === "yes"))) : "",
-      ["vi", "en"].includes(project.script.language) ? labelled("Font", select(FONTS, s.captions.font, (v) => setCaption("font", v))) : ""),
-    s.subtitles === "none" ? "" : captionDemo(),
-    h("h4", {}, "Khung hình và nhạc"),
+    h("h4", {}, "Âm thanh và độ nét"),
     h("div", { class: "row wrap" },
-      labelled("Khung hình", select(ASPECTS, s.aspect, (v) => setSetting("aspect", v))),
       labelled("Độ nét", select([["1080", "1080p"], ["720", "720p (dựng nhanh hơn)"]], s.quality ?? "1080", (v) => setSetting("quality", v))),
       labelled("Tiếng động", select([["yes", "Có (bước chân, cửa…)"], ["no", "Không"]], s.sounds === false ? "no" : "yes", (v) => setSetting("sounds", v === "yes"))),
       labelled("Nhạc nền", select([["auto", "Nhạc nhẹ tự tạo"], ["none", "Không nhạc"], ...sounds.map((m) => [m.name, m.name.slice(-30)])], s.music, (v) => setSetting("music", v))),
@@ -436,26 +548,41 @@ function lookStep() {
 
 function makeStep() {
   const ok = confirmed();
-  return step(7, "Tạo video", ok,
+  const count = written() ? chosen().length : 0;
+  return step(7, "Khung hình, tạo video", ok,
+    written() ? h("div", {}, h("p", { class: "hint" }, "Chọn một hay nhiều khung hình. Mỗi khung có phụ đề riêng; giọng đọc chỉ thu một lần, và khung nào xong sẽ hiện ngay ở bước 8."),
+      h("div", { class: "tn-frames" }, ...FRAMES.map(frameCard))) : "",
     h("div", { class: "row wrap" },
-      h("button", { class: "btn primary cv-go", "data-make": "1", disabled: Boolean(running) || !ok, onclick: () => launch("make") }, "🎬 Tạo video"),
-      h("button", { class: "btn", "data-make": "1", disabled: Boolean(running) || !ok, onclick: () => launch("draft") }, "Xem nháp trước"),
-      h("span", { class: "hint" }, ok ? "Bản nháp nhỏ và ít khung hình hơn. Giọng, tranh đã làm được dùng lại cho bản chính." : "Xác nhận kịch bản ở bước 5 trước.")),
+      h("button", { class: "btn primary cv-go", "data-make": "1", disabled: Boolean(running) || !ok || !count, onclick: () => launch("make") }, count > 1 ? `🎬 Tạo ${count} video` : "🎬 Tạo video"),
+      h("button", { class: "btn", "data-make": "1", disabled: Boolean(running) || !ok || !count, onclick: () => launch("draft") }, "Xem nháp trước"),
+      h("span", { class: "hint" }, !ok ? "Xác nhận kịch bản ở bước 5 trước." : !count ? "Chọn ít nhất một khung hình." : "Bản nháp nhỏ và ít khung hình hơn. Giọng, tranh đã làm được dùng lại cho bản chính.")),
     progressBar("make", "draft"));
+}
+
+function resultCard(aspect) {
+  const out = project.export.outputs?.[aspect];
+  const making = running && ["make", "draft"].includes(running.step);
+  const card = h("div", { class: "tn-result" }, h("strong", {}, FRAME_NAMES[aspect]),
+    !out ? h("p", { class: "hint" }, making ? "Đang làm, xong sẽ hiện ở đây." : "Chưa dựng được khung này. Bấm Tạo video để thử lại.") : h("div", {},
+      out.draft ? h("p", { class: "rv-flag" }, "Đây là bản nháp.") : "",
+      h("video", { src: artifactUrl(out.video), controls: true, playsinline: true, preload: "metadata", class: "rd-result" }),
+      h("div", { class: "row wrap" },
+        h("a", { class: "btn primary", href: artifactUrl(out.video), download: `${project.id}-${aspect.replace(":", "x")}.mp4` }, "⬇ Tải video"),
+        out.subtitle ? h("a", { class: "btn", href: artifactUrl(out.subtitle), download: `${project.id}-${aspect.replace(":", "x")}.srt` }, "⬇ Phụ đề") : "",
+        h("button", { class: "btn", onclick: () => postJson("/v1/open-folder", { target: "artifacts", artifact_id: out.video }).catch((e) => toast(e.message, "err")) }, "📂 Mở thư mục"))));
+  ui.results = { ...ui.results, [aspect]: card };
+  return card;
 }
 
 function resultStep() {
   const out = project.export;
-  if (!out.video) return step(8, "Kết quả", false, h("p", { class: "hint" }, "Video sẽ hiện ở đây."));
+  if (out.video && !out.outputs) out.outputs = { [project.settings.aspect]: { video: out.video, subtitle: out.subtitle, draft: out.draft } }; // dự án làm từ bản cũ
+  const list = FRAMES.filter((a) => out.outputs?.[a] || out.wanted?.includes(a));
+  if (!list.length) return step(8, "Kết quả", false, h("p", { class: "hint" }, "Video sẽ hiện ở đây."));
   return step(8, "Kết quả", true,
-    out.draft ? h("p", { class: "rv-flag" }, "Đây là bản nháp. Bấm Tạo video để có bản nét.") : "",
-    h("video", { src: artifactUrl(out.video), controls: true, playsinline: true, preload: "metadata", class: "rd-result" }),
-    h("div", { class: "row wrap" },
-      h("a", { class: "btn primary", href: artifactUrl(out.video), download: `${project.id}.mp4` }, "⬇ Tải video"),
-      out.subtitle ? h("a", { class: "btn", href: artifactUrl(out.subtitle), download: `${project.id}.srt` }, "⬇ Phụ đề") : "",
-      h("button", { class: "btn", onclick: () => postJson("/v1/open-folder", { target: "artifacts", artifact_id: out.video }).catch((e) => toast(e.message, "err")) }, "📂 Mở thư mục")),
-    (out.images ?? []).length ? h("details", {}, h("summary", {}, "Giữ lại bối cảnh cho video sau"), h("div", { class: "tn-grid" }, ...out.images.map((id, i) => h("figure", { class: "tn-act" }, h("img", { src: artifactUrl(id), alt: "", loading: "lazy" }), h("figcaption", {}, h("button", { class: "btn", onclick: async () => {
-      try { const blob = await (await fetch(artifactUrl(id))).blob(); const label = (project.script.places?.[i]?.name || project.title).replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40); await api(`/v1/media/${encodeURIComponent(`canh-${label}.png`)}`, { method: "PUT", body: blob }); library = await api("/v1/media"); toast("Đã lưu vào thư viện bối cảnh"); } catch (e) { toast(e.message, "err"); }
+    h("div", { class: "tn-results" }, ...list.map(resultCard)),
+    (out.images ?? []).length ? h("details", {}, h("summary", {}, "Giữ lại bối cảnh cho video sau"), h("div", { class: "tn-grid" }, ...out.images.map((id) => h("figure", { class: "tn-act" }, h("img", { src: artifactUrl(id), alt: "", loading: "lazy" }), h("figcaption", {}, h("button", { class: "btn", onclick: async () => {
+      try { const blob = await (await fetch(artifactUrl(id))).blob(); const label = `${(project.script.places?.[0]?.name || project.title).replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 36)}-${id.slice(-4)}`; await api(`/v1/media/${encodeURIComponent(`canh-${label}.png`)}`, { method: "PUT", body: blob }); library = await api("/v1/media"); toast("Đã lưu vào thư viện bối cảnh"); } catch (e) { toast(e.message, "err"); }
     } }, "Lưu vào thư viện")))))) : "");
 }
 
@@ -464,12 +591,21 @@ function rail() {
   return h("ol", { class: "tn-rail" }, ...STEPS.map((name, i) => h("li", { class: i + 1 < at ? "done" : i + 1 === at ? "now" : "" }, h("a", { href: `#tn-${i + 1}`, onclick: (e) => { e.preventDefault(); document.getElementById(`tn-${i + 1}`)?.scrollIntoView({ behavior: "smooth" }); } }, h("b", {}, String(i + 1)), h("span", {}, name)))));
 }
 
+// Kịch bản viết từ trước chưa có phần vật trong hình: tra một lần khi mở.
+async function findThings() {
+  const lines = project.script.lines ?? [];
+  if (!lines.length || (project.script.script_language ?? "vi") !== "vi" || lines.some((x) => "thing" in x)) return;
+  const found = await postJson("/v1/toon/things/find", { lines: lines.map((x) => ({ speaker: x.speaker, original: x.original })) }).catch(() => null);
+  if (found?.some(Boolean)) lines.forEach((x, i) => { x.thing = found[i]; });
+}
+
 async function open(id) {
   running = null;
   ui.message = "";
   const base = fresh();
   const data = await api(`/v1/toons/${id}`);
   project = { ...base, ...data, settings: { ...base.settings, ...data.settings } };
+  await findThings();
   const [name, pid] = Object.entries(project.jobs)[0] ?? [];
   if (name) follow(name, pid, id); else draw();
 }

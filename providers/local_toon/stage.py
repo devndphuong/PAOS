@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,13 +13,14 @@ import numpy as np
 import skia
 
 from providers.local_studio.gfx import ease_in_out, load_rgb, to_skia
-from providers.local_toon import drawn
+from providers.local_toon import drawn, things2d
 from providers.local_toon.acting import Actor
 from providers.local_toon.blocking import Blocking, State
 from providers.local_toon.boards import Boards
 from providers.local_toon.captions import Captions
-from providers.local_toon.looks import CLOTH, LOOKS, Look, lighter
-from providers.local_toon.rig import Rig
+from providers.local_toon.looks import CLOTH, LOOKS, SKIN, Look, lighter
+from providers.local_toon.rig import SHOWN, Rig
+from providers.local_toon.showing import Showing
 
 SPACING = 425.0
 METRE = 531.0  # một mét bằng bao nhiêu đơn vị nhân vật 2D
@@ -94,6 +96,7 @@ class Stage:
         }
         self.captions = Captions(job, self.tints)
         self.boards = Boards(job)
+        self.show = Showing(job["lines"])
         seen = [p for p in job["characters"] if not p.get("offscreen")]
         self.rigs: dict[str, Rig] = (
             drawn.company(seen, self.look)
@@ -143,6 +146,10 @@ class Stage:
         if kind in ("wide", "two") and len(shown) > 1:
             xs = [self._spot(scene, n, t) for n in shown if self._here(scene, n, t)]
             xs = xs or [scene["actors"][n].x for n in shown]
+            beside = self._beside(scene, shot)
+            if beside:  # chừa chỗ cho vật đang được chỉ tới
+                half = max(120.0, things2d.tall(beside[0]["key"]) * 0.45)
+                xs += [beside[1] - half, beside[1] + half]
             tops = max(self.rigs[n].top for n in shown)
             cx = (min(xs) + max(xs)) / 2
             margin = (400 if wide else 330) * self.look.head**0.5
@@ -250,8 +257,29 @@ class Stage:
             mote.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 3 * self.unit))
             self.c.drawCircle(px, py, (3 + 5 * depth) * self.unit, mote)
 
+    def _beside(self, scene: dict[str, Any], shot: dict[str, Any]) -> tuple[Any, float] | None:
+        homes = {n: a.x for n, a in scene["actors"].items()}
+        return self.show.floor(homes, shot["start"] + 0.3, shot["end"] - 0.1)
+
+    def _colors_of(self, name: str) -> tuple[int, int]:
+        """(màu da, màu tay áo) của người đang chỉ vào vật."""
+        rig = self.rigs.get(name)
+        if rig is None:
+            return SKIN[0], self.colors.get(name, CLOTH["blue"])
+        return rig.skin, rig.sleeve
+
+    def _close_up(self, shot: dict[str, Any], t: float) -> None:
+        """Cảnh cận món đồ đang được nói tới."""
+        self._view({**shot, "move": "hold"}, t, 11.0)
+        who = self._colors_of(shot["focus"][0] if shot["focus"] else "")
+        self.show.close_up(self.c, shot, t, (self.w, self.h), who)
+        self._finish(shot, t)
+
     def _bare(self, shot: dict[str, Any], t: float) -> bool:
         """Cảnh không có người: vẽ xong ở đây và trả True."""
+        if shot["kind"] == "thing":
+            self._close_up(shot, t)
+            return True
         scene = self.scenes[shot["scene"]]
         if any(n in scene["actors"] for n in shot["focus"]) or (
             shot["kind"] not in ("scenery", "board") and scene["actors"]
@@ -291,15 +319,37 @@ class Stage:
             if item["kind"] == "door":
                 self._door(item, plan.door(item, t))
         speaker = shot["focus"][0] if shot["focus"] else ""
+        seen = self.show.at(t)
+        beside = self._beside(self.scenes[shot["scene"]], shot)
+        if beside and seen and seen[0] is beside[0]:
+            self.show.stand(c, beside[0], beside[1], seen[2])
         for name in sorted(actors, key=lambda n: n == speaker):  # người nói đứng trước
             actor = actors[name]
             now: State = self.scenes[shot["scene"]]["blocking"].state(name, acted)
             spot = now.x * METRE
             alone = shot["kind"] in ("close", "react", "board") and name != speaker
             if now.present and abs(spot - cx) < half and not alone:  # cận mặt chỉ có một người
-                self.rigs[name].draw(c, actor.pose(acted), spot, now)
+                pose = actor.pose(acted)
+                now = self._pointing(name, pose, now, seen, beside)
+                self.rigs[name].draw(c, pose, spot, now)
         c.restore()
         self._finish(shot, t)
+
+    def _pointing(self, name: str, pose: Any, now: State, seen: Any, beside: Any) -> State:
+        """Người giữ vật thì giơ lên; người nói về vật ở xa thì quay sang và chỉ đúng về phía đó."""
+        if not seen or now.prop or now.turning > 0.5 or seen[0]["place"] == "said":
+            return now
+        thing, speaker, _age = seen
+        if not self.show.on_floor(thing):
+            if thing["holder"] == name:
+                self.rigs[name].showing = thing
+                return replace(now, prop=SHOWN)
+            return now
+        if name == speaker and beside and thing.get("point", True):
+            way = 1 if beside[1] >= now.x * METRE else -1
+            pose.facing, pose.turn, pose.gaze = way, 0.45 * way, 0.8 * way
+            pose.near, pose.hand = (232.0, 712.0), "point"
+        return now
 
     def _door(self, item: dict[str, Any], opened: float) -> None:
         """Cửa vẽ phẳng: cánh hẹp lại khi mở ra như nhìn nghiêng."""

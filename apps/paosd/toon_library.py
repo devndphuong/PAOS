@@ -18,11 +18,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from agents.dialogue import writer
+from agents.dialogue import native, things, writer
 from agents.dialogue.actions import ACTS, PROPS
 from agents.dialogue.director import CAMERAS
 from providers import media_common as mc
-from providers.local_toon import cast3d, drawn
+from providers.local_toon import cast3d, drawn, things2d
 from providers.local_toon.produce import progress
 
 _ID = re.compile(r"[a-z0-9-]{6,40}")
@@ -58,6 +58,24 @@ class Character(BaseModel):
     updated: float = 0
 
 
+class Line(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    speaker: str
+    original: str
+
+
+class Spoken(BaseModel):
+    lines: list[Line] = Field(max_length=200)
+
+
+class Names(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    names: list[str] = Field(max_length=20)
+    language: str
+
+
 class Player(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -85,6 +103,7 @@ def choices() -> dict[str, Any]:
         ],
         "props": [{"id": k, "name": v} for k, v in PROPS.items()],
         "cameras": list(CAMERAS),
+        "things": [{"id": k, "name": t.words[0]} for k, t in things.THINGS.items()],
         "emotions": list(writer.EMOTIONS),
         "gestures": list(writer.ACTIONS),
         "hair": list(writer.HAIR),
@@ -100,6 +119,11 @@ def choices() -> dict[str, Any]:
         if drawn.ready()
         else [],
     }  # fmt: skip
+
+
+@functools.lru_cache(maxsize=128)
+def _thing_picture(key: str) -> bytes:
+    return things2d.picture(key)
 
 
 @functools.lru_cache(maxsize=32)
@@ -135,7 +159,48 @@ async def _portrait(data_dir: Path, person: Person) -> Path:
     return target
 
 
+def _register_pictures(app: FastAPI) -> None:
+    """Hình nhân vật vẽ sẵn, hình đồ vật, và việc tra tên, tra vật trong lời thoại."""
+
+    @app.get("/v1/toon/models/{key}.png")
+    async def model(key: str) -> Response:
+        if not drawn.ready() or (key != "group" and key not in drawn.MODELS):
+            raise HTTPException(status_code=404, detail="Chưa có nhân vật này")
+        group = key == "group"
+        keys = ("office_man", "kind_woman", "girl") if group else (key,)
+        size = (640, 360) if group else (260, 300)
+        data = await asyncio.to_thread(_model_picture, keys, *size)
+        return Response(data, media_type="image/png")
+
+    @app.get("/v1/toon/things/{key}.png")
+    async def thing(key: str) -> Response:
+        if key not in things2d.KEYS:
+            raise HTTPException(status_code=404, detail="Chưa có hình của vật này")
+        data = await asyncio.to_thread(_thing_picture, key)
+        return Response(data, media_type="image/png")
+
+    @app.post("/v1/toon/names")
+    def names(body: Names) -> dict[str, str]:
+        """Cách viết tên nhân vật bằng chữ của ngôn ngữ video."""
+        return native.table(body.names, body.language)[0]
+
+    @app.post("/v1/toon/models/cast")
+    def cast(people: list[Player]) -> dict[str, str]:
+        """Ai đóng vai nào: giữ người đã chọn, còn lại chọn mẫu giống hồ sơ nhất."""
+        if not drawn.ready():
+            raise HTTPException(status_code=409, detail="Chưa có bảng nhân vật vẽ sẵn")
+        return drawn.assign([p.model_dump() for p in people])
+
+    @app.post("/v1/toon/things/find")
+    def find_things(body: Spoken) -> list[dict[str, Any] | None]:
+        """Vật được nhắc tới ở từng lời, cho kịch bản viết từ trước khi có tính năng này."""
+        rows: list[dict[str, Any]] = [x.model_dump() for x in body.lines]
+        things.fill(rows)
+        return [x["thing"] for x in rows]
+
+
 def register_library_routes(app: FastAPI, data_dir: Path) -> None:
+    _register_pictures(app)
     folder = data_dir / "toon-cast"
 
     def _file(character_id: str) -> Path:
@@ -169,23 +234,6 @@ def register_library_routes(app: FastAPI, data_dir: Path) -> None:
     def delete_cast(character_id: str) -> dict[str, bool]:
         _file(character_id).unlink(missing_ok=True)
         return {"ok": True}
-
-    @app.get("/v1/toon/models/{key}.png")
-    async def model(key: str) -> Response:
-        if not drawn.ready() or (key != "group" and key not in drawn.MODELS):
-            raise HTTPException(status_code=404, detail="Chưa có nhân vật này")
-        group = key == "group"
-        keys = ("office_man", "kind_woman", "girl") if group else (key,)
-        size = (640, 360) if group else (260, 300)
-        data = await asyncio.to_thread(_model_picture, keys, *size)
-        return Response(data, media_type="image/png")
-
-    @app.post("/v1/toon/models/cast")
-    def cast(people: list[Player]) -> dict[str, str]:
-        """Ai đóng vai nào: giữ người đã chọn, còn lại chọn mẫu giống hồ sơ nhất."""
-        if not drawn.ready():
-            raise HTTPException(status_code=409, detail="Chưa có bảng nhân vật vẽ sẵn")
-        return drawn.assign([p.model_dump() for p in people])
 
     @app.post("/v1/toon/portrait")
     async def portrait(body: Person) -> FileResponse:

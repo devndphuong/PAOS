@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from agents.dialogue import casting, director, parse, writer
+from agents.dialogue import casting, director, parse, things, writer
 from agents.dialogue.forms import DEFAULT_FORM, form_of
 from agents.dialogue.scribe import Scribe, settle_acts
 from agents.dialogue.themes import DEFAULT_STYLE, STYLES, theme_of
@@ -47,10 +47,15 @@ def fingerprint(script: dict[str, Any]) -> dict[str, Any]:
         keys = ("character", "action", "target", "prop")
         return [str(act.get(k) or "") for k in keys] if act else None
 
+    def shown(line: dict[str, Any]) -> list[Any]:
+        thing = line.get("thing")  # kịch bản cũ không có mục này thì dấu vân tay giữ nguyên
+        return [[str(thing.get(k) or "") for k in ("key", "picture", "place")]] if thing else []
+
     return {
         "language": script.get("language") or "vi",
         "lines": [
-            [x["speaker"], x["original"], x["spoken"], doing(x)] for x in script.get("lines") or []
+            [x["speaker"], x["original"], x["spoken"], doing(x), *shown(x)]
+            for x in script.get("lines") or []
         ],
     }
 
@@ -171,13 +176,12 @@ class DialogueAgent:
         settings = self._settings
         style = str(settings.get("style") or DEFAULT_STYLE)
         style = style if style in STYLES else DEFAULT_STYLE
-        aspect = str(settings.get("aspect") or "16:9")
-        aspect = aspect if aspect in director.IMAGE_SIZES else "16:9"
         form = form_of(script.get("form"))
         theme = theme_of(settings.get("theme") or form.theme)
         for i, line in enumerate(script["lines"]):
             line["to"] = director.addressee(script["lines"], i)
         self._notes += settle_acts(script, style)  # phong cách có thể đã đổi sau khi viết
+        self._show_things(script)
         only = settings.get("only")
         if only:  # xem nhanh đúng một lời; kịch bản đầy đủ đã được xác nhận ở trên
             script["lines"] = [x for x in script["lines"] if x["n"] == only] or script["lines"][:1]
@@ -186,8 +190,11 @@ class DialogueAgent:
             before = [p for p in script["places"] if p["from_line"] <= kept]
             script["places"] = [{**(before or script["places"])[-1], "from_line": kept}]
         lines = script["lines"]
+        outputs = self._outputs()[: 1 if only else None]
         # nền dùng GPU, giọng dùng CPU: làm cùng lúc
-        await asyncio.gather(self._draw_places(script, style, aspect), self._read_lines(script))
+        await asyncio.gather(
+            self._draw_places(script, style, outputs[0]["aspect"]), self._read_lines(script)
+        )
         spoken = sum(x["seconds"] for x in lines)
         pace = director.pace_for(spoken, len(lines), float(settings.get("seconds") or 0))
         for line in lines:  # nhịp của video đổi cả tốc độ nói lẫn quãng nghỉ
@@ -197,38 +204,95 @@ class DialogueAgent:
         scenes, total = director.timeline(lines, script["places"], pace * theme.pace / form.gap)
         cards = director.time_cards(cards, lines)
         shots = director.plan_shots(lines, scenes, len(script["characters"]))
-        await self._ctx.progress(55.0, f"Đang diễn và dựng {len(shots)} cảnh quay")
-        out = await self._ctx.call(
-            "video.toon@1",
-            {
-                "style": style,
-                "aspect": aspect,
-                "seconds": total,
-                "energy": round(max(0.3, min(2.0, theme.energy * form.energy)), 3),
-                "mood": "minor" if theme.minor else "major",
-                "music": self._music(settings),
-                "subtitles": settings.get("subtitles", True) not in (False, "none"),
-                "captions": self._captions(script),
-                "language": script.get("language") or "vi",
-                "cards": cards,
-                "preview": bool(settings.get("preview")),
-                "quality": 720 if str(settings.get("quality")) == "720" else 1080,
-                "sounds": settings.get("sounds") is not False,
-                "characters": script["characters"],
-                "places": script["places"],
-                "scenes": scenes,
-                "lines": lines,
-                "shots": shots,
-            },
-        )
-        return await self._publish_video(out["video"], len(shots))
+        job = {
+            "style": style,
+            "seconds": total,
+            "energy": round(max(0.3, min(2.0, theme.energy * form.energy)), 3),
+            "mood": "minor" if theme.minor else "major",
+            "music": self._music(settings),
+            "language": script.get("language") or "vi",
+            "cards": cards,
+            "preview": bool(settings.get("preview")),
+            "quality": 720 if str(settings.get("quality")) == "720" else 1080,
+            "sounds": settings.get("sounds") is not False,
+            "characters": script["characters"],
+            "scenes": scenes,
+            "lines": lines,
+            "shots": shots,
+        }
+        return await self._film(script, job, outputs)
 
-    def _captions(self, script: dict[str, Any]) -> dict[str, Any]:
+    def _outputs(self) -> list[dict[str, Any]]:
+        """Các khung hình phải làm, mỗi khung một kiểu phụ đề riêng. Dự án cũ chỉ có một khung."""
+        asked = self._settings.get("outputs")
+        rows = [x for x in asked if isinstance(x, dict)] if isinstance(asked, list) else []
+        out = {str(x["aspect"]): x for x in rows if x.get("aspect") in director.IMAGE_SIZES}
+        if out:
+            return list(out.values())
+        aspect = str(self._settings.get("aspect") or "16:9")
+        aspect = aspect if aspect in director.IMAGE_SIZES else "16:9"
+        same = {k: self._settings.get(k) for k in ("subtitles", "captions")}
+        return [{"aspect": aspect, **same}]
+
+    async def _film(
+        self, script: dict[str, Any], job: dict[str, Any], outputs: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Dựng từng khung hình. Xong cái nào lưu ngay cái đó; một khung hỏng không kéo theo khung
+        khác."""
+        made: dict[str, Any] = {}
+        failure: Exception | None = None
+        for i, output in enumerate(outputs):
+            aspect = output["aspect"]
+            if i:
+                await self._draw_places(script, job["style"], aspect)
+            count = f" ({i + 1}/{len(outputs)})" if len(outputs) > 1 else ""
+            await self._ctx.progress(
+                55.0 + 44.0 * i / len(outputs), f"Đang dựng khung {aspect}{count}"
+            )
+            subtitles = output.get("subtitles")
+            shown = {
+                "aspect": aspect,
+                "places": script["places"],
+                "subtitles": subtitles not in (False, "none"),
+                "captions": self._captions(script, output),
+            }
+            try:
+                done = await self._ctx.call("video.toon@1", {**job, **shown})
+                made[aspect] = await self._publish_video(done["video"], len(job["shots"]), aspect)
+            except Exception as exc:
+                failure = exc
+                if len(outputs) > 1:
+                    reason = getattr(exc, "message", "") or str(exc)
+                    self._notes.append(f"Khung {aspect} chưa dựng được: {reason}")
+        if not made and failure:
+            raise failure
+        first = next(iter(made.values()))
+        return {**first, "outputs": list(made), "notes": self._notes}
+
+    def _show_things(self, script: dict[str, Any]) -> None:
+        """Vật được nhắc tới: kịch bản cũ thì tra lại, rồi gắn tên gọi và ảnh của người dùng."""
+        lines, language = script["lines"], str(script.get("language") or "vi")
+        if script.get("script_language", "vi") == "vi" and not any("thing" in x for x in lines):
+            things.fill(lines)
+        for line in lines:
+            thing = things.clean(line.get("thing"))
+            if thing:
+                key = thing["key"]
+                thing["image"] = self._files.get(thing.pop("picture"), "")
+                thing["language"] = language
+                thing["word"] = thing["name"] or (things.label(key, language) if key else "")
+                thing["meaning"] = things.label(key, "vi") if key and language != "vi" else ""
+                if not key and not thing["image"]:
+                    thing = None
+            line["thing"] = thing
+        director.stage_things(lines)
+
+    def _captions(self, script: dict[str, Any], output: dict[str, Any]) -> dict[str, Any]:
         """Cách hiện phụ đề. `second` là dòng tiếng gốc bên dưới, chỉ có khi đã dịch."""
-        asked = self._settings.get("captions") or {}
+        asked = output.get("captions") or {}
         chosen = {k: asked[k] if asked.get(k) in v else v[0] for k, v in _CAPTIONS.items()}
         chosen["size"] = asked.get("size") if asked.get("size") in _CAPTIONS["size"] else "medium"
-        both = self._settings.get("subtitles") == "both" and bool(script.get("translated"))
+        both = output.get("subtitles") == "both" and bool(script.get("translated"))
         return {**chosen, "second": both, "reading": asked.get("reading") is not False}
 
     def _picture(self, script: dict[str, Any]) -> str:
@@ -241,14 +305,17 @@ class DialogueAgent:
         choice = str(settings.get("music") or "auto")
         return choice if choice in ("auto", "none") else self._files.get(choice, "auto")
 
-    async def _publish_video(self, video: dict[str, Any], shots: int) -> dict[str, Any]:
+    async def _publish_video(
+        self, video: dict[str, Any], shots: int, aspect: str
+    ) -> dict[str, Any]:
+        name = f"hoat-hinh-{aspect.replace(':', 'x')}"
         if not video.get("path"):
             raise AgentError(ErrorCode.PROVIDER_DOWN, "Chưa dựng được video", hint="Kiểm ffmpeg")
         if video.get("srt_path"):
             self._artifacts.append(
                 await self._ctx.write_artifact_file(
                     "subtitle",
-                    "hoat-hinh.srt",
+                    f"{name}.srt",
                     Path(video["srt_path"]),
                     mime="application/x-subrip",
                 )
@@ -259,10 +326,10 @@ class DialogueAgent:
             self._notes.append(f"Cảnh quay {numbers} dựng lỗi nên đã bỏ bớt hành động")
         self._artifacts.append(
             await self._ctx.write_artifact_file(
-                "video", "hoat-hinh.mp4", Path(video["path"]), mime="video/mp4"
+                "video", f"{name}.mp4", Path(video["path"]), mime="video/mp4"
             )
         )
-        return {"duration_sec": video["duration_sec"], "shots": shots, "notes": self._notes}
+        return {"duration_sec": video["duration_sec"], "shots": shots}
 
     async def _draw_places(self, script: dict[str, Any], style: str, aspect: str) -> None:
         places = script["places"]
@@ -273,7 +340,9 @@ class DialogueAgent:
             return
         form_theme = form_of(script.get("form")).theme
         width, height = director.IMAGE_SIZES[aspect]
-        await self._ctx.progress(16.0, f"Đang vẽ {len(places)} bối cảnh")
+        await self._ctx.progress(
+            16.0 if not self._artifacts else 60.0, f"Đang vẽ {len(places)} bối cảnh"
+        )
         try:
             out = await self._ctx.call(
                 "image.illustrate@1",
@@ -303,7 +372,10 @@ class DialogueAgent:
             if place["image"]:
                 self._artifacts.append(
                     await self._ctx.write_artifact_file(
-                        "image", f"canh-{place['id']}.png", Path(place["image"]), mime="image/png"
+                        "image",
+                        f"canh-{place['id']}-{aspect.replace(':', 'x')}.png",
+                        Path(place["image"]),
+                        mime="image/png",
                     )
                 )
 

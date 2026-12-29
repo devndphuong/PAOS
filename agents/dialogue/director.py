@@ -38,6 +38,8 @@ def _gap(line: dict[str, Any], following: dict[str, Any] | None, pace: float) ->
         gap = min(gap, 0.18)  # bật lại ngay
     if following and following["speaker"] == line["speaker"]:
         gap = min(gap, 0.35)
+    if (line.get("thing") or {}).get("new"):  # thêm một nhịp cho người xem nhìn vật
+        gap = max(gap, 0.6)
     return gap / pace
 
 
@@ -203,6 +205,35 @@ def _told(line: dict[str, Any], start: float, index: int) -> dict[str, Any]:
     return {"kind": kind, "focus": shows, "start": start, "move": "drift"}
 
 
+def stage_things(lines: list[dict[str, Any]]) -> None:
+    """Người nói về vật ở chỗ khác thì chỉ tay vào nó thay vì khua tay chung chung."""
+    for line in lines:
+        thing = line.get("thing")
+        if (
+            thing
+            and thing["place"] != "said"
+            and thing["point"]
+            and thing["holder"] != line["speaker"]
+        ):
+            line["action"] = "point"
+
+
+def _thing_shots(line: dict[str, Any], start: float) -> list[dict[str, Any]]:
+    """Cách quay một lời vừa đưa ra một vật mới: thấy người với vật, rồi cận cảnh vật đó."""
+    thing, me, other = line["thing"], line["speaker"], line["to"]
+    length = line["end"] - start
+    near = thing["place"] == "near" and thing["holder"] == me
+    focus = [me, *([other] if other else [])]
+    kind = "medium" if near or not other else "two"
+    person = {"kind": kind, "focus": focus, "start": start, "move": "hold"}
+    close = {"kind": "thing", "focus": [me], "start": start, "move": "push", "thing": thing}
+    if thing["ask"]:  # câu hỏi: nhìn thấy người đang chỉ là chính
+        return [person, {**close, "start": start + length * 0.55}] if length > 2.7 else [person]  # noqa: PLR2004
+    if length > 2.6:  # noqa: PLR2004
+        return [person, {**close, "start": start + length * 0.45}]
+    return [close]
+
+
 def _special(line: dict[str, Any], start: float, index: int) -> dict[str, Any] | None:
     """Cảnh quay của lời có bảng minh họa hoặc lời kể ngoài hình; lời thường trả None."""
     seen = [line["speaker"]] if not line.get("offscreen") else list(line.get("shows") or [])[:1]
@@ -211,6 +242,24 @@ def _special(line: dict[str, Any], start: float, index: int) -> dict[str, Any] |
             "kind": "board", "focus": seen, "start": start, "move": "hold", "card": line["card"],
         }  # fmt: skip
     return _told(line, start, index) if line.get("offscreen") else None
+
+
+def _own_shots(
+    line: dict[str, Any], start: float, index: int, last: dict[str, Any]
+) -> list[dict[str, Any]] | None:
+    """Lời có cách quay riêng (bảng minh họa, vật mới, lời kể); None thì quay như thường."""
+    special = _special(line, start, index)
+    fresh = (line.get("thing") or {}).get("new") and line.get("camera") not in CAMERAS
+    if fresh and (special is None or special["kind"] != "board"):
+        return _thing_shots(line, start)
+    if special is None:
+        if (line.get("thing") or {}).get("place") != "far":
+            return None
+        focus = [line["speaker"], *([line["to"]] if line["to"] else [])]
+        still = last["kind"] == "two" and last["focus"] == focus
+        return [] if still else [{"kind": "two", "focus": focus, "start": start, "move": "hold"}]
+    same = all(last.get(k) == special.get(k) for k in ("kind", "focus", "card"))
+    return [] if same and special["kind"] != "scenery" else [special]
 
 
 def plan_shots(
@@ -241,12 +290,9 @@ def plan_shots(
                     begin = line["start"] + 0.2  # thấy xong hành động rồi mới cắt sang người nói
                 else:
                     later = {**doing, "move": "hold"}
-            special = _special(line, begin, i)
-            if special is not None:
-                same = all(local[-1].get(k) == special.get(k) for k in ("kind", "focus", "card"))
-                if not same or special["kind"] == "scenery":
-                    local.append(special)
-                local += [later] if later else []
+            own = _own_shots(line, begin, i, local[-1])
+            if own is not None:
+                local += [*own, *([later] if later else [])]
                 continue
             held = begin - local[-1]["start"]
             pair = {line["speaker"], line["to"]}
@@ -275,6 +321,9 @@ def _merge_short(local: list[dict[str, Any]], end: float, scene_index: int) -> l
     for shot in local:
         if kept and shot["start"] - kept[-1]["start"] < _MIN_SHOT * 0.8:
             first = kept[-1]
+            if first["kind"] == "thing":  # người xem phải kịp nhìn ra món đồ
+                kept.append({**shot, "start": first["start"] + _MIN_SHOT * 0.8})
+                continue
             if first["kind"] not in ("wide", "scenery") or shot["kind"] in (
                 "board",
                 "scenery",
