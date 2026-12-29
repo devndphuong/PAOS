@@ -14,7 +14,7 @@ from typing import Any
 
 from agents.dialogue import casting, director, parse, writer
 from agents.dialogue.forms import form_of
-from agents.dialogue.scribe import Scribe
+from agents.dialogue.scribe import Scribe, settle_acts
 from agents.dialogue.themes import DEFAULT_STYLE, STYLES, theme_of
 from sdk.agent import (
     AgentContext,
@@ -32,7 +32,7 @@ from sdk.provider import ErrorCode
 _MANIFEST_PATH = Path(__file__).parent / "manifest.yaml"
 _MODES = ("write", "translate", "make")
 _CAPTIONS = {
-    "look": ("karaoke", "outline", "box", "pop"),
+    "look": ("karaoke", "outline", "box", "pop", "full"),
     "size": ("small", "medium", "large"),
     "place": ("bottom", "lower", "top"),
     "font": ("BeVietnamPro", "Rounded", "Serif"),
@@ -40,10 +40,18 @@ _CAPTIONS = {
 
 
 def fingerprint(script: dict[str, Any]) -> dict[str, Any]:
-    """Thứ người dùng đã xem và đồng ý. Sửa một chữ hay đổi ngôn ngữ là phải xác nhận lại."""
+    """Thứ người dùng đã xem và đồng ý: từng chữ và từng hành động. Đổi là phải xác nhận lại."""
+
+    def doing(line: dict[str, Any]) -> list[str] | None:
+        act = line.get("act")
+        keys = ("character", "action", "target", "prop")
+        return [str(act.get(k) or "") for k in keys] if act else None
+
     return {
         "language": script.get("language") or "vi",
-        "lines": [[x["speaker"], x["original"], x["spoken"]] for x in script.get("lines") or []],
+        "lines": [
+            [x["speaker"], x["original"], x["spoken"], doing(x)] for x in script.get("lines") or []
+        ],
     }
 
 
@@ -161,6 +169,15 @@ class DialogueAgent:
         aspect = aspect if aspect in director.IMAGE_SIZES else "16:9"
         form = form_of(script.get("form"))
         theme = theme_of(settings.get("theme") or form.theme)
+        for i, line in enumerate(script["lines"]):
+            line["to"] = director.addressee(script["lines"], i)
+        only = settings.get("only")
+        if only:  # xem nhanh đúng một lời; kịch bản đầy đủ đã được xác nhận ở trên
+            script["lines"] = [x for x in script["lines"] if x["n"] == only] or script["lines"][:1]
+            kept = script["lines"][0]["n"]
+            script["cards"] = [c for c in script["cards"] if c["from_line"] <= kept <= c["to_line"]]
+            before = [p for p in script["places"] if p["from_line"] <= kept]
+            script["places"] = [{**(before or script["places"])[-1], "from_line": kept}]
         lines = script["lines"]
         # nền dùng GPU, giọng dùng CPU: làm cùng lúc
         await asyncio.gather(self._draw_places(script, style, aspect), self._read_lines(script))
@@ -169,8 +186,7 @@ class DialogueAgent:
         for line in lines:  # nhịp của video đổi cả tốc độ nói lẫn quãng nghỉ
             line["rate"] = round(line["rate"] * pace, 3)
             line["seconds"] = round(line["seconds"] / pace, 3)
-        for i, line in enumerate(lines):
-            line["to"] = director.addressee(lines, i)
+        self._notes += settle_acts(script, style)  # phong cách có thể đã đổi sau khi viết
         cards = director.with_picture(script.get("cards") or [], lines, self._picture(script))
         scenes, total = director.timeline(lines, script["places"], pace * theme.pace / form.gap)
         cards = director.time_cards(cards, lines)
@@ -190,6 +206,8 @@ class DialogueAgent:
                 "language": script.get("language") or "vi",
                 "cards": cards,
                 "preview": bool(settings.get("preview")),
+                "quality": 720 if str(settings.get("quality")) == "720" else 1080,
+                "sounds": settings.get("sounds") is not False,
                 "characters": script["characters"],
                 "places": script["places"],
                 "scenes": scenes,
@@ -205,7 +223,7 @@ class DialogueAgent:
         chosen = {k: asked[k] if asked.get(k) in v else v[0] for k, v in _CAPTIONS.items()}
         chosen["size"] = asked.get("size") if asked.get("size") in _CAPTIONS["size"] else "medium"
         both = self._settings.get("subtitles") == "both" and bool(script.get("translated"))
-        return {**chosen, "second": both}
+        return {**chosen, "second": both, "reading": asked.get("reading") is not False}
 
     def _picture(self, script: dict[str, Any]) -> str:
         """Ảnh sản phẩm người dùng đưa, chỉ dùng ở hình thức có loại bảng `image`."""
@@ -229,6 +247,10 @@ class DialogueAgent:
                     mime="application/x-subrip",
                 )
             )
+        cut = (video.get("qc") or {}).get("simplified") or []
+        if cut:
+            numbers = ", ".join(map(str, cut))
+            self._notes.append(f"Cảnh quay {numbers} dựng lỗi nên đã bỏ bớt hành động")
         self._artifacts.append(
             await self._ctx.write_artifact_file(
                 "video", "hoat-hinh.mp4", Path(video["path"]), mime="video/mp4"
@@ -238,6 +260,11 @@ class DialogueAgent:
 
     async def _draw_places(self, script: dict[str, Any], style: str, aspect: str) -> None:
         places = script["places"]
+        for place in places:  # bối cảnh người dùng chọn từ thư viện thì không vẽ
+            place["image"] = self._files.get(str(place.get("picture") or ""), "")
+        places = [p for p in places if not p["image"]]
+        if not places:
+            return
         form_theme = form_of(script.get("form")).theme
         width, height = director.IMAGE_SIZES[aspect]
         await self._ctx.progress(16.0, f"Đang vẽ {len(places)} bối cảnh")
@@ -267,6 +294,12 @@ class DialogueAgent:
             drawn = {}
         for place in places:
             place["image"] = drawn.get(place["id"]) or ""
+            if place["image"]:
+                self._artifacts.append(
+                    await self._ctx.write_artifact_file(
+                        "image", f"canh-{place['id']}.png", Path(place["image"]), mime="image/png"
+                    )
+                )
 
     async def _read_lines(self, script: dict[str, Any]) -> None:
         """Mỗi nhân vật một lượt đọc bằng giọng của mình."""
@@ -321,3 +354,5 @@ class DialogueAgent:
             line["cues"] = [c["duration_sec"] for c in cues]
             if cues and all(c.get("sounds") for c in cues):
                 line["sounds"] = [c["sounds"] for c in cues]
+            if cues and all(c.get("words") for c in cues):
+                line["words"] = [c["words"] for c in cues]  # furigana, romaji, pinyin

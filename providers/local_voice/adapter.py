@@ -45,6 +45,11 @@ def line_path(text: str, voice: str, temperature: float, language: str = "") -> 
     return cache_dir() / f"{key}.wav"
 
 
+def _words_file(wav: Path) -> Path:
+    """Cách đọc từng từ của câu (furigana, romaji, pinyin), nằm cạnh file tiếng."""
+    return wav.with_suffix(".words.json")
+
+
 def voices(root: Path) -> list[list[str]]:
     """[[tên hiển thị, mã giọng], ...] do bộ cài ghi lại."""
     try:
@@ -75,6 +80,9 @@ def join(parts: list[tuple[Path, str, float]], out: Path) -> tuple[float, list[d
             sounds = path.with_suffix(".sounds.json")  # cách đọc từng chữ Hán, để khớp khẩu hình
             if sounds.is_file():
                 cue["sounds"] = json.loads(sounds.read_text(encoding="utf-8"))
+            words = _words_file(path)
+            if words.is_file():
+                cue["words"] = json.loads(words.read_text(encoding="utf-8"))
             cues.append(cue)
             total += speech + silence / rate
     return round(total, 3), cues
@@ -145,7 +153,7 @@ class LocalVoiceAdapter:
         for scene in payload["scenes"]:
             for line in scene["lines"]:
                 out = line_path(line["text"], voice, temperature, language)
-                if not out.is_file():
+                if not out.is_file() or (engine and not _words_file(out).is_file()):
                     missing[str(out)] = {"text": line["text"], "out": str(out)}
         if missing:
             job = {

@@ -19,6 +19,6 @@ _MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
 class OllamaSmallAdapter(OllamaAdapter):
     manifest = load_provider_manifest(_MANIFEST_PATH)
 
-    def __init__(self, base_url: str = "http://localhost:11434") -> None:
+    def __init__(self, base_url: str = "") -> None:
         super().__init__(base_url)
         self._model = str(yaml.safe_load(_MANIFEST_PATH.read_text(encoding="utf-8"))["model"])

@@ -26,10 +26,12 @@ class Look(NamedTuple):
     fps: int = 30  # nhịp vẽ nhân vật
     blur: float = 0.0  # nền mờ kể cả ở toàn cảnh
     marks: bool = True  # ký hiệu truyện tranh (gân giận, tim, giọt mồ hôi)
+    old: bool = False  # nét hoạt hình vẽ tay ngày xưa: mắt tròn, mũi tròn, người mập mạp
 
 
 LOOKS = {
     "vector": Look(shade=0.1),
+    "classic": Look(line=5.5, ink=0xFF16141B, head=1.5, body=0.62, fps=12, old=True),
     "anime": Look(line=3.2, shade=0.2),
     "chibi": Look(line=4.0, shade=0.14, head=1.62, body=0.56),
     "comic": Look(line=7.0, ink=0xFF17161C, shade=0.24, fps=15),

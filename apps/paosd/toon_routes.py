@@ -16,6 +16,7 @@ from agents.dialogue.casting import VOICES
 from agents.dialogue.forms import DEFAULT_FORM, FORMS, LENGTHS
 from agents.dialogue.language import LANGUAGES
 from agents.dialogue.themes import DEFAULT_STYLE, STYLES, THEMES
+from apps.paosd import toon_library
 from providers import media_common as mc
 from providers.chatgpt import codex
 from providers.local_illustrate.adapter import LocalIllustrateAdapter
@@ -33,7 +34,8 @@ _SAY = {
     "zh": "你好，我会陪你走完这个故事。",
 }
 _STYLE_NAMES = {
-    "anime3d": "3D anime", "anime": "2D anime", "cinematic": "2D điện ảnh", "comic": "Truyện tranh",
+    "anime3d": "3D anime", "classic": "Hoạt hình truyền thống",
+    "anime": "2D anime", "cinematic": "2D điện ảnh", "comic": "Truyện tranh",
     "chibi": "Chibi", "watercolor": "Màu nước", "vector": "Vector phẳng",
 }  # fmt: skip
 
@@ -68,6 +70,7 @@ def register_toon_routes(app: FastAPI) -> None:
             "styles": [{"id": k, "name": _STYLE_NAMES.get(k, k)} for k in STYLES],
             "themes": [{"id": k, "name": t.name} for k, t in THEMES.items()],
             "lengths": list(LENGTHS),
+            "library": toon_library.choices(),
             "voices": {k: voice_list(k) for k in LANGUAGES},
             "defaults": {"form": DEFAULT_FORM, "style": DEFAULT_STYLE},
             "ready": {

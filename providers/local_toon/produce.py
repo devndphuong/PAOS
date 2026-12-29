@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -19,13 +20,13 @@ import numpy as np
 from providers import media_common as mc
 from providers.local_studio import audio, qc
 from providers.local_studio.gfx import Canvas
-from providers.local_toon import cast3d, lipsync
+from providers.local_toon import cast3d, foley, lipsync, transcript
 from providers.local_toon.stage3d import make_stage
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 _WORKERS = 3
-_ENGINE = "11"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
+_ENGINE = "20"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
 FPS = 30
 
 
@@ -68,10 +69,14 @@ def score_line(line: dict[str, Any], samples: Any, rate: int, language: str = "v
     sounds = line.pop("sounds", None) or []
     if len(sounds) != len(parts):
         sounds = [None] * len(parts)
-    for text, seconds, spoken in zip(parts, cues, sounds, strict=True):
-        said = lipsync.words_on_voice(text, level, at, at + seconds * scale, language, spoken)
+    reads = line.pop("words", None) or []
+    if len(reads) != len(parts):
+        reads = [None] * len(parts)
+    limits = lipsync.WORD_LIMITS if any(reads) else lipsync.LIMITS
+    for text, seconds, spoken, read in zip(parts, cues, sounds, reads, strict=True):
+        said = lipsync.words_on_voice(text, level, at, at + seconds * scale, language, spoken, read)
         words += said
-        chunks += lipsync.phrases(said, lipsync.LIMITS.get(language, 9))
+        chunks += lipsync.phrases(said, limits.get(language, 9))
         at += seconds * scale
     opening, wide = lipsync.mouth(level, words)
     stress = np.convolve(level, np.ones(13) / 13, "same")
@@ -120,7 +125,8 @@ def _key(job: dict[str, Any], shot: dict[str, Any]) -> str:
     place = next(p for p in job["places"] if p["id"] == scene["place"])
     raw = json.dumps(
         [
-            _ENGINE, shot, scene, lines, place, job["characters"], job["style"], job["energy"],
+            _ENGINE, {k: v for k, v in shot.items() if k != "number"}, scene, lines, place,
+            job["characters"], job["style"], job["energy"],
             job["width"], job["height"], job["fps"], job["subtitles"], job["captions"],
             job["language"], cards,
         ],
@@ -157,6 +163,24 @@ def render_shots(spec: dict[str, Any], ffmpeg: str) -> None:
         partial.replace(target)
 
 
+def _note(process: str, **what: Any) -> None:
+    """Tiến độ dựng cho màn theo dõi: một file nhỏ mỗi việc, ghi xong mới đổi tên."""
+    if not process:
+        return
+    folder = _cache() / "progress"
+    folder.mkdir(exist_ok=True)
+    partial = folder / f"{process}.part"
+    partial.write_text(json.dumps(what), encoding="utf-8")
+    partial.replace(folder / f"{process}.json")
+
+
+def progress(process: str) -> dict[str, Any]:
+    try:
+        return dict(json.loads((_cache() / "progress" / f"{process}.json").read_text("utf-8")))
+    except (OSError, ValueError):
+        return {}
+
+
 def _spawn(job: dict[str, Any], shots: list[Any], work: Path, index: int) -> None:
     spec = work / f"part{index}.json"
     spec.write_text(json.dumps({"job": job, "shots": shots}), encoding="utf-8")
@@ -169,7 +193,27 @@ def _spawn(job: dict[str, Any], shots: list[Any], work: Path, index: int) -> Non
         raise RuntimeError(f"dựng cảnh quay lỗi (mã {code}): {err}")
 
 
-def _render_all(job: dict[str, Any], shots: list[dict[str, Any]], work: Path) -> list[Path]:
+def _rescue(job: dict[str, Any], todo: list[Any], work: Path) -> tuple[dict[str, Path], list[int]]:
+    """Cảnh hỏng được dựng lại riêng từng cảnh; vẫn hỏng thì bỏ hành động, giữ lời và hình.
+
+    Bản đã bỏ bớt không vào kho đệm, để lần sau vẫn thử dựng đầy đủ."""
+    simple = {**job, "lines": [{**x, "act": None} for x in job["lines"]]}
+    changed: list[int] = []
+    swap: dict[str, Path] = {}
+    for i, (shot, out) in enumerate(x for x in todo if not Path(x[1]).is_file()):
+        try:
+            _spawn(job, [(shot, out)], work, 100 + i)
+        except RuntimeError:
+            plain = {**shot, "kind": "two" if shot["kind"] == "action" else shot["kind"]}
+            swap[out] = work / f"plain{i}.mp4"
+            _spawn(simple, [(plain, str(swap[out]))], work, 200 + i)
+            changed.append(int(shot.get("number", 0)))
+    return swap, changed
+
+
+def _render_all(
+    job: dict[str, Any], shots: list[dict[str, Any]], work: Path, process: str = ""
+) -> tuple[list[Path], list[int]]:
     cache = _cache()
     files = [cache / f"{_key(job, s)}.mp4" for s in shots]
     todo = [(s, str(f)) for s, f in zip(shots, files, strict=True) if not f.is_file()]
@@ -177,13 +221,26 @@ def _render_all(job: dict[str, Any], shots: list[dict[str, Any]], work: Path) ->
     groups: list[list[Any]] = [[] for _ in range(min(_WORKERS, len(todo)))]
     for item in todo:  # chia đều theo số khung hình
         min(groups, key=lambda g: sum(x[0]["frames"] for x in g)).append(item)
-    if groups:
-        with ThreadPoolExecutor(max_workers=len(groups)) as pool:
-            list(pool.map(lambda x: _spawn(job, x[1], work, x[0]), enumerate(groups)))
-    return files
+    if not groups:
+        return files, []
+    total = len({str(f) for f in files})
+    started = time.time()
+    with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+        running = [pool.submit(_spawn, job, g, work, i) for i, g in enumerate(groups)]
+        while not all(r.done() for r in running):
+            done = sum(f.is_file() for f in set(files))
+            _note(process, done=done, total=total, new=len(todo), seconds=time.time() - started)
+            time.sleep(0.7)
+    failed = [r for r in running if r.exception() is not None]
+    swap, changed = _rescue(job, todo, work) if failed else ({}, [])
+    files = [swap.get(str(f), f) for f in files]
+    _note(process, done=total, total=total, new=len(todo), seconds=time.time() - started)
+    return files, changed
 
 
-def produce(payload: dict[str, Any]) -> dict[str, Any]:
+def produce(  # noqa: PLR0915 — một dây chuyền thẳng từ kịch bản tới file
+    payload: dict[str, Any], process: str = ""
+) -> dict[str, Any]:
     ffmpeg = mc.find_tool("ffmpeg")
     if ffmpeg is None:
         raise RuntimeError("Chưa có ffmpeg")
@@ -192,8 +249,16 @@ def produce(payload: dict[str, Any]) -> dict[str, Any]:
     total = round(float(payload["seconds"]) * FPS) / FPS
     preview = bool(payload.get("preview"))
     width, height = _SIZES[payload.get("aspect") or "16:9"]
+    if payload.get("quality") == 720:
+        width, height = width * 2 // 3, height * 2 // 3
     if preview:
         width, height = width // 2, height // 2
+    whole = (width, height)
+    listed = (payload.get("captions") or {}).get("look") == "full" and payload.get(
+        "subtitles", True
+    )
+    if listed:  # hình chỉ chiếm một phần khung, phần còn lại là bảng lời thoại
+        width, height = transcript.windows(width, height)[0]
     work = mc.new_work_dir()
     lines = [dict(x) for x in payload["lines"]]
     language = str(payload.get("language") or "vi")
@@ -207,7 +272,7 @@ def produce(payload: dict[str, Any]) -> dict[str, Any]:
     job = {
         "style": payload.get("style") or "anime",
         "energy": payload.get("energy") or 1.0,
-        "subtitles": payload.get("subtitles", True),
+        "subtitles": payload.get("subtitles", True) and not listed,
         "captions": captions,
         "language": language,
         "cards": payload.get("cards") or [],
@@ -220,12 +285,18 @@ def produce(payload: dict[str, Any]) -> dict[str, Any]:
         "fps": 15 if preview else FPS,
     }
     shots = snap(payload["shots"], total)
-    files = _render_all(job, shots, work)
+    shots = [{**s, "number": i + 1} for i, s in enumerate(shots)]
+    files, changed = _render_all(job, shots, work, process)
     listing = work / "shots.txt"
     listing.write_text("".join(f"file '{f.as_posix()}'\n" for f in files), encoding="utf-8")
     sound_path = _soundtrack(ffmpeg, payload, voices, total, work)
     final = work / "hoat-hinh.mp4"
     cmd = [ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing)]
+    if listed:
+        joined = work / "ghep.mp4"
+        transcript.render(ffmpeg, job, lines, listing, joined, whole, total, int(job["fps"]))
+        cmd = [ffmpeg, "-y", "-v", "error", "-i", str(joined)]
+        width, height = whole
     cmd += ["-i", str(sound_path), "-map", "0:v", "-map", "1:a", "-c:v", "copy"]
     cmd += ["-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "192k"]
     cmd += ["-movflags", "+faststart", "-t", f"{total:.3f}", str(final)]
@@ -241,7 +312,7 @@ def produce(payload: dict[str, Any]) -> dict[str, Any]:
         "path": str(final),
         "srt_path": str(srt),
         "duration_sec": round(total, 2),
-        "qc": report,
+        "qc": {**report, "simplified": changed},
     }
 
 
@@ -255,6 +326,7 @@ def _with_people(
         inside = [x for x in lines if scene["start"] <= x["start"] < scene["end"]]
         here = {x["speaker"] for x in inside} | {x.get("to") for x in inside}
         here |= {n for x in inside for n in x.get("shows") or []}
+        here |= {(x.get("act") or {}).get(k) for x in inside for k in ("character", "target")}
         out.append({**scene, "people": [n for n in order if n in here]})
     return out
 
@@ -279,6 +351,8 @@ def _soundtrack(
         i = int(at * audio.SR)
         piece = sound[: max(0, len(track) - i)]
         track[i : i + len(piece)] += piece * (0.8 * gain / peak if peak > 0 else 1.0)
+    if payload.get("sounds", True):
+        track += foley.track(payload["lines"], len(track))
     mixed, _voice = audio.mix(total, [(0.0, track)], [], bed, 3)
     path = work / "mix.wav"
     audio.write_wav(path, mixed)

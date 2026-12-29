@@ -7,14 +7,31 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from agents.dialogue import casting, parse, scriptwriter, writer
+from agents.dialogue import actions, audit, casting, director, parse, scriptwriter, writer
 from agents.dialogue.forms import DEFAULT_FORM, FORMS, form_of
 from agents.dialogue.language import LANGUAGES, detect, fits
 from agents.dialogue.themes import DEFAULT_STYLE, theme_of
 from sdk.agent import AgentError
 from sdk.provider import ErrorCode
 
+_KEEP = 5  # số bản dịch cũ giữ cho mỗi lời
 Progress = Callable[[float, str], Awaitable[None]]
+
+
+def settle_acts(script: dict[str, Any], style: str) -> list[str]:
+    """Mọi hành động thành hành động dựng được; trả lời báo cho những chỗ phải thay hay bỏ."""
+    notes = []
+    starts = sorted(p["from_line"] for p in script["places"]) or [1]
+    for line in script["lines"]:
+        first = max((s for s in starts if s <= line["n"]), default=1)
+        until = min((s for s in starts if s > line["n"]), default=len(script["lines"]) + 1)
+        here = [x for x in script["lines"] if first <= x["n"] < until]
+        people = director.visible(here)
+        act, note = actions.resolve(line.get("act"), line["speaker"], people, style != "anime3d")
+        line["act"] = act
+        if note:
+            notes.append(f"Lời {line['n']}: {note}")
+    return notes
 
 
 class Scribe:
@@ -31,6 +48,7 @@ class Scribe:
         self._ask, self._progress, self._outside = ask, progress, outside
         self._settings = settings
         self.notes: list[str] = []
+        self._written = "vi"
         key = str(settings.get("form") or DEFAULT_FORM)
         self.form_key = key if key in FORMS else DEFAULT_FORM
         self.form = form_of(key)
@@ -56,11 +74,12 @@ class Scribe:
             # kịch bản luôn viết bằng tiếng Việt trước để người dùng đọc và soát được
             script, written = await self._from_content(text), "vi"
         target = "" if written == self.language else self.language
+        self._written = written
         await self._fill(script, target, acting=self.form_key == DEFAULT_FORM)
         if target:
             await self._translate_cards(script)
+        self.notes += settle_acts(script, str(self._settings.get("style") or DEFAULT_STYLE))
         casting.cast_voices(script["characters"], self.language, self.form)
-        self._look_note(script["characters"])
         for line in script["lines"]:
             line["subtitle"] = line["spoken"]
         return script | {
@@ -72,20 +91,14 @@ class Scribe:
             "translated": bool(target),
         }
 
-    def _look_note(self, people: list[dict[str, Any]]) -> None:
-        old = [p["name"] for p in people if p["age"] == "elder" and not p.get("offscreen")]
-        if old and str(self._settings.get("style") or DEFAULT_STYLE) == "anime3d":
-            self.notes.append(
-                f"Kho 3D chưa có mẫu người lớn tuổi: {', '.join(old)} sẽ có tóc bạc nhưng mặt trẻ. "
-                "Chọn phong cách 2D nếu cần đúng tuổi"
-            )
-
     async def retranslate(self, script: dict[str, Any]) -> dict[str, Any]:
         """Dịch lại đúng những lời người dùng vừa sửa bản gốc, không đụng lời khác."""
         written = str(script.get("script_language") or "vi")
         stale = [x for x in script["lines"] if x.pop("stale", False)]
         target = "" if written == self.language else self.language
-        for line in stale:
+        for line in stale:  # giữ lại các bản dịch trước để người dùng quay lại được
+            if line.get("spoken"):
+                line["history"] = [*(line.get("history") or []), line["spoken"]][-_KEEP:]
             line["spoken"] = line["back"] = ""
         if stale:
             await self._fill({**script, "lines": stale}, target, acting=False)
@@ -180,7 +193,9 @@ class Scribe:
                 f"Đang {'dịch' if target else 'biên tập'} lời {start + 1}/{len(lines)}",
             )
             missing = batch
-            for _attempt in range(3):
+            if target and not self._outside():
+                missing = await self._one_by_one(batch, script, target, names)
+            for _attempt in range(3 if self._outside() or not target else 0):
                 ask = writer.lines_prompt(missing, script, target, self.theme)
                 data = await self._ask(ask, schema, 130 * len(missing) + 200, writer.SYSTEM)
                 missing = writer.apply_lines(missing, data, target, names)
@@ -200,8 +215,35 @@ class Scribe:
                     writer.SYSTEM,
                 )
                 writer.apply_fixes(batch, fixes, target, names)
+        if target:
+            wrong = audit.review(lines, names)
+            if wrong and len(lines) == len(script["lines"]):
+                self.notes.append(f"{wrong} lời có số liệu, tên hoặc độ dài cần bạn soát lại")
         if acting and not self._outside():
             writer.second_guess(lines)
+
+    async def _one_by_one(
+        self, batch: list[dict[str, Any]], script: dict[str, Any], target: str, names: list[str]
+    ) -> list[dict[str, Any]]:
+        """Mô hình trên máy dịch từng câu rồi tự dịch ngược; trả những câu chưa dịch được."""
+        source = str(script.get("script_language") or self._written)
+        missing = []
+        for line in batch:
+            who = "" if line.get("offscreen") else line["speaker"]
+            for _attempt in range(2):
+                ask = writer.one_prompt(line["original"], source, target, who)
+                got = await self._ask(ask, writer.ONE_SCHEMA, 260, writer.ONE_SYSTEM)
+                text = " ".join(str(got.get("translation") or "").split())
+                if fits(text, target, names):
+                    line["spoken"] = line["translated"] = text
+                    break
+            else:
+                missing.append(line)
+                continue
+            back = writer.one_prompt(line["spoken"], target, "vi")
+            got = await self._ask(back, writer.ONE_SCHEMA, 260, writer.ONE_SYSTEM)
+            line["back"] = " ".join(str(got.get("translation") or "").split())
+        return missing
 
     async def _translate_cards(self, script: dict[str, Any]) -> None:
         found = [script["title"], *scriptwriter.card_strings(script)]

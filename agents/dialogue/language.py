@@ -55,6 +55,8 @@ def detect(text: str) -> str:
 
 def fits(text: str, language: str, names: list[str]) -> bool:
     """Chữ này đúng là ngôn ngữ đích: có chữ của tiếng đó, không sót tiếng Việt (trừ tên riêng)."""
+    if not any(c.isalnum() for c in text):  # chữ rỗng không phải là một bản dịch
+        return False
     for name in names:
         text = text.replace(name, "")
     if language != "vi" and VIETNAMESE.search(text):

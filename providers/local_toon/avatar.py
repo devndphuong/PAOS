@@ -14,15 +14,23 @@ from typing import Any
 
 import numpy as np
 
-from providers.local_toon.acting import REST, Pose
+from providers.local_toon.acting import REST, Pose, smooth
+from providers.local_toon.blocking import State
 
 _TYPES = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+_HOLD = (112.0, 640.0)  # tay cầm đồ ở ngang bụng
 _FLIP = np.diag([-1.0, 1.0, -1.0])
 _FINGERS = ("Index", "Middle", "Ring", "Little")
 _JOINTS = ("Proximal", "Intermediate", "Distal")
 # độ gập ngón (độ) theo kiểu bàn tay: ngón trỏ, các ngón còn lại, ngón cái
-_CURL = {"rest": (22, 30, 26), "open": (4, 9, 2), "fist": (72, 78, 38), "point": (2, 78, 38)}
+_CURL = {
+    "rest": (22, 30, 26),
+    "open": (4, 9, 2),
+    "fist": (72, 78, 38),
+    "point": (2, 78, 38),
+    "grip": (58, 62, 30),
+}
 # nét mặt -> (nhóm mắt, nhóm mày, nhóm miệng, độ mạnh)
 _MOOD = {
     "happy": ("Joy", "Joy", "Joy", 0.45), "laugh": ("Joy", "Joy", "Joy", 1.0),
@@ -46,6 +54,19 @@ def rot(axis: str, angle: float) -> Any:
 
 def _unit(v: Any) -> Any:
     return v / max(1e-9, float(np.linalg.norm(v)))
+
+
+def _aim(rest: Any, way: Any, pole: Any) -> Any:
+    """Phép quay đưa một khúc chân từ hướng gốc `rest` về `way`, đầu gối chĩa về `pole`."""
+    a = _unit(rest)
+    front = np.array([0.0, 0.0, 1.0])
+    b = _unit(front - a * float(front @ a))
+    pole = _unit(pole - way * float(pole @ way))
+    return np.stack([way, pole, np.cross(way, pole)], 1) @ np.stack([a, b, np.cross(a, b)], 1).T
+
+
+def _mix2(a: tuple[float, float], b: tuple[float, float], k: float) -> tuple[float, float]:
+    return a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k
 
 
 def _from_quat(q: list[float]) -> Any:
@@ -221,6 +242,19 @@ class Avatar:
             np.linalg.norm(rest[model.bone["leftHand"]] - rest[model.bone["leftLowerArm"]])
         )
         self.face_y = self.head_y + 0.075
+        hip, knee, ankle = (
+            rest[model.bone["left" + x]] for x in ("UpperLeg", "LowerLeg", "Foot")
+        ) if "leftFoot" in model.bone else (np.zeros(3),) * 3  # fmt: skip
+        self.thigh, self.shin = (
+            float(np.linalg.norm(knee - hip)),
+            float(np.linalg.norm(ankle - knee)),
+        )
+        self.hip_y, self.ankle_y = float(hip[1]), float(ankle[1])
+        self.droop = 0.0  # mí mắt sụp
+        self.fit: Any = None
+        self.stoop = 0.0  # lưng còng của người lớn tuổi
+        self.state = State(x=x)
+        self.reach: dict[str, tuple[Any, float]] = {}  # tay -> (điểm trong thế giới, mức)
         self.tall = self.head_y * size  # cao tới cổ sau khi thu nhỏ, để đặt khung hình
 
     def reset(self) -> None:
@@ -253,34 +287,67 @@ class Avatar:
             turn = turn @ self.local[n]
         return turn, at
 
-    def pose(self, pose: Pose, dt: float, yaw: float) -> None:
-        """`yaw`: thân quay bao nhiêu về phía người đối diện (radian, theo hướng pose.turn)."""
+    def pose(  # noqa: PLR0915 — đặt từng khúc xương từ gốc ra ngọn
+        self, pose: Pose, dt: float, yaw: float, state: State | None = None
+    ) -> None:
+        """`yaw`: thân quay bao nhiêu về phía người đối diện (radian, theo hướng pose.turn).
+        `state`: đang đứng đâu, đi, ngồi, cầm gì."""
+        now = state or State(x=self.x)
+        self.state = now
         side = self._ease("turn", pose.turn / 0.75, dt, 0.16)
         look = self._ease("gaze", pose.gaze, dt, 0.05) * 1.4
-        self._root_turn = rot("y", yaw * side)
-        self._root_at = np.array([self.x + pose.sway * 0.0011, pose.hop * 0.0011, 0.0])
+        side *= 1 - now.turning
+        facing = yaw * side + math.radians(78) * now.heading * now.turning
+        self._root_turn = rot("y", facing)
+        stand = 1 - max(now.sit, now.lie)
+        bob = 0.022 * now.gait * abs(math.sin(now.phase)) * (1.6 if now.run else 1.0)
+        sink = now.sit * max(0.0, self.hip_y - 0.5) + now.crouch * 0.34 - bob
+        x = now.x + pose.sway * 0.0011 * (0.3 + 0.7 * stand)
+        self._root_at = np.array([x, pose.hop * 0.0011 * stand + now.hop - sink, 0.0])
+        if now.sit > 0:  # lùi vào ghế
+            self._root_at -= self._root_turn @ np.array([0.0, 0.0, 0.3 * now.sit])
+        if now.lie > 0:  # nằm ngửa trên giường, đầu về phía sau hướng nhìn
+            along = 1.0 if pose.facing > 0 else -1.0
+            flat = rot("y", along * math.pi / 2) @ rot("x", -math.pi / 2 * now.lie)
+            k = smooth(now.lie)
+            self._root_turn = flat if k > 0.02 else self._root_turn
+            self._root_at = np.array([x + along * 0.8 * k, 0.56 * k, 0.0])
         drop = self._ease("drop", pose.nod, dt, 0.05)
-        lean = pose.lean * 1.6 + 0.05 * drop
+        lean = pose.lean * 1.6 + 0.05 * drop + self.stoop
+        lean += now.crouch * 0.4 + now.gait * (0.2 if now.run else 0.05) * (-1 if now.back else 1)
         sway = pose.sway * 0.0028
-        self._set("hips", rot("z", sway))
+        self._set("hips", rot("z", sway) @ rot("x", 0.4 * now.crouch))
         self._set("spine", rot("x", lean * 0.6) @ rot("z", -sway * 1.6))
         self._set("chest", rot("x", lean * 0.4 - 0.012 * pose.breath))
         self._set("upperChest", rot("x", -0.01 * pose.breath) @ rot("y", 0.10 * side))
+        drop -= (self.stoop + 0.45 * now.crouch) * 3.2  # lưng cúi mà mắt vẫn nhìn thẳng
         head = rot("y", 0.07 * side) @ rot("x", 0.13 * drop) @ rot("z", -0.55 * pose.roll)
         self._set("neck", head)
         self._set("head", head)
         eyes = rot("y", 0.10 * look) @ rot("x", 0.05 * max(0.0, drop))
         self._set("leftEye", eyes)
         self._set("rightEye", eyes)
+        self._legs(now)
         near = "left" if pose.facing > 0 else "right"
+        self.near = near
         for hand in ("left", "right"):
             mine = hand == near
             goal = pose.near if mine else pose.far
             raised = pose.hand == "open" and goal[1] > 500
             kind = pose.hand if mine or raised else "rest"
+            if now.prop:  # tay gần cầm đồ, cử chỉ nhường cho tay kia
+                goal = _mix2(REST, _HOLD, now.lift) if mine else pose.near
+                kind = "grip" if mine else pose.hand
+            if self.stoop and not mine and goal == REST and stand > 0.5:  # tay chống gậy
+                goal, kind = (150.0, 560.0), "grip"
+            if now.lie > 0.5 or (now.sit > 0.5 and goal == REST):
+                goal, kind = ((96.0, 540.0), "rest") if now.sit > 0.5 else (REST, "rest")
             self._shrug(hand, goal)
             self._arm(hand, goal, kind, pose)
-            self._hand(hand, kind if goal[1] > 500 else "rest", dt)
+            busy = hand in self.reach and self.reach[hand][1] > 0.4
+            self._hand(
+                hand, "open" if busy and not now.prop else kind if goal[1] > 500 else "rest", dt
+            )
         self._face(pose, dt)
         self._solve(dt)
 
@@ -309,16 +376,25 @@ class Avatar:
         width = across * scale * (1.12 - 0.12 * lift) + 0.02
         return np.array([sign * width, y, out])
 
-    def _arm(self, hand: str, goal: tuple[float, float], kind: str, pose: Pose) -> None:
+    def _arm(  # noqa: PLR0915 — giải khuỷu tay rồi xoay từng khúc
+        self, hand: str, goal: tuple[float, float], kind: str, pose: Pose
+    ) -> None:
         sign = 1.0 if hand == "left" else -1.0
         parent, _ = self._chain(f"{hand}Shoulder")
         _, start = self._chain(f"{hand}UpperArm")
         body, _ = self._chain("chest")
         frame = body @ _FLIP  # hệ thân: +Z trước mặt, +X tay trái
         aim = self._target(hand, goal)
+        if goal == REST and self.state.gait > 0:  # tay đánh ngược nhịp chân
+            beat = math.sin(self.state.phase + (0 if hand == "left" else math.pi) + math.pi / 2)
+            swing = (0.26 if self.state.run else 0.15) * self.state.gait
+            aim = aim + np.array([0.0, 0.16 * self.state.gait * self.state.run, -swing * beat])
         spine = self._root_at + self._root_turn @ np.array([0.0, 0.0, 0.0])
         wrist = spine + self._root_turn @ np.array([0.0, aim[1], 0.0])
         wrist = wrist + frame @ np.array([aim[0], 0.0, aim[2]])
+        point, k = self.reach.get(hand, (wrist, 0.0))
+        if k > 0:  # với tới một điểm thật: tay bạn diễn, tay nắm cửa, đồ dưới đất
+            wrist = wrist * (1 - k) + self._unscaled(point) * k
         way = wrist - start
         far = min(float(np.linalg.norm(way)), (self.upper + self.fore) * 0.985)
         far = max(far, abs(self.upper - self.fore) + 0.06)
@@ -358,6 +434,71 @@ class Avatar:
         rest = np.array([[sign, 0, 0], [0, 0, -1.0], [0, sign, 0]]).T
         return np.stack([way, pole, np.cross(way, pole)], 1) @ rest.T
 
+    def _unscaled(self, point: Any) -> Any:
+        """Điểm trong sân khấu -> hệ chưa thu nhỏ theo tuổi."""
+        origin = np.array([self.state.x, 0.0, 0.0])
+        return (np.asarray(point, float) - origin) / self.size + origin
+
+    def _legs(self, now: State) -> None:
+        """Hai chân tới đúng chỗ đặt bàn chân: đứng yên, bước, chạy, ngồi, khuỵu gối."""
+        if "leftFoot" not in self.model.bone or now.lie > 0.5:
+            for side in ("left", "right"):
+                for part in ("UpperLeg", "LowerLeg", "Foot"):
+                    self._set(side + part, np.eye(3))
+            return
+        ground = np.array([self._root_at[0], now.hop, 0.0])
+        frame = self._root_turn
+        parent, _ = self._chain("hips")
+        reach, high = (0.36, 0.17) if now.run else (0.2, 0.085)
+        for side, start in (("left", 0.0), ("right", math.pi)):
+            sign = 1.0 if side == "left" else -1.0
+            beat = now.phase + start
+            step = reach * math.cos(beat) * now.gait * (-1 if now.back else 1)
+            lift = max(0.0, -math.sin(beat)) * now.gait
+            ankle = self.ankle_y + high * lift + 0.05 * now.crouch
+            ahead = step + 0.4 * now.sit + 0.05 * now.crouch * sign
+            wide = 0.05 + 0.03 * now.sit + 0.03 * now.crouch
+            foot = ground + frame @ np.array([sign * wide, 0.0, ahead]) + np.array([0, ankle, 0])
+            _, hip = self._chain(side + "UpperLeg")
+            knee = frame @ np.array([sign * 0.12, 0.1, 1.0])
+            self._leg(side, parent, hip, foot, knee)
+            tip = 0.75 * lift * (1 if now.run else 0.6) + 0.25 * now.crouch
+            lower, _ = self._chain(side + "LowerLeg")
+            node = self.model.bone[side + "Foot"]
+            self.local[node] = lower.T @ (frame @ rot("x", tip) @ _FLIP)
+
+    def _leg(self, side: str, parent: Any, hip: Any, foot: Any, knee: Any) -> None:
+        way = foot - hip
+        far = min(float(np.linalg.norm(way)), (self.thigh + self.shin) * 0.998)
+        way = _unit(way)
+        pole = _unit(knee - way * float(knee @ way))
+        cos = (self.thigh**2 + far**2 - self.shin**2) / (2 * self.thigh * max(far, 0.05))
+        bend = math.acos(max(-1.0, min(1.0, cos)))
+        first = math.cos(bend) * way + math.sin(bend) * pole
+        second = _unit(hip + way * far - (hip + first * self.thigh))
+        names = [self.model.bone[side + x] for x in ("UpperLeg", "LowerLeg", "Foot")]
+        rest = self.model.rest
+        upper = _aim(_FLIP @ (rest[names[1]] - rest[names[0]]), first, pole)
+        lower = _aim(_FLIP @ (rest[names[2]] - rest[names[1]]), second, pole)
+        self.local[names[0]] = parent.T @ (upper @ _FLIP)
+        self.local[names[1]] = (upper @ _FLIP).T @ (lower @ _FLIP)
+
+    def face_anchor(self) -> Any:
+        """Chỗ gắn kính: ngay trước hai mắt, quay theo đầu."""
+        head = self.model.bone["head"]
+        flip = np.eye(4)
+        flip[:3, :3] = _FLIP
+        eye = _FLIP @ (self.model.rest[self.model.bone["leftEye"]] - self.model.rest[head])
+        flip2 = np.eye(4)
+        flip2[:3, 3] = [0.0, eye[1] - 0.004, eye[2] + 0.088]
+        return self.placed(np.array([head]))[0] @ flip @ flip2
+
+    def grip(self, side: str) -> Any:
+        """Chỗ nắm đồ trong lòng bàn tay, theo sân khấu (đã thu nhỏ theo tuổi)."""
+        wrist = self.placed(np.array([self.model.bone[f"{side}Hand"]]))[0]
+        palm = np.array([-0.075 if side == "left" else 0.075, -0.03, 0.0, 1.0])
+        return (wrist @ palm)[:3]
+
     def _hand(self, hand: str, kind: str, dt: float) -> None:
         index, others, thumb = _CURL.get(kind, _CURL["rest"])
         sign = -1.0 if hand == "left" else 1.0
@@ -392,7 +533,7 @@ class Avatar:
         for name, share in shapes.items():
             if name in self.morphs:
                 self.weights[self.morphs[name]] = talk * min(1.0, share)
-        shut = 1 - pose.lids
+        shut = max(1 - pose.lids, self.droop)
         closed = self._soft.get("EYE_Joy", 0.0)
         if "EYE_Close" in self.morphs:
             self.weights[self.morphs["EYE_Close"]] += shut * (1 - closed)
@@ -429,13 +570,20 @@ class Avatar:
         if fresh:
             springs.before = springs.now.copy()
 
+    def wear_on(self, other: Avatar) -> None:
+        """Đặt cả bộ xương này sao cho đầu trùng đầu của `other` (tóc giả)."""
+        mine, theirs = self.model.bone["head"], other.model.bone["head"]
+        self.fit = other.world[theirs] @ np.linalg.inv(self.world[mine])
+        self.state = other.state
+
     def placed(self, joints: Any) -> Any:
         """Ma trận xương để vẽ, đã thu nhỏ theo tuổi quanh chỗ đứng."""
+        world = self.world[joints] if self.fit is None else self.fit @ self.world[joints]
         if self.size == 1.0:
-            return self.world[joints]
+            return world
         shrink = np.diag([self.size, self.size, self.size, 1.0])
-        shrink[0, 3] = self.x * (1 - self.size)
-        return shrink @ self.world[joints]
+        shrink[0, 3] = self.state.x * (1 - self.size)
+        return shrink @ world
 
     def at(self, bone: str) -> Any:
         return self.world[self.model.bone[bone], :3, 3]

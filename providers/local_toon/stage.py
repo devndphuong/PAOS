@@ -7,17 +7,20 @@ import math
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 import skia
 
 from providers.local_studio.gfx import ease_in_out, load_rgb, to_skia
 from providers.local_toon.acting import Actor
+from providers.local_toon.blocking import Blocking, State
 from providers.local_toon.boards import Boards
 from providers.local_toon.captions import Captions
 from providers.local_toon.looks import CLOTH, LOOKS, Look, lighter
 from providers.local_toon.rig import Rig
 
 SPACING = 425.0
+METRE = 531.0  # một mét bằng bao nhiêu đơn vị nhân vật 2D
 _SMOOTH = skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kLinear)
 # bề cao khung hình (đơn vị nhân vật) theo cỡ cảnh
 _FRAME = {"close": 430.0, "react": 470.0, "medium": 640.0, "over": 700.0, "two": 700.0}
@@ -53,6 +56,23 @@ def _paper(width: int, height: int) -> Any:
     tint = np.clip(249 + grain * 2.2, 0, 255).astype(np.uint8)
     out = np.dstack([tint, tint, (tint * 0.965).astype(np.uint8)])
     return to_skia(np.ascontiguousarray(out))
+
+
+def _inked(pixels: Any) -> Any:
+    """Tranh nền thành nền vẽ tay: mảng màu phẳng, nét mực quanh vật."""
+    flat = cv2.cvtColor(pixels, cv2.COLOR_RGB2BGR)
+    for _ in range(4):
+        flat = cv2.bilateralFilter(flat, 9, 38, 9)
+    hsv = cv2.cvtColor(flat, cv2.COLOR_BGR2HSV).astype(np.float32)
+    hsv[..., 1] = np.clip(hsv[..., 1] * 1.18, 0, 255)
+    hsv[..., 2] = np.clip(np.round(hsv[..., 2] / 22) * 22 * 1.04 + 6, 0, 255)
+    flat = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB)
+    grey = cv2.medianBlur(cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY), 7)
+    lines = cv2.adaptiveThreshold(
+        grey, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 13, 5
+    )
+    ink = cv2.GaussianBlur(lines, (0, 0), 0.8).astype(np.float32)[..., None] / 255
+    return np.ascontiguousarray((flat * (0.32 + 0.68 * ink)).astype(np.uint8))
 
 
 class Stage:
@@ -91,7 +111,17 @@ class Stage:
                 [n for n in self.job["lines"] if scene["start"] <= n["start"] < scene["end"]]
             )
             actors[name] = actor
-        return {**scene, "actors": actors}
+        metres = {n: a.x / METRE for n, a in actors.items()}
+        inside = [n for n in self.job["lines"] if scene["start"] <= n["start"] < scene["end"]]
+        plan = Blocking(metres, inside, SPACING / METRE, 1.0 + 0.35 * self.look.head)
+        return {**scene, "actors": actors, "blocking": plan}
+
+    def _spot(self, scene: dict[str, Any], name: str, t: float) -> float:
+        """Chỗ đứng lúc t, theo đơn vị nhân vật 2D."""
+        return float(scene["blocking"].state(name, t).x * METRE)
+
+    def _here(self, scene: dict[str, Any], name: str, t: float) -> bool:
+        return bool(scene["blocking"].state(name, t).present)
 
     # --- máy quay ---------------------------------------------------------------------------
     def camera(  # noqa: PLR0912, PLR0915
@@ -101,11 +131,13 @@ class Stage:
         scene = self.scenes[shot["scene"]]
         kind = shot["kind"]
         focus = [n for n in shot["focus"] if n in scene["actors"]] or list(scene["actors"])
-        wide = kind == "wide"
+        wide = kind in ("wide", "action")
+        kind = "wide" if wide else kind
         shown = list(scene["actors"]) if wide else focus
         ratio = self.w / self.h
         if kind in ("wide", "two") and len(shown) > 1:
-            xs = [scene["actors"][n].x for n in shown]
+            xs = [self._spot(scene, n, t) for n in shown if self._here(scene, n, t)]
+            xs = xs or [scene["actors"][n].x for n in shown]
             tops = max(self.rigs[n].top for n in shown)
             cx = (min(xs) + max(xs)) / 2
             margin = (400 if wide else 330) * self.look.head**0.5
@@ -124,12 +156,13 @@ class Stage:
                 tall *= 1.35
             if wide:
                 tall = rig.top * 0.98
-            cx = me.x + me.facing * tall * (0.1 if ratio > 1 else 0.03)
+            here = self._spot(scene, focus[0], t)
+            cx = here + me.facing * tall * (0.1 if ratio > 1 else 0.03)
             if kind == "over" and len(focus) > 1:  # lấy cả vai người nghe
-                cx = me.x + (scene["actors"][focus[1]].x - me.x) * 0.34
+                cx = here + (self._spot(scene, focus[1], t) - here) * 0.34
             cy = -rig.face_height + tall * (0.06 if kind in ("close", "react") else 0.13)
             if kind == "board":
-                cx = me.x + me.facing * tall * (0.24 * ratio if ratio >= 1 else 0.0)
+                cx = here + me.facing * tall * (0.24 * ratio if ratio >= 1 else 0.0)
                 cy -= tall * (0.0 if ratio >= 1 else 0.2)
             if kind in ("medium", "over") and len(focus) > 1:  # người cao hơn không bị cụt đầu
                 highest = max(self.rigs[n].top for n in focus)
@@ -156,7 +189,8 @@ class Stage:
         if key not in self.images:
             path = Path(str(place.get("image") or ""))
             if path.is_file():
-                image = to_skia(load_rgb(path, 1600))
+                pixels = load_rgb(path, 1600)
+                image = to_skia(_inked(pixels) if self.look.old else pixels)
             else:
                 tone = next(iter(self.colors.values()))
                 image = _built_in(max(960, self.w // 2), max(540, self.h // 2), tone)
@@ -247,14 +281,32 @@ class Stage:
         c.translate(-cx, -cy)
         actors = self.scenes[shot["scene"]]["actors"]
         half = tall * self.w / self.h / 2 + 260
+        plan = self.scenes[shot["scene"]]["blocking"]
+        for item in plan.sets:
+            if item["kind"] == "door":
+                self._door(item, plan.door(item, t))
         speaker = shot["focus"][0] if shot["focus"] else ""
         for name in sorted(actors, key=lambda n: n == speaker):  # người nói đứng trước
             actor = actors[name]
+            now: State = self.scenes[shot["scene"]]["blocking"].state(name, acted)
+            spot = now.x * METRE
             alone = shot["kind"] in ("close", "react", "board") and name != speaker
-            if abs(actor.x - cx) < half and not alone:  # cận mặt chỉ có một người
-                self.rigs[name].draw(c, actor.pose(acted), actor.x)
+            if now.present and abs(spot - cx) < half and not alone:  # cận mặt chỉ có một người
+                self.rigs[name].draw(c, actor.pose(acted), spot, now)
         c.restore()
         self._finish(shot, t)
+
+    def _door(self, item: dict[str, Any], opened: float) -> None:
+        """Cửa vẽ phẳng: cánh hẹp lại khi mở ra như nhìn nghiêng."""
+        rig = next(iter(self.rigs.values()))
+        rig.c = self.c
+        x = (item["x"] + item["side"] * 0.42) * METRE
+        rig._thing("frame", x, 0)
+        self.c.save()
+        self.c.translate(x + 0.4 * METRE * item["side"], 0)
+        self.c.scale(-item["side"] * max(0.14, math.cos(math.radians(82) * opened)), 1)
+        rig._thing("door", 0, 0)
+        self.c.restore()
 
     def _noise(self, shader: Any) -> Any:
         if ("noise", 0) not in self.images:

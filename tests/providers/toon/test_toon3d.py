@@ -120,25 +120,47 @@ def test_mouth_shapes_and_blinks_drive_the_face(avatar: Avatar) -> None:
     assert avatar.weights[avatar.morphs["EYE_Close"]] == pytest.approx(1.0, abs=0.01)
 
 
-def _person(name: str, gender: str, hair: str, color: str) -> dict[str, Any]:
-    look = {"hair": hair, "hair_color": color}
-    return {"name": name, "gender": gender, "age": "adult", "look": look}
+def _person(name: str, gender: str, hair: str, color: str, age: str = "adult") -> dict[str, Any]:
+    look = {"hair": hair, "hair_color": color, "outfit": "shirt", "outfit_color": "blue"}
+    return {"name": name, "gender": gender, "age": age, "look": look}
 
 
-def test_people_get_different_bodies_or_different_colours() -> None:
-    people = [_person("Lan", "female", "long", "black"), _person("Hoa", "female", "long", "black"),
-              _person("Minh", "male", "short", "black"), _person("Nam", "male", "short", "black"),
-              _person("Tú", "male", "short", "brown")]  # fmt: skip
-    chosen = cast3d.choose(people)
-    looks = {(file, tuple(sorted(paint.items()))) for file, paint in chosen.values()}
-    assert len(looks) == len(people)
-    assert chosen["Lan"][0] == "Sendagaya_Shino"
-    assert chosen["Minh"][0] == "HairSample_Male"
+def _seen(chosen: dict[str, tuple[str, dict[str, Any]]]) -> set[tuple[Any, ...]]:
+    return {(file, p.get("wig"), p.get("hair")) for file, p in chosen.values()}
 
 
-def test_grown_ups_never_get_the_child_like_body() -> None:
-    lan = _person("Lan", "female", "short", "brown")
-    file, paint = cast3d.choose([lan])["Lan"]
-    assert file != "Vivi"
-    assert "hair" in paint  # vẫn đúng màu tóc của vai
-    assert cast3d.choose([{**lan, "age": "child"}])["Lan"][0] == "Vivi"
+def test_five_people_with_the_same_profile_still_look_different() -> None:
+    for gender in ("female", "male"):
+        people = [_person(n, gender, "long", "black") for n in "ABCDE"]
+        assert len(_seen(cast3d.choose(people))) == 5
+
+
+def test_the_same_profile_is_always_the_same_person() -> None:
+    lan = _person("Lan", "female", "bob", "brown")
+    assert cast3d.choose([lan]) == cast3d.choose([dict(lan)])
+
+
+def test_bodies_fit_the_age() -> None:
+    for gender in ("female", "male"):
+        for age in ("child", "teen", "adult", "elder"):
+            file, paint = cast3d.choose([_person("X", gender, "short", "black", age)])["X"]
+            extra = next(x for x in cast3d.CAST if x.file == file)
+            assert age in extra.ages
+            assert ("face" in paint) == (age == "elder")  # nếp nhăn chỉ cho người già
+    _file, paint = cast3d.choose([_person("Bà", "female", "bun", "black", "elder")])["Bà"]
+    assert paint["hair"] == cast3d._rgb(cast3d.HAIR["gray"])
+
+
+def test_wrinkles_and_beards_change_the_skin_but_not_its_size() -> None:
+    cv2 = pytest.importorskip("cv2")
+    from providers.local_toon import makeup  # noqa: PLC0415
+
+    skin = np.full((512, 512, 4), 220, np.uint8)
+    old, bearded = (
+        makeup.paint(skin, True, "", (0, 0, 0)),
+        makeup.paint(skin, False, "beard", (0.1, 0.1, 0.1)),
+    )
+    assert old.shape == bearded.shape == skin.shape
+    assert old[355, 210, 0] < old[150, 100, 0]  # rãnh mũi má sậm hơn thái dương
+    assert bearded[430:450, 240:272, 0].mean() < 150 < bearded[250, 256, 0]
+    assert cv2 is not None

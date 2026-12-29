@@ -11,7 +11,9 @@ from typing import Any
 
 import skia
 
+from providers.local_toon import props3d
 from providers.local_toon.acting import Pose
+from providers.local_toon.blocking import State
 from providers.local_toon.looks import CLOTH, EYES, HAIR, SKIN, Look, darker, lighter
 
 _SHOULDER, _HIP, _NECK, _HEAD = 762.0, 470.0, 792.0, 884.0
@@ -58,16 +60,20 @@ class Rig:
         self.head = look.head * {"child": 1.42, "teen": 1.24}.get(self.age, 1.18)
         self.legs = look.body * (0.82 if self.age == "child" else 0.95)
         self.width = 0.9 if self.female or self.age == "child" else 1.0
+        if look.old:  # dáng mập tròn, người lớn tuổi đậm người hơn
+            self.width *= 1.46 if self.age == "elder" else 1.3
         self.c: Any = None
 
     @property
     def face_height(self) -> float:
         """Độ cao tâm khuôn mặt (để máy quay ngắm đúng)."""
-        return (_HEAD * 1.0 - (1 - self.legs) * _SHOULDER + 60 * (self.head - 1)) * self.size
+        return (
+            _HEAD * 1.0 - (1 - self.legs) * _SHOULDER + 60 * (self.head - 1) - 46 * self.look.old
+        ) * self.size
 
     @property
     def top(self) -> float:
-        return self.face_height + 150 * self.head * self.size
+        return self.face_height + (172 if self.look.old else 150) * self.head * self.size
 
     # --- nét cơ bản -------------------------------------------------------------------------
     def _ink(self, color: int) -> int:
@@ -131,7 +137,46 @@ class Rig:
         self.c.drawOval(_rect(x, y, a, b), skia.Paint(Color=color, AntiAlias=True))
 
     # --- cả người ---------------------------------------------------------------------------
-    def draw(self, canvas: Any, pose: Pose, x: float) -> None:
+    def _doing(self, pose: Pose, now: State) -> None:
+        """Việc toàn thân đổi dáng thế nào trong tranh 2D: quay mặt theo hướng đi, cầm, với tay."""
+        if now.turning > 0.5:
+            pose.turn, pose.gaze = 0.9 * now.heading, 0.8 * now.heading
+            swing = 46 * now.gait * math.sin(now.phase)
+            pose.near = (pose.near[0] + swing, pose.near[1] + abs(swing) * 0.3)
+            pose.far = (pose.far[0] - swing, pose.far[1] + abs(swing) * 0.3)
+        pose.hop += now.hop * 531 + 12 * now.gait * abs(math.sin(now.phase))
+        pose.lean += (0.16 if now.run else 0.04) * now.gait * now.heading
+        pose.lean += 0.5 * now.crouch * pose.facing
+        if now.prop:
+            pose.far = pose.near if pose.near[1] > 560 else pose.far
+            pose.near, pose.hand = (118.0, 620.0), "fist"
+        k = float(now.reach.get("k", 0)) if now.reach else 0.0
+        if k > 0.05:
+            low = now.reach["kind"] == "floor"
+            goal = (150.0, 330.0) if low else (238.0, 668.0)
+            pose.near = tuple(a + (b - a) * k for a, b in zip(pose.near, goal, strict=True))  # type: ignore[assignment]
+
+    def _thing(self, name: str, x: float, y: float) -> None:
+        """Đồ vật vẽ phẳng từ chính các khối của bản 3D, nên hai phong cách cùng một món đồ."""
+        parts = sorted(props3d.THINGS[name], key=lambda p: p[1][2])
+        for kind, (cx, cy, _z), (w, h, _d), color in parts:
+            px, py = x + cx * 531, y - cy * 531
+            half = (
+                (w * 265, h * 265)
+                if kind == "box"
+                else (w * 531, h * (265 if kind == "tube" else 531))
+            )
+            path = skia.Path()
+            box = _rect(px, py, *half)
+            if kind == "ball":
+                path.addOval(box)
+            else:
+                path.addRoundRect(box, 5, 5)
+            self.fill(path, 0xFF000000 | color)
+
+    def draw(self, canvas: Any, pose: Pose, x: float, now: State | None = None) -> None:
+        now = now or State()
+        self._doing(pose, now)
         self.c = canvas
         canvas.save()
         canvas.translate(x, 0)
@@ -139,8 +184,11 @@ class Rig:
         self.dot(0, 4, 150 * self.width, 20, 0xFF1A1420, 0.22)
         drop = (1 - self.legs) * _HIP  # chibi: chân ngắn lại, thân thấp xuống
         canvas.translate(0, -pose.hop)
-        self._legs(pose, drop)
-        canvas.translate(0, drop)
+        sink = 190 * now.sit + 150 * now.crouch
+        if now.sit > 0.02:
+            self._thing("chair", 0, 0)
+        self._legs(pose, drop + sink, now)
+        canvas.translate(0, drop + sink)
         canvas.translate(pose.sway, -_HIP)
         canvas.rotate(math.degrees(pose.lean) + pose.sway * 0.08)
         canvas.translate(0, _HIP)
@@ -151,11 +199,18 @@ class Rig:
         self._hair_back(pose)
         self._torso(pose)
         self._arm(pose, pose.far, -pose.facing, "rest" if pose.far[1] < 560 else pose.hand)
+        # đầu to đặt sát vai: tay buông thì vẽ trước đầu, không thì vai áo đè lên cằm
+        under = self.look.old and pose.near[1] < 780
+        if under:
+            self._arm(pose, pose.near, pose.facing, pose.hand)
         self._head(pose)
-        self._arm(pose, pose.near, pose.facing, pose.hand)
+        if not under:
+            self._arm(pose, pose.near, pose.facing, pose.hand)
+        if now.prop:
+            self._thing(now.prop, pose.near[0] * pose.facing, -pose.near[1])
         canvas.restore()
 
-    def _legs(self, pose: Pose, drop: float) -> None:
+    def _legs(self, pose: Pose, drop: float, now: State) -> None:
         hip = -(_HIP - drop) - 12
         long_wear = self.outfit in ("dress", "aodai")
         trousers = {"suit": darker(self.cloth, 0.12), "aodai": 0xFFF4F2EE}.get(
@@ -163,17 +218,27 @@ class Rig:
         )
         for side in (-1, 1):
             foot = 44 * side * self.width
+            beat = now.phase + (0 if side > 0 else math.pi)
+            step = (150 if now.run else 92) * math.cos(beat) * now.gait * now.heading
+            lift = (70 if now.run else 34) * max(0.0, -math.sin(beat)) * now.gait
+            bent = 62 * (now.sit + now.crouch) + lift
+            foot += step + 16 * side * now.sit
             color = self.skin if self.outfit == "dress" else trousers
-            self.limb(
-                [(pose.sway + 34 * side, hip), (foot, -30)], 52 if not long_wear else 34, color
-            )
-            f = pose.facing
+            top = (pose.sway + 34 * side, hip)
+            f = pose.facing if now.turning < 0.5 else (1 if now.heading > 0 else -1)
+            knee = ((top[0] + foot) / 2 + bent * f, (hip - 30 - lift) / 2)
+            joints = [top, knee, (foot, -30 - lift)] if bent > 4 else [top, (foot, -30 - lift)]
+            thick = 1.3 if self.look.old else 1.0
+            self.limb(joints, (52 if not long_wear else 34) * thick, color)
+            self.c.save()
+            self.c.translate(0, -lift)
             shoe = _curve(
                 (foot - 27 * f, 0),
                 (foot - 31 * f, -40, foot + 6 * f, -36),
                 (foot + 42 * f, -28, foot + 42 * f, 0),
             )
             self.fill(shoe, 0xFF3A3440 if self.outfit != "tshirt" else 0xFFF1EEEA)
+            self.c.restore()
 
     def _torso(self, pose: Pose) -> None:
         w = self.width
@@ -367,6 +432,8 @@ class Rig:
         squash = 1 - (1 - self.legs) * 0.55
         c.scale(self.head, self.head / squash)
         c.translate(0, _NECK - pose.breath * 3 / self.head + pose.nod * 9)
+        if self.look.old:  # đầu đặt sát vai, không có cổ dài
+            c.translate(0, 34)
 
     def _hair_back(self, pose: Pose) -> None:
         c = self.c
@@ -375,6 +442,13 @@ class Rig:
         y = -_HEAD
         lag = -pose.sway * 0.8 - pose.turn * 9 + 5 * math.sin(pose.t * 1.6)
         back = darker(self.hair, 0.2)
+        if self.look.old and self.age == "elder" and self.female:  # tóc uốn bồng kiểu bà cụ
+            puff = _oval(lag * 0.3, y - 66, 116, 92)
+            for i in range(9):
+                a = math.pi * (0.94 + 1.12 * i / 8)
+                curl = _oval(112 * math.cos(a) + lag * 0.5, y - 58 + 96 * math.sin(a), 38, 35)
+                puff = skia.Op(puff, curl, skia.PathOp.kUnion_PathOp)
+            self.fill(puff, self.hair, None)
         if self.style == "long":
             self.fill(
                 _curve(
@@ -464,12 +538,15 @@ class Rig:
     def _blush(self, pose: Pose, y: float) -> None:
         for s in (-1, 1):
             x = pose.turn * 25 + s * 57 * (1 + 0.18 * s * pose.turn)
-            tint = pose.face["blush"] * 0.55
+            tint = pose.face["blush"] * (0.3 if self.look.old else 0.55)
             self.dot(x, y + 46 + pose.nod * 7, 21, 11, 0xFFF0776C, tint)
 
     def _face(self, pose: Pose, y: float) -> None:
         cx = pose.turn * 25
         dip = pose.nod * 7
+        if self.look.old:
+            self._old_face(pose, cx, y + dip)
+            return
         for s in (-1, 1):
             # mắt ở phía quay đi hẹp lại: đầu trông có khối
             squeeze = 1 - 0.2 * max(0.0, pose.turn * s)
@@ -497,6 +574,48 @@ class Rig:
                     2.6,
                     darker(self.skin, 0.3),
                     0.6,
+                )
+
+    def _old_face(self, pose: Pose, cx: float, y: float) -> None:
+        """Mặt kiểu phim hoạt hình vẽ tay: hai mắt trứng sát nhau, con ngươi đen, mũi tròn."""
+        ink, f = self.look.ink, pose.face
+        for s in (-1, 1):
+            x = cx + s * 27 * (1 - 0.16 * max(0.0, pose.turn * s))
+            w = 22 * (1 - 0.18 * max(0.0, pose.turn * s))
+            h = 27 * min(1.15, f["eye"])
+            if f["shut"] > 0.5 or pose.emotion == "cry":  # cười tít hoặc nhắm chặt
+                bend = -20 if f["shut"] > 0.5 else 16
+                self.stroke([(x - w * 0.8, y + 2), (x, y + 2 + bend, x + w * 0.8, y + 2)], 6, ink)
+                continue
+            if pose.emotion == "scared":  # nhắm nghiền hình > <
+                self.stroke(
+                    [(x - s * -14, y - 12), (x + s * -10, y + 2), (x - s * -14, y + 16)], 6, ink
+                )
+                continue
+            if pose.lids < 0.3:
+                self.stroke([(x - w * 0.8, y + 4), (x, y + 12, x + w * 0.8, y + 4)], 6, ink)
+                continue
+            self.dot(x, y, w, h, 0xFFFFFFFF)
+            self.c.drawOval(_rect(x, y, w, h), self._pen(ink, 4.6))
+            px = x - s * 5 + pose.gaze * 7 + pose.turn * 2
+            small = 5.4 if pose.emotion == "surprised" else 9.2
+            self.dot(px, y + 4 + f["drop"] * 4, small, small * 1.3, ink)
+            self.dot(px + 2, y + 1 + f["drop"] * 4, 2.2, 2.6, 0xFFFFFFFF)
+            if self.female and self.age != "elder":
+                self.stroke([(x + s * (w - 3), y - 17), (x + s * (w + 9), y - 27)], 4.6, ink)
+        nose = cx * 1.35
+        self.dot(nose, y + 38, 11, 9, darker(self.skin, 0.06))
+        self.c.drawArc(_rect(nose, y + 38, 11, 9), 200, 250, False, self._pen(ink, 3.6))
+        self._mouth(pose, cx * 0.95, y + 68)
+        if self.extra in ("beard", "mustache"):
+            self._beard(pose, cx * 1.1, y + 60, y)
+        if self.age == "elder":
+            for s in (-1, 1):
+                self.stroke(
+                    [(cx + s * 36, y + 46), (cx + s * 50, y + 60, cx + s * 44, y + 78)], 3.4, ink
+                )
+                self.stroke(
+                    [(cx + s * 22, y + 37), (cx + s * 34, y + 43, cx + s * 46, y + 36)], 2.8, ink
                 )
 
     def _eye(self, pose: Pose, x: float, y: float, s: int, squeeze: float) -> None:
@@ -559,9 +678,11 @@ class Rig:
         f = pose.face
         cx = pose.turn * 25
         color = darker(self.hair, 0.15) if self.style != "bald" else 0xFF8C8C94
+        if self.look.old and self.age != "elder":
+            color = self.look.ink
         lift = f["brow"] * 13
         for s in (-1, 1):
-            x = cx + s * 43 * (1 - 0.2 * max(0.0, pose.turn * s))
+            x = cx + s * (30 if self.look.old else 43) * (1 - 0.2 * max(0.0, pose.turn * s))
             inner, outer = f["tilt"] * 12, -f["tilt"] * 5
             base = y - 38 - lift + pose.nod * 6
             # nhướng một bên mày khi suy nghĩ
@@ -586,7 +707,7 @@ class Rig:
         elif pose.emotion == "cry" and opening < 0.3:
             opening = 0.3
         half = 20 + 5 * smile * (1 if smile > 0 else 0.4) + 7 * pose.wide
-        ink = 0xFF6A2B33
+        ink = self.look.ink if self.look.old else 0xFF6A2B33
         if opening < 0.07:
             self.stroke(
                 [(x - half, y - smile * 6), (x, y + smile * 9, x + half, y - smile * 6)], 5, ink
@@ -785,8 +906,13 @@ class Rig:
         cx, dip = pose.turn * 25, pose.nod * 7
         if self.extra == "glasses":
             for s in (-1, 1):
-                x = cx + s * 43 * (1 - 0.2 * max(0.0, pose.turn * s))
-                self.c.drawOval(_rect(x, y + 11 + dip, 34, 33), self._pen(0xFF2C2A36, 5))
+                x = cx + s * (36 if self.look.old else 43) * (1 - 0.2 * max(0.0, pose.turn * s))
+                self.c.drawOval(
+                    _rect(
+                        x, y + (2 if self.look.old else 11) + dip, 34, 36 if self.look.old else 33
+                    ),
+                    self._pen(0xFF2C2A36, 5),
+                )
                 self.stroke([(x + s * 34, y + 8 + dip), (s * 94, y + 4)], 4.5, 0xFF2C2A36)
             self.stroke(
                 [(cx - 9, y + 7 + dip), (cx, y + 1 + dip, cx + 9, y + 7 + dip)], 4.5, 0xFF2C2A36

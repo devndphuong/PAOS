@@ -31,8 +31,8 @@ def _load_model_tag() -> str:
 class OllamaAdapter:
     manifest = load_provider_manifest(_MANIFEST_PATH)
 
-    def __init__(self, base_url: str = "http://localhost:11434") -> None:
-        self._base_url = base_url
+    def __init__(self, base_url: str = "") -> None:
+        self._base_url = base_url or os.environ.get("PAOS_OLLAMA_URL") or "http://localhost:11434"
         self._model = _load_model_tag()
         self._cpu_only = os.environ.get("PAOS_OLLAMA_CPU", "") not in ("", "0")
 

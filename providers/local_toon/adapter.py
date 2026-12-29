@@ -21,11 +21,11 @@ _MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
 _NEEDS = ("skia", "moderngl", "PIL", "cv2", "numpy")
 
 
-def _run(payload: dict[str, Any]) -> dict[str, Any]:
+def _run(payload: dict[str, Any], process: str) -> dict[str, Any]:
     # import trễ: máy thiếu thư viện vẫn nạp được provider, chỉ báo không khỏe
     from providers.local_toon.produce import produce  # noqa: PLC0415
 
-    return produce(payload)
+    return produce(payload, process)
 
 
 class LocalToonAdapter:
@@ -49,7 +49,7 @@ class LocalToonAdapter:
         self, capability: str, payload: dict[str, Any], ctx: CallContext
     ) -> dict[str, Any]:
         try:
-            video = await asyncio.to_thread(_run, payload)
+            video = await asyncio.to_thread(_run, payload, ctx.process_id if ctx else "")
         except Exception as exc:
             raise ProviderError(
                 ErrorCode.INTERNAL,

@@ -114,7 +114,9 @@ def _toon_refs(ask: Any) -> list[str]:
     if not isinstance(settings, dict):
         return []
     music, picture = settings.get("music"), settings.get("picture")
+    places = (project.get("script") or {}).get("places") or []
     refs = [picture, None if music in ("auto", "none") else music]
+    refs += [p.get("picture") for p in places if isinstance(p, dict)]
     return list(dict.fromkeys(str(r) for r in refs if r))
 
 

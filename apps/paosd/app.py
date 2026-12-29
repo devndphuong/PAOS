@@ -31,6 +31,7 @@ from apps.paosd.process_admin import ProcessAdmin
 from apps.paosd.process_routes import register_process_routes
 from apps.paosd.review_routes import register_review_routes
 from apps.paosd.runner import Runner
+from apps.paosd.toon_library import register_library_routes
 from apps.paosd.toon_routes import register_toon_routes
 from apps.paosd.workspace_export import ExportFormatError, WorkspaceExporter
 from kernel import clock
@@ -483,6 +484,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     register_review_routes(app, workspace_root)
     register_chatgpt_routes(app)
     register_toon_routes(app)
+    register_library_routes(app, workspace_root)
     memory_store = MemoryStore(store, events)
     knowledge_store = KnowledgeStore(store, events)
     memory_retriever = MemoryRetriever(store, memory_store, runner.router, knowledge_store)

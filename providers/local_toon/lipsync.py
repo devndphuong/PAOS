@@ -90,6 +90,19 @@ def tokens(
     return out
 
 
+def read_tokens(words: list[dict[str, Any]], language: str) -> list[dict[str, Any]]:
+    """Từ kèm cách đọc (đã tra ở bộ giọng) thành đơn vị phụ đề; khẩu hình theo đúng cách đọc."""
+    out = []
+    for i, word in enumerate(words):
+        low = str(word.get("low") or "")
+        glue = i > 0 and language in ("ja", "zh")
+        out.append(
+            {"w": word["w"], "s": low or sound_of(word["w"]), "glue": glue, "low": low,
+             "parts": word.get("parts") or [[word["w"], ""]]}
+        )  # fmt: skip
+    return out
+
+
 def joined(words: list[dict[str, Any]]) -> str:
     return "".join(("" if i == 0 or w.get("glue") else " ") + w["w"] for i, w in enumerate(words))
 
@@ -108,16 +121,17 @@ def envelope(samples: Any, rate: int) -> Any:
     return np.power(level, 0.75)
 
 
-def words_on_voice(
+def words_on_voice(  # noqa: PLR0917 — một câu: chữ, tiếng, mốc, cách đọc
     text: str,
     level: Any,
     start: float,
     end: float,
     language: str = "vi",
     sounds: list[str] | None = None,
+    read: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Mốc từng từ, chia theo phần CÓ TIẾNG của câu chứ không theo thời gian trôi qua."""
-    words = tokens(text, language, sounds)
+    words = read_tokens(read, language) if read else tokens(text, language, sounds)
     if not words:
         return []
     lo, hi = int(start * RATE), max(int(start * RATE) + 2, int(end * RATE))
@@ -155,6 +169,8 @@ def _seam(before: str, after: dict[str, Any]) -> float:
     return 5.0 if kana and fresh else 0.0
 
 
+# có cách đọc thì mỗi đơn vị là cả một từ, nên một cụm ít đơn vị hơn
+WORD_LIMITS = {"ja": 9, "zh": 8, "ko": 6}
 LIMITS = {"vi": 9, "en": 8, "ko": 7, "ja": 20, "zh": 16}
 
 

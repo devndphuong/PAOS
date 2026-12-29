@@ -18,6 +18,8 @@
     "language": { "enum": ["vi", "en", "ja", "ko", "zh"] },
     "cards": { "type": "array" },
     "preview": { "type": "boolean" },
+    "quality": { "enum": [720, 1080] },
+    "sounds": { "type": "boolean" },
     "characters": { "type": "array", "minItems": 1, "maxItems": 5 },
     "places": { "type": "array", "minItems": 1 },
     "scenes": { "type": "array", "minItems": 1 },

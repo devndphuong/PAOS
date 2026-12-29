@@ -146,6 +146,16 @@ flowchart LR
   F --> G[Video và file phụ đề]
 ```
 
+**Kiểu phụ đề (ADR-0054)**, chọn ở bước 6:
+
+- *Phụ đề trên hình*: từng câu hiện theo tiếng nói.
+- *Hiện tất cả nội dung*: hình một phần khung, toàn bộ lời thoại một phần; từ đang nói được tô sáng, bảng tự
+  cuộn. Khung dọc thì bảng ở dưới, khung ngang thì bảng ở bên phải.
+- Tiếng Nhật có furigana trên chữ Hán và romaji ở dưới; tiếng Trung có pinyin, tiếng Hàn có chữ Latin ở dưới.
+  Dòng tiếng Việt màu vàng. Có thể ẩn cách đọc.
+
+**Hoạt hình truyền thống** là phong cách vẽ tay kiểu phim hoạt hình ngày xưa: nét mực dày, màu phẳng.
+
 ### Nối ChatGPT miễn phí và hội thoại thành hoạt hình (ADR-0051)
 
 **Nối ChatGPT**: Cài đặt → khung ChatGPT → Cài → Đăng nhập (trang chính thức của OpenAI mở ra, bạn tự

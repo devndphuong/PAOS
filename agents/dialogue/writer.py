@@ -9,6 +9,7 @@ import json
 import re
 from typing import Any
 
+from agents.dialogue import actions
 from agents.dialogue.language import LANGUAGES, fits
 from agents.dialogue.themes import theme_of
 
@@ -78,6 +79,20 @@ CAST_SCHEMA = _object(
 )  # fmt: skip
 
 
+ACT_SCHEMA = _object(
+    character=_TEXT,
+    action=_enum((actions.NONE, *actions.ACTS)),
+    target=_TEXT,
+    prop=_enum((actions.NONE, *actions.PROPS)),
+)
+ACT_HELP = (
+    "act = hành động cả thân người mà câu chuyện cần ngay lúc đó (đi vào, đi tới chỗ ai, ngồi, "
+    "nhặt đồ, đưa đồ, ôm...): character là ai làm, target là làm với ai, prop là đồ vật. "
+    "Chỉ dùng khi lời nói hay lời kể có nhắc hoặc hợp lý với mạch truyện, tối đa một phần ba số "
+    "lời; còn lại action = none. Nhân vật đã ngồi thì không ngồi lại. "
+)
+
+
 def lines_schema(translate: bool, acting: bool = True) -> dict[str, Any]:
     fields: dict[str, Any] = {"n": {"type": "integer"}}
     if translate:
@@ -87,6 +102,7 @@ def lines_schema(translate: bool, acting: bool = True) -> dict[str, Any]:
             "emotion": _enum(EMOTIONS),
             "action": _enum(ACTIONS),
             "listener": _enum(EMOTIONS),
+            "act": ACT_SCHEMA,
         }
     return _object(lines=_array(_object(**fields)))
 
@@ -151,7 +167,25 @@ def lines_prompt(
         f"CÁC DÒNG:\n{_numbered(lines)}"
         f"\n\n{task}emotion = cảm xúc người nói theo mạch truyện; action = cử chỉ hợp lời "
         "(talk nếu chỉ nói bình thường); listener = cảm xúc của người đang nghe câu đó. "
+        f"{ACT_HELP}"
         "Trả đủ mọi dòng, đúng số n."
+    )
+
+
+ONE_SCHEMA = _object(translation=_TEXT)
+_PLAIN = {
+    "vi": "Vietnamese", "en": "English", "ja": "Japanese", "zh": "Simplified Chinese",
+    "ko": "Korean",
+}  # fmt: skip
+ONE_SYSTEM = "You are a careful literary translator. Answer with the translation only."
+
+
+def one_prompt(text: str, source: str, target: str, who: str = "") -> str:
+    """Đề bài một câu cho mô hình nhỏ trên máy: khuôn dài thì nó bỏ trống, câu ngắn thì làm được."""
+    voice = f" It is spoken by {who}, who says 'I' about themselves." if who else ""
+    return (
+        f"Translate from {_PLAIN[source]} into natural spoken {_PLAIN[target]}.{voice} "
+        f"Keep every fact, name and number.\n\n{text}"
     )
 
 
@@ -213,9 +247,32 @@ _WEAR = (
 )
 
 
+_KIN = (  # cách gọi trong tên hoặc vai nói rõ tuổi và giới hơn mô hình đoán: (chữ, tuổi, giới)
+    (r"cụ ông|ông (?:nội|ngoại|cụ|lão|già|bà)?", "elder", "male"),
+    (r"cụ bà|bà (?:nội|ngoại|cụ|lão|già)?|cụ", "elder", "female"),
+    (r"bố|cha|ba|chú|bác trai|cậu|thầy|anh", "adult", "male"),
+    (r"mẹ|má|cô|dì|thím|mợ|chị", "adult", "female"),
+    (r"bé trai|cậu bé|thằng bé|cu", "child", "male"),
+    (r"bé gái|cô bé|con bé|bé", "child", "female"),
+)
+
+
+def _kinship(name: str, role: str) -> tuple[str, str]:
+    """(tuổi, giới) suy từ cách gọi, rỗng nếu không rõ. Tên đứng trước vai."""
+    for text in (name.lower(), role.lower()):
+        for words, age, gender in (*_KIN[4:], *_KIN[:4]):
+            if re.match(rf"(?:{words})(?:\s|$)", text.strip() + " "):
+                return age, gender
+    return "", ""
+
+
 def _person(raw: dict[str, Any], index: int, taken: set[str], tints: set[str]) -> dict[str, Any]:
     gender = _pick(raw.get("gender"), ("male", "female"), ("female", "male")[index % 2])
     age = _pick(raw.get("age"), AGES, "adult")
+    called, sex = _kinship(str(raw["name"]), str(raw.get("role") or ""))
+    if called:
+        age = called if called != "adult" or age in ("child", "elder", "teen") else age
+        gender = sex
     hair, tint = _LOOKS[gender][index % 5]
     color = _pick(raw.get("outfit_color"), COLORS, _WEAR[index])
     if color in taken:  # hai người cùng màu áo thì khó phân biệt
@@ -392,6 +449,8 @@ def apply_lines(
         line["emotion"] = _pick(got.get("emotion"), EMOTIONS, line.get("emotion") or guess(line))
         line["action"] = _pick(got.get("action"), ACTIONS, line.get("action") or "talk")
         line["listener"] = _pick(got.get("listener"), EMOTIONS, line.get("listener") or "neutral")
+        if "act" in got:
+            line["act"] = got["act"]
         if not language:  # không dịch: giữ nguyên chữ, không cho máy viết lại
             line["translated"] = line["spoken"] = line["original"]
             continue

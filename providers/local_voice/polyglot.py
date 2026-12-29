@@ -17,7 +17,7 @@ LANGUAGES = {"st": ("en", "ja", "ko"), "kk": ("zh",)}
 _PACKAGES = (
     "supertonic==1.3.1", "misaki==0.9.4", "pypinyin==0.56.0", "jieba==0.42.1", "cn2an",
     "ordered-set", "onnxruntime", "espeakng-loader", "phonemizer-fork",
-    "pypinyin-dict",
+    "pypinyin-dict", "janome==0.6.0",
 )  # fmt: skip
 ZH_VOICES = (
     "zf_001", "zf_003", "zf_017", "zf_022", "zf_028", "zf_044",

@@ -72,6 +72,34 @@ class KokoroChinese:
         return audio, spoken if len(spoken) == len(text) else None
 
 
+DICTIONARY = {}
+
+
+def reading(text, language):
+    """Cách đọc từng từ cho phụ đề; ngôn ngữ không cần thì trả rỗng."""
+    import readings
+
+    if language == "ko":
+        return readings.korean(text)
+    if language == "ja":
+        if "ja" not in DICTIONARY:
+            from janome.tokenizer import Tokenizer
+
+            DICTIONARY["ja"] = Tokenizer()
+        words = readings.japanese(text, list(DICTIONARY["ja"].tokenize(text)))
+    elif language == "zh":
+        import jieba
+        from pypinyin import Style, lazy_pinyin
+
+        def say(word):
+            return "".join(lazy_pinyin(word, style=Style.TONE, errors="ignore"))
+
+        words = readings.chinese(jieba.lcut(text), say)
+    else:
+        return []
+    return readings.tidy(words)
+
+
 MAKERS = {"st": Supertonic, "kk": KokoroChinese}
 LOADED = {}
 
@@ -91,10 +119,16 @@ def speak(job):
     import numpy as np
 
     kind, _, voice = job["voice"].partition(":")
-    if kind not in LOADED:
-        LOADED[kind] = MAKERS[kind]()
-    engine = LOADED[kind]
     for line in job["lines"]:
+        words = reading(line["text"], job["language"])
+        Path(line["out"]).with_suffix(".words.json").write_text(
+            json.dumps(words, ensure_ascii=False), encoding="utf-8"
+        )
+        if Path(line["out"]).is_file():  # đã có tiếng, chỉ thiếu cách đọc
+            continue
+        if kind not in LOADED:
+            LOADED[kind] = MAKERS[kind]()
+        engine = LOADED[kind]
         audio, sounds = engine.say(line["text"], voice, job["language"])
         audio = trim(np.asarray(audio, np.float32), engine.rate)
         pcm = (np.clip(audio, -1, 1) * 32767).astype(np.int16)

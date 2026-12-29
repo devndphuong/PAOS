@@ -7,11 +7,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from agents.dialogue.actions import ACTS
 from agents.dialogue.themes import DEFAULT_STYLE, STYLES, theme_of
 
 STRONG = {"cry", "angry", "surprised", "scared", "sad", "loving", "laugh"}
 LEAD_IN, TAIL = 1.3, 0.9
 _MIN_SHOT = 1.5
+CAMERAS = ("wide", "two", "medium", "close", "over")
 _LONG_LINE = 4.2
 _MAX_TWO_SHOT = 7.0
 IMAGE_SIZES = {"16:9": (896, 512), "9:16": (512, 896), "1:1": (704, 704)}
@@ -22,7 +24,7 @@ def place_prompt(place: dict[str, Any], theme_key: str, style: str) -> str:
     look = " ".join(place["scene_en"].split()[:22])
     return (
         f"{look}, {theme.light_en}, {STYLES.get(style, STYLES[DEFAULT_STYLE])}, "
-        "eye level view, wide shot, horizon, spacious empty scene, no humans"
+        "eye level view, wide shot, horizon, open empty floor in the foreground, no humans"
     )
 
 
@@ -61,9 +63,17 @@ def timeline(
                 scenes[-1]["end"] = round(at, 3)
             scenes.append({"place": starts[line["n"]]["id"], "start": round(at, 3)})
             at += LEAD_IN if len(scenes) == 1 else 1.0
+        act = line.get("act")
+        wait = max(1.05, 0.8 * act["duration"]) if act else 0.0
+        if act and not ACTS[act["action"]].after:  # làm trước rồi mới nói
+            act["start"] = round(at, 3)
+            at += wait
         line["start"] = round(at, 3)
         at += line["seconds"]
         line["end"] = round(at, 3)
+        if act and ACTS[act["action"]].after:
+            act["start"] = round(at + 0.1, 3)
+            at += wait + 0.3
         at += _gap(line, lines[i + 1] if i + 1 < len(lines) else None, pace)
     at += TAIL
     scenes[-1]["end"] = round(at, 3)
@@ -86,6 +96,10 @@ def _line_shots(line: dict[str, Any], start: float, crowd: bool, last: str) -> l
     """Cách quay một lời."""
     me, other = line["speaker"], line["to"]
     length = line["end"] - start
+    if line.get("camera") in CAMERAS:  # người dùng tự chọn góc máy ở storyboard
+        kind = line["camera"] if other or line["camera"] not in ("two", "over") else "medium"
+        return [{"kind": kind, "focus": [me, *([other] if other else [])], "start": start,
+                 "move": "push"}]  # fmt: skip
     strong = line["emotion"] in STRONG
     if not other:
         kind = "close" if strong or last == "medium" else "medium"
@@ -217,20 +231,36 @@ def plan_shots(
         local: list[dict[str, Any]] = [opening]
         for i, line in enumerate(inside):
             begin = line["start"] - 0.12
+            later: dict[str, Any] | None = None
+            act = line.get("act")
+            if act:
+                shown = [act["character"], *([act["target"]] if act["target"] else [])]
+                doing = {"kind": "action", "focus": shown, "start": act["start"] - 0.05}
+                if act["start"] < line["start"]:
+                    local.append({**doing, "move": "hold"})
+                    begin = line["start"] + 0.2  # thấy xong hành động rồi mới cắt sang người nói
+                else:
+                    later = {**doing, "move": "hold"}
             special = _special(line, begin, i)
             if special is not None:
                 same = all(local[-1].get(k) == special.get(k) for k in ("kind", "focus", "card"))
                 if not same or special["kind"] == "scenery":
                     local.append(special)
+                local += [later] if later else []
                 continue
             held = begin - local[-1]["start"]
             pair = {line["speaker"], line["to"]}
-            two = local[-1]["kind"] in ("two", "wide") and pair <= {*local[-1]["focus"], ""}
+            two = local[-1]["kind"] in ("two", "wide", "action") and pair <= {
+                *local[-1]["focus"],
+                "",
+            }
             strong = line["emotion"] in STRONG and line["end"] - line["start"] >= _MIN_SHOT
             room = held + line["end"] - line["start"] < _MAX_TWO_SHOT
-            if (two and room and not strong) or (i == 0 and held < _MIN_SHOT * 0.8):
+            calm = two and room and not strong and line.get("camera") not in CAMERAS
+            if (calm or (i == 0 and held < _MIN_SHOT * 0.8)) and not later:
                 continue  # giữ khung chung, không cắt theo từng câu
             local += _line_shots(line, begin, cast_size > 2, local[-1]["kind"])  # noqa: PLR2004
+            local += [later] if later else []
         if people and len(inside) > 3 and scene["end"] - local[-1]["start"] > 2 * _MIN_SHOT + 1:  # noqa: PLR2004
             local.append(  # kết cảnh lùi ra toàn cảnh
                 {"kind": "wide", "focus": people, "start": scene["end"] - 1.6, "move": "pull"}
@@ -245,7 +275,11 @@ def _merge_short(local: list[dict[str, Any]], end: float, scene_index: int) -> l
     for shot in local:
         if kept and shot["start"] - kept[-1]["start"] < _MIN_SHOT * 0.8:
             first = kept[-1]
-            if first["kind"] not in ("wide", "scenery") or shot["kind"] in ("board", "scenery"):
+            if first["kind"] not in ("wide", "scenery") or shot["kind"] in (
+                "board",
+                "scenery",
+                "action",
+            ):
                 fade = {"transition": first["transition"]} if "transition" in first else {}
                 kept[-1] = {**shot, "start": first["start"], **fade}
             continue

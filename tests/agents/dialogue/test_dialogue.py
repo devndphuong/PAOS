@@ -149,7 +149,7 @@ async def test_vietnamese_video_says_exactly_what_was_typed() -> None:
     assert [x["subtitle"] for x in ctx.toon["lines"]] == said
     assert len(set(ctx.voices)) == 2
     assert "text.assist@1" not in ctx.calls  # không chọn ChatGPT thì chữ không rời máy
-    assert ctx.saved == ["kich-ban.json", "hoat-hinh.srt", "hoat-hinh.mp4"]
+    assert ctx.saved == ["kich-ban.json", "canh-p1.png", "hoat-hinh.srt", "hoat-hinh.mp4"]
 
 
 async def test_translation_keeps_every_version_of_a_line() -> None:
@@ -321,6 +321,7 @@ def test_language_of_the_input_and_of_the_output() -> None:
     assert language.detect("今天天气很好") == "zh"
     assert language.detect("오늘 날씨가 좋네요") == "ko"
     assert not language.fits("Tớ nhớ cậu", "ja", [])
+    assert not any(language.fits(x, code, []) for x in ("", " … ") for code in language.LANGUAGES)
     assert not language.fits("こんにちは", "zh", [])
     assert language.fits("君に会いたい", "ja", [])
 

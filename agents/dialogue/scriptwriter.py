@@ -15,6 +15,7 @@ from agents.dialogue.themes import theme_of
 MAX_SOURCE = 24_000
 MAX_WORDS = 30
 _MAX_ITEMS = 6
+_FOREIGN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 SYSTEM = (
     "Bạn là biên kịch video giàu kinh nghiệm. Đọc hiểu trọn nội dung gốc rồi mới viết. "
@@ -45,6 +46,7 @@ def schema(form: Form) -> dict[str, Any]:
                 speaker=text, beat=writer._enum(tuple(b[0] for b in form.beats)), text=text,
                 emotion=writer._enum(writer.EMOTIONS), action=writer._enum(writer.ACTIONS),
                 listener=writer._enum(writer.EMOTIONS), shows=writer._array(text),
+                act=writer.ACT_SCHEMA,
             )
         ),
     }  # fmt: skip
@@ -97,6 +99,7 @@ def prompt(form: Form, source: str, seconds: float, theme_key: str) -> str:
         "speaker = đúng tên trong characters. shows = tên nhân vật lên hình lúc đó khi người nói "
         "không lên hình (rỗng nếu chỉ chiếu cảnh). emotion, action = của người nói; listener = cảm "
         "xúc của người đang nghe hoặc đang lên hình.\n"
+        f"{writer.ACT_HELP}\n"
         f"{board}"
         "places: nơi chốn theo mạch, bối cảnh đầu có from_line = 1; scene_en tả bằng 8-20 từ tiếng "
         "Anh (đồ vật, ánh sáng), không có người, không có chữ, không có tên riêng.\n"
@@ -130,6 +133,10 @@ def problems(form: Form, script: dict[str, Any], source: str) -> list[str]:
     ]
     if silent:
         out.append(f"vai chưa nói lời nào: {', '.join(silent)}")
+    if form.extra_cast and not any(not x["offscreen"] for x in script["lines"]):
+        out.append("chưa nhân vật nào tự nói; thêm nhân vật part=other và cho họ lời thoại")
+    if any(_FOREIGN.search(x["original"]) for x in script["lines"]):
+        out.append("lẫn chữ nước ngoài trong lời tiếng Việt")
     strange = strange_numbers(script, source)
     if strange:
         out.append(f"số không có trong nội dung gốc: {', '.join(strange)}")
@@ -189,6 +196,7 @@ def build(form: Form, data: dict[str, Any], source: str, theme_key: str) -> dict
                 "listener": writer._pick(row.get("listener"), writer.EMOTIONS, "neutral"),
                 "offscreen": who["offscreen"],
                 "shows": shows if who["offscreen"] else [],
+                "act": row.get("act"),
             }
         )
     active = {x["speaker"] for x in lines} | {n for x in lines for n in x["shows"]}

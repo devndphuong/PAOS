@@ -964,3 +964,31 @@ giọng nước ngoài mới đo cao độ, tốc độ, độ lớn; chưa có 
 trên 4 GB VRAM.
 
 **Cài đặt.** `python -m providers.local_voice.polyglot` (khoảng 1 GB trên đĩa).
+
+---
+
+## ADR-0054 — Cách đọc trên phụ đề, bảng hiện hết nội dung, hoạt hình truyền thống, hành động (2026-12-29)
+
+**Bối cảnh.** Người dùng muốn phụ đề học tiếng: chữ Nhật có furigana ở trên và romaji ở dưới, chữ Trung và
+Hàn có cách đọc ở dưới; có kiểu hiện toàn bộ lời thoại cạnh hình, chỉ gồm ngôn ngữ đã chọn và tiếng Việt;
+thêm phong cách hoạt hình vẽ tay. Cùng lúc có đề án nâng cấp thành AI Animation Studio, đang tạm dừng.
+
+**Quyết định.**
+- Cách đọc tra trên máy (`providers/local_voice/readings.py`): Janome (Apache-2.0) cho tiếng Nhật, pypinyin
+  cho tiếng Trung, luật biến âm tự viết cho tiếng Hàn. Lưu cạnh file tiếng, đi theo `cues[].words`.
+- `captions.look = "full"`: hình được dựng ở cỡ nhỏ hơn, bảng lời thoại vẽ thành luồng riêng rồi ghép
+  (`transcript.py`), nên sửa bảng không phải dựng lại cảnh quay.
+- Phong cách `classic`: nét mực dày, mắt trứng, người mập, 12 hình mỗi giây; tranh nền được làm phẳng màu và
+  viền mực (`stage._inked`). Không mô phỏng nhân vật của phim nào.
+- Hành động toàn thân nằm trong danh mục cố định (`agents/dialogue/actions.py`): 21 hành động, 16 đồ vật. Tên
+  lạ được thay hoặc bỏ, và báo cho người dùng. Vị trí, bước chân, đồ cầm tính ở `blocking.py`.
+- Tủ đồ 3D: ghép thân và tóc giữa 7 mẫu, nhuộm màu, vẽ nếp nhăn và râu, nên có người già thật.
+- Kiểm định bản dịch bằng mã (`audit.py`): số liệu, tên riêng, độ dài, so qua bản dịch ngược.
+- Bản dịch rỗng không còn được coi là hợp lệ (trước đây lọt với tiếng Nhật, Trung, Hàn).
+
+**Giới hạn.** Mô hình 3B trên máy viết hội thoại được nhưng dịch và viết truyện dài còn yếu. Bản Ollama hiện
+cài bị sập khi dùng CUDA trên GTX 1050 nên chạy CPU; thử với Vulkan thì đạt 20,7 từ/giây trên GPU, chưa đổi
+cấu hình máy người dùng. Từ điển có thể đọc sai chữ Hán nhiều âm. Thư viện nhân vật, hành động, bối cảnh trên
+giao diện đã có nhưng mới kiểm tra ở mức mở trang.
+
+**Cài đặt.** Chạy lại `python -m providers.local_voice.polyglot` để có từ điển tiếng Nhật (20 MB).
