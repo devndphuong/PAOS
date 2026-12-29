@@ -894,3 +894,42 @@ Chưa có màn hình riêng: chờ người dùng chấm video mẫu.
 dựng ~25 giây.
 
 **Đổi chính sách.** `policies/time.yaml` cho `text.assist@1`, `video.toon@1` chạy trong giờ làm.
+
+---
+
+## ADR-0052 — Dựng nhanh hơn và nhân vật 3D kiểu anime (2026-12-29)
+
+**Bối cảnh.** Người dùng muốn nâng cấp bộ kể chuyện: nhanh hơn, nhân vật đẹp và có hồn hơn, vẫn miễn
+phí và chạy trên máy 4 GB VRAM. Yêu cầu nêu mục tiêu 100 lần nhưng cấm nhận 100 lần khi chưa đo.
+
+**Quyết định.**
+- Giữ mô hình chạy sẵn: `providers/keepwarm.py` giữ tiến trình vẽ và giọng đọc giữa hai lần gọi, tự
+  đóng sau 3–5 phút rảnh. Màn thử đồ đóng tiến trình vẽ trước để lấy lại VRAM.
+- Vẽ nhanh: `image.illustrate@1` nhận thêm `fast` (Hyper-SD, 8 bước thay cho 26). Khóa cache khác nên
+  không lẫn với tranh cũ; thiếu file tăng tốc thì tự vẽ kiểu cũ. Chỉ hội thoại dùng `fast`; màn Review
+  và Đọc truyện giữ nguyên.
+- Vẽ nền và thu giọng chạy cùng lúc. Khóa cache của cảnh quay chỉ gồm lời nói tới hết cảnh đó, nên sửa
+  câu cuối không dựng lại các cảnh trước.
+- Phong cách mới `anime3d` nằm trong `providers/local_toon` (không tách provider mới) để dùng chung diễn
+  xuất, khẩu hình, phụ đề, cache: `avatar` (xương, tay, tóc và váy đung đưa), `gl3d` (vẽ bằng GPU),
+  `stage3d` (máy quay, ánh sáng lấy từ tranh nền), `cast3d` (kho nhân vật và chọn người cho vai).
+- Nhân vật là file VRM CC0 từ `madjin/vrm-samples`; bộ cài đọc giấy phép ghi trong file và từ chối file
+  không phải CC0. Mẫu trông nhỏ tuổi không bao giờ được giao vai người lớn.
+
+**Đo trên máy người dùng** (hội thoại 6–7 câu, video 21–25 giây, chạy riêng từng lượt):
+
+| Lượt chạy | Trước | 2D sau | 3D sau |
+|---|---|---|---|
+| Lần đầu, kho đệm trống | ~303 giây | 66 giây | 106 giây |
+| Hội thoại mới, mô hình đang chạy sẵn | ~303 giây | 80 giây | 70 giây |
+| Sửa một câu | chưa đo | 22 giây | 15 giây |
+
+Khoảng 65 giây của số "trước" là viết kịch bản bằng mô hình trên máy, số "sau" viết bằng ChatGPT
+(16–45 giây, tùy lúc). Vẽ một nền: 177 giây trước, 17 giây khi mô hình đã nạp, 26–59 giây ở lần đầu.
+Số 2D đo trước khi đổi khóa cache cảnh quay. **Chưa đạt 100 lần**: chỉ các phần lấy lại từ kho đệm mới
+gần như tức thì.
+
+**Giới hạn.** 7 mẫu nhân vật (5 nữ, 2 nam), chưa có mẫu trẻ em nam và người già riêng (chỉ đổi màu tóc);
+trang phục theo mẫu, không theo mô tả vai; cần card đồ họa. Đứng nói chuyện, chưa đi lại hay cầm đồ.
+
+**Cài đặt.** `python -m providers.local_illustrate.install`, `python -m providers.local_toon.cast3d`.

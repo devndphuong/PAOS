@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from providers import keepwarm
 from providers import media_common as mc
 from providers.local_studio import classify
 from providers.local_tryon import install
@@ -105,6 +106,7 @@ def _run(tasks: list[dict[str, Any]]) -> None:
     work = mc.new_work_dir()
     spec = work / "tryon.json"
     spec.write_text(json.dumps({"root": str(root), "tasks": tasks}), encoding="utf-8")
+    keepwarm.ARTIST.stop()  # mặc thử cần gần hết 4 GB VRAM
     code, err = mc.run(
         [str(install.venv_python(root)), str(_WORKER), str(spec)], cwd=work, timeout=_TIMEOUT
     )

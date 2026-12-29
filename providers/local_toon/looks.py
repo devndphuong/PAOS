@@ -34,6 +34,7 @@ LOOKS = {
     "chibi": Look(line=4.0, shade=0.14, head=1.62, body=0.56),
     "comic": Look(line=7.0, ink=0xFF17161C, shade=0.24, fps=15),
     "watercolor": Look(line=1.8, shade=0.16, fps=15),
+    "anime3d": Look(shade=0.2, marks=False),
     "cinematic": Look(line=2.2, shade=0.26, blur=5.0, marks=False),
 }
 

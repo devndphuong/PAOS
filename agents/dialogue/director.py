@@ -19,10 +19,10 @@ IMAGE_SIZES = {"16:9": (896, 512), "9:16": (512, 896), "1:1": (704, 704)}
 
 def place_prompt(place: dict[str, Any], theme_key: str, style: str) -> str:
     theme = theme_of(theme_key)
-    look = " ".join(place["scene_en"].split()[:26])
+    look = " ".join(place["scene_en"].split()[:22])
     return (
         f"{look}, {theme.light_en}, {STYLES.get(style, STYLES[DEFAULT_STYLE])}, "
-        "empty scene, no humans, scenery"
+        "eye level view, wide shot, horizon, spacious empty scene, no humans"
     )
 
 

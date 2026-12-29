@@ -19,13 +19,13 @@ import numpy as np
 from providers import media_common as mc
 from providers.local_studio import audio, qc
 from providers.local_studio.gfx import Canvas
-from providers.local_toon import lipsync
-from providers.local_toon.stage import Stage
+from providers.local_toon import cast3d, lipsync
+from providers.local_toon.stage3d import make_stage
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 _WORKERS = 3
-_ENGINE = "5"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
+_ENGINE = "7"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
 FPS = 30
 
 
@@ -106,7 +106,10 @@ def snap(shots: list[dict[str, Any]], total: float) -> list[dict[str, Any]]:
 def _key(job: dict[str, Any], shot: dict[str, Any]) -> str:
     """Cảnh quay chỉ phải dựng lại khi thứ xuất hiện trong nó đổi."""
     scene = job["scenes"][shot["scene"]]
-    lines = [x for x in job["lines"] if scene["start"] <= x["start"] < scene["end"]]
+    # lời nói sau khi cảnh quay kết thúc không ảnh hưởng nó: sửa câu cuối thì cảnh đầu giữ nguyên
+    until = min(scene["end"], shot["end"] + 0.5)
+    lines = [x for x in job["lines"] if scene["start"] <= x["start"] < until]
+    scene = {k: v for k, v in scene.items() if k != "end"}
     place = next(p for p in job["places"] if p["id"] == scene["place"])
     raw = json.dumps(
         [
@@ -122,8 +125,7 @@ def render_shots(spec: dict[str, Any], ffmpeg: str) -> None:
     """Chạy trong tiến trình riêng: dựng các cảnh quay được giao, mỗi cảnh một file."""
     job = spec["job"]
     surface = Canvas(job["width"], job["height"])
-    canvas = surface.surface.getCanvas()
-    stage = Stage(job, canvas)
+    stage = make_stage(job, surface)
     fps = int(job["fps"])
     for shot, out in spec["shots"]:
         target = Path(out)
@@ -177,6 +179,8 @@ def produce(payload: dict[str, Any]) -> dict[str, Any]:
     ffmpeg = mc.find_tool("ffmpeg")
     if ffmpeg is None:
         raise RuntimeError("Chưa có ffmpeg")
+    if payload.get("style") == "anime3d" and not cast3d.ready():
+        raise RuntimeError("Chưa tải nhân vật 3D (python -m providers.local_toon.cast3d)")
     total = round(float(payload["seconds"]) * FPS) / FPS
     preview = bool(payload.get("preview"))
     width, height = _SIZES[payload.get("aspect") or "16:9"]

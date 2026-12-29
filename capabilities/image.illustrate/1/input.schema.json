@@ -8,6 +8,7 @@
   "required": ["shots"],
   "properties": {
     "checkpoint": { "type": "string", "enum": ["realistic", "dreamshaper"] },
+    "fast": { "type": "boolean" },
     "shots": {
       "type": "array",
       "minItems": 1,

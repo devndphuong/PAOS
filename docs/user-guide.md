@@ -132,6 +132,11 @@ hình trên máy.
 
 **Hội thoại → hoạt hình**: phần dựng đã chạy được, màn hình riêng sẽ làm sau khi bạn chấm video mẫu.
 
+**Nhân vật 3D (ADR-0052)**: ngoài 6 phong cách 2D có thêm phong cách `anime3d`, nhân vật 3D có xương, nét
+mặt, khẩu hình, tóc và váy đung đưa. Video khoảng 20 giây mất 1–2 phút; sửa một câu mất khoảng 15 giây vì
+chỉ dựng lại cảnh có thay đổi. Tải nhân vật một lần (khoảng 120 MB, giấy phép CC0):
+`python -m providers.local_toon.cast3d`.
+
 ```mermaid
 flowchart LR
   A[Hội thoại tiếng Việt] --> B[Phân vai, cảm xúc, dịch]

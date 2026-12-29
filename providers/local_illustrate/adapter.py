@@ -12,8 +12,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from providers import keepwarm
 from providers import media_common as mc
-from providers.local_illustrate.install import weights
+from providers.local_illustrate.install import FAST, weights
 from providers.local_tryon import install
 from sdk.provider import (
     CallContext,
@@ -37,7 +38,7 @@ def cache_dir() -> Path:
 
 
 def plan(
-    shots: list[dict[str, Any]], checkpoint: str = ""
+    shots: list[dict[str, Any]], checkpoint: str = "", fast: bool = False
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """(những tranh còn phải vẽ, danh sách kết quả theo đúng thứ tự được hỏi)."""
     missing, results = [], []
@@ -49,6 +50,8 @@ def plan(
             shot.get("height", 896),
         ]
         stamp = [*keyed, checkpoint] if checkpoint else keyed
+        if fast:
+            stamp = [*stamp, "hyper8"]
         key = hashlib.sha256(json.dumps(stamp).encode("utf-8")).hexdigest()[:24]
         out = cache_dir() / f"{key}.png"
         results.append({"id": str(shot["id"]), "path": str(out)})
@@ -65,12 +68,19 @@ def plan(
     return missing, results
 
 
-def _run(root: Path, shots: list[dict[str, Any]], checkpoint: str) -> None:
+def _run(root: Path, shots: list[dict[str, Any]], checkpoint: str, fast: str = "") -> None:
     work = mc.new_work_dir()
     spec = work / "illustrate.json"
-    job = {"root": str(root), "checkpoint": str(weights(root, checkpoint)), "shots": shots}
+    job = {
+        "root": str(root),
+        "checkpoint": str(weights(root, checkpoint)),
+        "fast": fast,
+        "shots": shots,
+    }
     spec.write_text(json.dumps(job), encoding="utf-8")
-    code, err = mc.run([str(install.venv_python(root)), str(_WORKER), str(spec)], timeout=3600)
+    code, err = keepwarm.ARTIST.run(
+        [str(install.venv_python(root)), str(_WORKER), "--serve"], spec, timeout=3600
+    )
     if code != 0 or not all(Path(s["out"]).is_file() for s in shots):
         raise RuntimeError(f"Vẽ tranh lỗi (mã {code}): {err}")
 
@@ -100,10 +110,13 @@ class LocalIllustrateAdapter:
             and "dreamshaper" not in weights(mc.ai_dir(), checkpoint).name
         ):
             checkpoint = ""
-        missing, results = plan(list(payload["shots"]), checkpoint)
+        # người dùng cũ chưa tải bộ vẽ nhanh thì vẫn vẽ cách cũ
+        booster = mc.ai_dir() / "weights" / FAST.target
+        fast = str(booster) if payload.get("fast") and booster.is_file() else ""
+        missing, results = plan(list(payload["shots"]), checkpoint, bool(fast))
         if missing:
             try:
-                await asyncio.to_thread(_run, mc.ai_dir(), missing, checkpoint)
+                await asyncio.to_thread(_run, mc.ai_dir(), missing, checkpoint, fast)
             except RuntimeError as exc:
                 raise ProviderError(
                     ErrorCode.PROVIDER_DOWN,

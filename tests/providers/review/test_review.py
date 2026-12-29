@@ -169,3 +169,13 @@ async def test_plan_builds_a_storyboard_without_reading_the_ending() -> None:
 async def test_a_title_alone_is_refused_instead_of_invented() -> None:
     with pytest.raises(AgentError, match="Thiếu tư liệu"):
         await _plan({"title": "Truyện nào đó", "category": "novel", "settings": {}})
+
+
+def test_fast_drawings_never_reuse_slow_ones(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("PAOS_DATA_DIR", str(tmp_path))
+    from providers.local_illustrate.adapter import plan  # noqa: PLC0415
+
+    shot = [{"id": "a", "prompt": "a quiet street"}]
+    slow, fast = plan(shot)[1][0]["path"], plan(shot, "", True)[1][0]["path"]
+    assert slow != fast
+    assert plan(shot, "", False)[1][0]["path"] == slow  # tranh cũ trong kho vẫn dùng được

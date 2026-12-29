@@ -2,11 +2,11 @@
 
 `write`: phân vai, cảm xúc, dịch, bối cảnh. `make`: viết (nếu chưa có) rồi vẽ nền, đọc giọng,
 diễn và dựng. Kịch bản được lưu trước khi làm phần nặng, còn tranh, giọng và từng cảnh quay đều
-có cache, nên
-chạy lại sau lỗi chỉ làm tiếp phần thiếu."""
+có cache, nên chạy lại sau lỗi chỉ làm tiếp phần thiếu."""
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 from pathlib import Path
@@ -187,8 +187,10 @@ class DialogueAgent:
         aspect = aspect if aspect in director.IMAGE_SIZES else "16:9"
         theme = theme_of(settings.get("theme"))
         lines = script["lines"]
-        await self._draw_places(script["places"], style, aspect)
-        await self._read_lines(script)
+        # nền dùng GPU, giọng dùng CPU: làm cùng lúc
+        await asyncio.gather(
+            self._draw_places(script["places"], style, aspect), self._read_lines(script)
+        )
         spoken = sum(x["seconds"] for x in lines)
         pace = director.pace_for(spoken, len(lines), float(settings.get("seconds") or 0))
         for line in lines:  # nhịp của video đổi cả tốc độ nói lẫn quãng nghỉ
@@ -250,6 +252,7 @@ class DialogueAgent:
                 "image.illustrate@1",
                 {
                     "checkpoint": "dreamshaper",
+                    "fast": True,
                     "shots": [
                         {
                             "id": p["id"],

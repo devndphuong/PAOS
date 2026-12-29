@@ -14,6 +14,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
+from providers import keepwarm
 from providers import media_common as mc
 from providers.local_voice import install
 from sdk.provider import (
@@ -80,8 +81,8 @@ def _run(root: Path, job: dict[str, Any]) -> None:
     spec = work / "narrate.json"
     spec.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
     env = install.environment(root, offline=True)
-    code, err = mc.run(
-        [str(install.venv_python(root)), str(_WORKER), str(spec)], timeout=3600, env=env
+    code, err = keepwarm.SPEAKER.run(
+        [str(install.venv_python(root)), str(_WORKER), "--serve"], spec, timeout=3600, env=env
     )
     if code != 0 or not all(Path(x["out"]).is_file() for x in job["lines"]):
         raise RuntimeError(f"Đọc giọng lỗi (mã {code}): {err}")
