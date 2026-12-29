@@ -12,6 +12,7 @@ import numpy as np
 import skia
 
 from providers.local_studio.gfx import ease_in_out, load_rgb, to_skia
+from providers.local_toon import drawn
 from providers.local_toon.acting import Actor
 from providers.local_toon.blocking import Blocking, State
 from providers.local_toon.boards import Boards
@@ -94,7 +95,11 @@ class Stage:
         self.captions = Captions(job, self.tints)
         self.boards = Boards(job)
         seen = [p for p in job["characters"] if not p.get("offscreen")]
-        self.rigs = {p["name"]: Rig(p, i, self.look) for i, p in enumerate(seen)}
+        self.rigs: dict[str, Rig] = (
+            drawn.company(seen, self.look)
+            if self.style == "drawn"
+            else {p["name"]: Rig(p, i, self.look) for i, p in enumerate(seen)}
+        )
         self.scenes = [self._scene(s) for s in job["scenes"]]
         self.images: dict[tuple[str, int], Any] = {}
         self.paper = _paper(self.w, self.h) if self.style == "watercolor" else None

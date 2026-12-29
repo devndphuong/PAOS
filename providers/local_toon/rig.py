@@ -62,6 +62,9 @@ class Rig:
         self.width = 0.9 if self.female or self.age == "child" else 1.0
         if look.old:  # dáng mập tròn, người lớn tuổi đậm người hơn
             self.width *= 1.46 if self.age == "elder" else 1.3
+        self.sleeve = self.cloth  # áo gi-lê, áo yếm có tay áo khác màu
+        self.drop = 18.0  # khớp vai thấp hơn vai áo bao nhiêu
+        self.bottoms = 0  # màu quần váy; 0 = theo kiểu áo
         self.c: Any = None
 
     @property
@@ -216,6 +219,7 @@ class Rig:
         trousers = {"suit": darker(self.cloth, 0.12), "aodai": 0xFFF4F2EE}.get(
             self.outfit, 0xFF46506B if not self.female else 0xFF56617E
         )
+        trousers = self.bottoms or trousers
         for side in (-1, 1):
             foot = 44 * side * self.width
             beat = now.phase + (0 if side > 0 else math.pi)
@@ -345,7 +349,7 @@ class Rig:
     # --- tay --------------------------------------------------------------------------------
     def _arm(self, pose: Pose, goal: tuple[float, float], side: int, hand: str) -> None:
         w = self.width
-        sx, sy = 96 * w * side, -(_SHOULDER - 18 + pose.breath * 3)
+        sx, sy = 96 * w * side, -(_SHOULDER - self.drop + pose.breath * 3)
         tx, ty = goal[0] * side, -goal[1]
         if (
             goal[1] > 800 and goal[0] > 150 and self.head > 1.3
@@ -376,7 +380,7 @@ class Rig:
         ex, ey = sx + upper * math.cos(elbow), sy + upper * math.sin(elbow)
         hx, hy = sx + far * math.cos(angle), sy + far * math.sin(angle)
         short = self.outfit in ("tshirt", "dress", "uniform")
-        sleeve = self.cloth
+        sleeve = self.sleeve
         if short:
             mx, my = sx + (ex - sx) * 0.62, sy + (ey - sy) * 0.62
             self.limb([(sx, sy), (ex, ey), (hx, hy)], 33 * w, self.skin)
@@ -393,7 +397,7 @@ class Rig:
     def _shoulder(self, x: float, y: float, side: int, width: float) -> None:
         """Xóa đường viền chỗ tay nối thân để vai liền một mảng áo."""
         inner = _oval(x - side * width * 0.3, y + width * 0.06, width * 0.5, width * 0.5)
-        self.c.drawPath(inner, skia.Paint(Color=self.cloth, AntiAlias=True))
+        self.c.drawPath(inner, skia.Paint(Color=self.sleeve, AntiAlias=True))
 
     def _hand(self, x: float, y: float, angle: float, kind: str, side: int) -> None:
         c = self.c

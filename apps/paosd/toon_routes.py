@@ -20,7 +20,7 @@ from apps.paosd import toon_library
 from providers import media_common as mc
 from providers.chatgpt import codex
 from providers.local_illustrate.adapter import LocalIllustrateAdapter
-from providers.local_toon import cast3d
+from providers.local_toon import cast3d, drawn
 from providers.local_translate import engine as translator
 from providers.local_voice import install as vietnamese
 from providers.local_voice import polyglot
@@ -35,7 +35,7 @@ _SAY = {
     "zh": "你好，我会陪你走完这个故事。",
 }
 _STYLE_NAMES = {
-    "anime3d": "3D anime", "classic": "Hoạt hình truyền thống",
+    "anime3d": "3D anime", "drawn": "Nhân vật vẽ sẵn", "classic": "Hoạt hình truyền thống",
     "anime": "2D anime", "cinematic": "2D điện ảnh", "comic": "Truyện tranh",
     "chibi": "Chibi", "watercolor": "Màu nước", "vector": "Vector phẳng",
 }  # fmt: skip
@@ -68,7 +68,14 @@ def register_toon_routes(app: FastAPI) -> None:
                 {"id": k, "name": x.name.removeprefix("tiếng ").capitalize(), "native": x.native}
                 for k, x in LANGUAGES.items()
             ],
-            "styles": [{"id": k, "name": _STYLE_NAMES.get(k, k)} for k in STYLES],
+            "styles": [
+                {
+                    "id": k, "name": _STYLE_NAMES.get(k, k),
+                    "image": "/v1/toon/models/group.png" if k == "drawn" else f"toon/{k}.jpg",
+                }
+                for k in STYLES
+                if k != "drawn" or drawn.ready()
+            ],
             "themes": [{"id": k, "name": t.name} for k, t in THEMES.items()],
             "lengths": list(LENGTHS),
             "library": toon_library.choices(),

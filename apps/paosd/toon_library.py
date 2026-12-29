@@ -5,6 +5,7 @@ Nhân vật là hồ sơ JSON trong `<data_dir>/toon-cast/`; mỗi ngoại hình
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import re
@@ -14,19 +15,19 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from agents.dialogue import writer
 from agents.dialogue.actions import ACTS, PROPS
 from agents.dialogue.director import CAMERAS
 from providers import media_common as mc
-from providers.local_toon import cast3d
+from providers.local_toon import cast3d, drawn
 from providers.local_toon.produce import progress
 
 _ID = re.compile(r"[a-z0-9-]{6,40}")
 _ROOT = Path(__file__).resolve().parents[2]
-_FACE = "4"  # đổi khi cách hóa trang đổi để ảnh cũ không bị dùng lại
+_FACE = "5"  # đổi khi cách hóa trang đổi để ảnh cũ không bị dùng lại
 _drawing = asyncio.Lock()
 
 
@@ -38,6 +39,7 @@ class Looks(BaseModel):
     outfit: str = "shirt"
     outfit_color: str = "blue"
     accessory: str = "none"
+    model: str = ""  # nhân vật vẽ sẵn, dùng ở phong cách "drawn"
 
 
 class Character(BaseModel):
@@ -54,6 +56,15 @@ class Character(BaseModel):
     look: Looks = Field(default_factory=Looks)
     voices: dict[str, str] = Field(default_factory=dict)  # ngôn ngữ -> mã giọng
     updated: float = 0
+
+
+class Player(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    gender: str = Field(pattern="^(male|female)$")
+    age: str = Field(pattern="^(child|teen|adult|elder)$")
+    look: Looks = Field(default_factory=Looks)
 
 
 class Person(BaseModel):
@@ -82,7 +93,18 @@ def choices() -> dict[str, Any]:
         "colors": list(writer.COLORS),
         "accessories": list(writer.ACCESSORIES),
         "manners": list(writer.MANNERS),
+        "models": [
+            {"id": k, "name": m.name, "gender": "female" if m.female else "male", "age": m.ages[0]}
+            for k, m in drawn.MODELS.items()
+        ]
+        if drawn.ready()
+        else [],
     }  # fmt: skip
+
+
+@functools.lru_cache(maxsize=32)
+def _model_picture(keys: tuple[str, ...], width: int, height: int) -> bytes:
+    return drawn.snapshot(keys, width, height)
 
 
 async def _portrait(data_dir: Path, person: Person) -> Path:
@@ -91,6 +113,10 @@ async def _portrait(data_dir: Path, person: Person) -> Path:
     folder = data_dir / "cache" / "toon" / "faces"
     target = folder / f"{key}.png"
     if target.is_file():
+        return target
+    if person.look.model in drawn.MODELS and drawn.ready():
+        folder.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(await asyncio.to_thread(drawn.snapshot, (person.look.model,)))
         return target
     if mc.stub_only() or not cast3d.ready():
         raise HTTPException(status_code=409, detail="Chưa tải nhân vật 3D")
@@ -143,6 +169,23 @@ def register_library_routes(app: FastAPI, data_dir: Path) -> None:
     def delete_cast(character_id: str) -> dict[str, bool]:
         _file(character_id).unlink(missing_ok=True)
         return {"ok": True}
+
+    @app.get("/v1/toon/models/{key}.png")
+    async def model(key: str) -> Response:
+        if not drawn.ready() or (key != "group" and key not in drawn.MODELS):
+            raise HTTPException(status_code=404, detail="Chưa có nhân vật này")
+        group = key == "group"
+        keys = ("office_man", "kind_woman", "girl") if group else (key,)
+        size = (640, 360) if group else (260, 300)
+        data = await asyncio.to_thread(_model_picture, keys, *size)
+        return Response(data, media_type="image/png")
+
+    @app.post("/v1/toon/models/cast")
+    def cast(people: list[Player]) -> dict[str, str]:
+        """Ai đóng vai nào: giữ người đã chọn, còn lại chọn mẫu giống hồ sơ nhất."""
+        if not drawn.ready():
+            raise HTTPException(status_code=409, detail="Chưa có bảng nhân vật vẽ sẵn")
+        return drawn.assign([p.model_dump() for p in people])
 
     @app.post("/v1/toon/portrait")
     async def portrait(body: Person) -> FileResponse:

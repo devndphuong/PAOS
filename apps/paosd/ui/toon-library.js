@@ -45,6 +45,11 @@ export function portrait(person, size = "") {
   return box;
 }
 
+// Bảng chọn một trong các nhân vật vẽ sẵn (phong cách "Nhân vật vẽ sẵn").
+export function modelPicker(person, lib, changed) {
+  return h("div", { class: "tn-models", role: "group", "aria-label": `Hình của ${person.name || "nhân vật"}` }, ...lib.models.map((m) => h("button", { class: m.id === person.look.model ? "on" : "", "aria-pressed": String(m.id === person.look.model), title: m.name, onclick: () => { person.look.model = m.id; changed(m); } }, h("img", { src: `/v1/toon/models/${m.id}.png`, alt: "", loading: "lazy" }), h("span", {}, m.name))));
+}
+
 // Bảng chỉnh ngoại hình dùng chung cho thư viện và cho nhân vật của một video.
 export function lookEditor(person, lib, changed) {
   const look = person.look;
@@ -81,16 +86,19 @@ export async function castTab(root, options) {
     const name = h("input", { type: "text", placeholder: "Tên nhân vật", oninput: () => { person.name = name.value; } });
     name.value = person.name;
     const form = h("div", {});
-    const again = () => { form.replaceChildren(lookEditor(person, lib, again)); show(); };
+    const again = () => { form.replaceChildren(person.look.model ? modelPicker(person, lib, (m) => { person.gender = m.gender; person.age = m.age; again(); }) : lookEditor(person, lib, again)); show(); };
     again();
     const voices = h("div", { class: "row wrap" }, ...options.languages.map((l) => labelled(`Giọng ${l.name}`, select([["", "Tự chọn"], ...options.voices[l.id].map((v) => [v.id, `${v.name} (${NAMES.gender[v.gender].toLowerCase()})`])], person.voices[l.id] ?? "", (v) => { if (v) person.voices[l.id] = v; else delete person.voices[l.id]; }))));
     root.replaceChildren(h("div", { class: "panel tn-studio" }, face, h("div", {}, labelled("Tên", name), form, h("details", {}, h("summary", {}, "Giọng cố định cho từng ngôn ngữ"), voices),
       h("div", { class: "row wrap" }, h("button", { class: "btn primary", onclick: async () => { if (!person.name.trim()) { toast("Đặt tên cho nhân vật đã", "err"); return; } try { await saveCast(person); toast("Đã lưu nhân vật"); draw(); } catch (e) { toast(e.message, "err"); } } }, "Lưu vào thư viện"), h("button", { class: "btn", onclick: draw }, "Hủy")))));
   };
   const blank = () => ({ id: newId(), name: "", gender: "female", age: "adult", manner: "warm", role: "", look: { hair: "long", hair_color: "black", outfit: "shirt", outfit_color: "blue", accessory: "none" }, voices: {} });
+  const ready = lib.models.length ? h("div", {}, h("h4", {}, "Nhân vật vẽ sẵn"), h("p", { class: "hint" }, "Dùng ở phong cách “Nhân vật vẽ sẵn”. Bấm một người để đặt tên, chọn giọng rồi lưu thành nhân vật của bạn."),
+    h("div", { class: "tn-models big" }, ...lib.models.map((m) => h("button", { onclick: () => edit({ ...blank(), name: m.name, gender: m.gender, age: m.age, look: { ...blank().look, hair: m.gender === "male" ? "short" : "long", model: m.id } }) }, h("img", { src: `/v1/toon/models/${m.id}.png`, alt: "", loading: "lazy" }), h("span", {}, m.name))))) : "";
   root.replaceChildren(
     h("p", { class: "lede" }, "Nhân vật lưu ở đây dùng lại được ở mọi video, lần nào cũng cùng một gương mặt."),
     h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => edit(blank()) }, "➕ Tạo nhân vật")),
+    ready, all.length ? h("h4", {}, "Nhân vật của bạn") : "",
     all.length ? h("div", { class: "tn-grid" }, ...all.map((p) => h("div", { class: "panel tn-person" }, portrait(p), h("strong", {}, p.name), h("span", { class: "hint" }, `${NAMES.gender[p.gender]} · ${NAMES.age[p.age]}`),
       h("div", { class: "row" }, h("button", { class: "btn", onclick: () => edit(structuredClone(p)) }, "Sửa"), h("button", { class: "btn", onclick: async () => { if (confirm(`Xóa nhân vật “${p.name}” khỏi thư viện? Video đã dựng không bị ảnh hưởng.`)) { await api(`/v1/toon/cast/${p.id}`, { method: "DELETE" }); draw(); } } }, "Xóa"))))) : h("p", { class: "empty" }, "Chưa có nhân vật nào được lưu."));
 }

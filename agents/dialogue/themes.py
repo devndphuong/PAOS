@@ -81,6 +81,7 @@ DEFAULT_THEME = "daily"
 # phong cách -> cách tả tranh nền cho khớp với nét vẽ nhân vật
 STYLES: dict[str, str] = {
     "anime3d": "anime background art, detailed, soft shading, depth",
+    "drawn": "clean anime background art, soft daylight, gentle colors, crisp outlines",
     "classic": "traditional hand-drawn cel animation background, 1980s tv cartoon, ink outlines, "
     "flat gouache colors",
     "vector": "flat vector illustration, simple shapes, clean colors",

@@ -1,7 +1,7 @@
 // Hoạt hình kể chuyện (ADR-0053): 8 bước từ chữ tiếng Việt tới video.
 // Người dùng LUÔN phải xem kịch bản và bấm Xác nhận; máy chủ cũng từ chối dựng bản chưa xác nhận.
 import { api, h, toast, intro, postJson } from "./lib.js";
-import { NAMES, actsTab, castTab, labelled, listCast, lookEditor, newId, pairs, placesTab, portrait, saveCast, select } from "./toon-library.js";
+import { NAMES, actsTab, castTab, labelled, listCast, lookEditor, modelPicker, newId, pairs, placesTab, portrait, saveCast, select } from "./toon-library.js";
 
 const ICONS = { conversation: "💬", story: "📖", education: "🎓", concept: "💡", analysis: "🔍", comparison: "⚖️", debate: "🗣", documentary: "🎥", news: "📰", product: "🛍" };
 const LENGTH_NAMES = { 30: "Khoảng 30 giây", 60: "Khoảng 1 phút", 120: "Khoảng 2 phút", 180: "Khoảng 3 phút" };
@@ -334,6 +334,19 @@ function reviewStep() {
     progressBar("translate"), ui.gate);
 }
 
+const drawnStyle = () => project.settings.style === "drawn";
+// Phong cách nhân vật vẽ sẵn: máy chọn trước người giống hồ sơ nhất, bạn đổi được.
+async function fillModels() {
+  const people = (project.script.characters ?? []).filter((c) => !c.offscreen);
+  if (!drawnStyle() || !people.length || people.every((c) => c.look.model)) return;
+  const mine = project;
+  try {
+    const parts = await api("/v1/toon/models/cast", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(people) });
+    for (const c of people) c.look.model ||= parts[c.name];
+    if (mine === project) { saveSoon(); draw(); }
+  } catch (e) { toast(e.message, "err"); }
+}
+
 function voiceRow(person) {
   const language = project.script.language || "vi";
   const list = options.voices[language] ?? [];
@@ -350,10 +363,10 @@ function voiceRow(person) {
   const keep = async () => {
     try { await saveCast({ ...person, id: newId(), role: (person.role ?? "").slice(0, 80), voices: { [language]: person.voice.id } }); savedCast = await listCast(); toast(`Đã lưu ${person.name} vào thư viện`); draw(); } catch (e) { toast(e.message, "err"); }
   };
-  const looks = person.offscreen ? "" : h("details", { open: ui.openLooks.has(person.name), ontoggle: (e) => { if (e.target.open) ui.openLooks.add(person.name); else ui.openLooks.delete(person.name); } }, h("summary", {}, "Đổi ngoại hình"), lookEditor(person, options.library, () => { saveSoon(); draw(); }),
+  const looks = person.offscreen ? "" : h("details", { open: ui.openLooks.has(person.name), ontoggle: (e) => { if (e.target.open) ui.openLooks.add(person.name); else ui.openLooks.delete(person.name); } }, h("summary", {}, "Đổi ngoại hình"), drawnStyle() ? modelPicker(person, options.library, () => { saveSoon(); draw(); }) : lookEditor(person, options.library, () => { saveSoon(); draw(); }),
     h("div", { class: "row wrap" }, savedCast.length ? labelled("Lấy từ thư viện", select([["", "Chọn nhân vật…"], ...savedCast.map((x) => [x.id, x.name])], "", apply)) : "", h("button", { class: "btn", onclick: keep }, "Lưu vào thư viện")));
   const speaks = project.script.lines.some((x) => x.speaker === person.name);
-  return h("div", { class: "tn-castrow" }, person.offscreen || project.settings.style !== "anime3d" ? "" : portrait(person), h("div", {}, h("div", { class: "row wrap tn-voice" }, h("strong", {}, person.name), h("span", { class: "hint" }, person.role),
+  return h("div", { class: "tn-castrow" }, person.offscreen || !(project.settings.style === "anime3d" || (drawnStyle() && person.look.model)) ? "" : portrait(drawnStyle() ? person : { ...person, look: { ...person.look, model: "" } }), h("div", {}, h("div", { class: "row wrap tn-voice" }, h("strong", {}, person.name), h("span", { class: "hint" }, person.role),
     !speaks ? "" : labelled("Giọng", select(groups, person.voice.id, (v) => { person.voice.id = v; saveSoon(); })),
     labelled("Nói chậm – nhanh", speed),
     h("button", { class: "btn", title: `Nghe thử giọng của ${person.name}`, onclick: () => { ui.player.src = `/v1/toon/voices/${language}/${encodeURIComponent(person.voice.id)}/sample`; toast("Đang lấy câu đọc thử…"); ui.player.play().catch(() => toast("Chưa đọc thử được", "err")); } }, "▶ Nghe thử")), looks));
@@ -377,7 +390,7 @@ function captionDemo() {
   if (c.look === "full") {
     const wide = project.settings.aspect === "16:9";
     const block = (dim) => h("div", { class: dim ? "tn-block dim" : "tn-block" }, h("div", { class: "tn-words" }, ...words.map((w) => w.cloneNode(true))), vietnamese ? vietnamese.cloneNode(true) : "");
-    return h("div", { class: wide ? "tn-full wide" : "tn-full" }, h("img", { src: `toon/${project.settings.style}.jpg`, alt: "" }), h("div", {}, block(false), block(true)));
+    return h("div", { class: wide ? "tn-full wide" : "tn-full" }, h("img", { src: options.styles.find((x) => x.id === project.settings.style)?.image ?? "toon/anime3d.jpg", alt: "" }), h("div", {}, block(false), block(true)));
   }
   return h("div", { class: `tn-demo at-${c.place} size-${c.size} look-${c.look} font-${c.font}` }, h("div", {}, h("div", { class: "tn-words" }, ...words), vietnamese));
 }
@@ -386,7 +399,7 @@ function lookStep() {
   if (!written()) return step(6, "Hình, giọng, phụ đề", false, h("p", { class: "hint" }, "Chọn sau khi có kịch bản."));
   const s = project.settings;
   const sounds = library.filter((m) => m.kind === "audio");
-  const styles = options.styles.map((x) => h("button", { class: x.id === s.style ? "tn-style on" : "tn-style", "aria-pressed": String(x.id === s.style), onclick: () => setSetting("style", x.id) }, h("img", { src: `toon/${x.id}.jpg`, alt: "", loading: "lazy" }), h("span", {}, x.name)));
+  const styles = options.styles.map((x) => h("button", { class: x.id === s.style ? "tn-style on" : "tn-style", "aria-pressed": String(x.id === s.style), onclick: () => setSetting("style", x.id) }, h("img", { src: x.image, alt: "", loading: "lazy" }), h("span", {}, x.name)));
   const subs = project.script.translated ? SUBS : SUBS.slice(0, 1);
   return step(6, "Hình, giọng, phụ đề", true,
     h("h4", {}, "Phong cách"), h("div", { class: "tn-styles" }, ...styles),
@@ -494,6 +507,7 @@ function drawTabs() {
 function draw() {
   if (!page) return;
   drawTabs();
+  if (project && tab === "projects") fillModels();
   ui.tabs.hidden = Boolean(project) && tab === "projects";
   if (tab !== "projects") {
     ui.status.textContent = "";
