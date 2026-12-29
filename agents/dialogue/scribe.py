@@ -13,6 +13,7 @@ from agents.dialogue import (
     director,
     interpreter,
     parse,
+    quick,
     scriptwriter,
     terms,
     writer,
@@ -140,9 +141,15 @@ class Scribe:
                 hint="Bớt nhân vật hoặc chia thành nhiều video",
             )
         await self._progress(2.0, "Đang hiểu hội thoại và lập hồ sơ nhân vật")
-        data = await self._ask(
-            writer.cast_prompt(lines, self.theme), writer.CAST_SCHEMA, 1800, writer.SYSTEM
-        )
+        if self._outside():
+            data = await self._ask(
+                writer.cast_prompt(lines, self.theme), writer.CAST_SCHEMA, 1800, writer.SYSTEM
+            )
+        if not self._outside():  # kể cả khi dịch vụ ngoài vừa hỏng giữa chừng
+            known = {x["speaker"] for x in lines if x["speaker"]}
+            shape = quick.cast_schema(len(known), any(not x["speaker"] for x in lines))
+            ask = quick.cast_prompt(lines, self.theme)
+            data = quick.cast_data(await self._ask(ask, shape, 700, writer.SYSTEM))
         return {**writer.build_cast(lines, data, self.theme), "lines": lines, "cards": []}
 
     # --- viết từ nội dung -------------------------------------------------------------------
@@ -158,7 +165,7 @@ class Scribe:
         shape = scriptwriter.schema(self.form)
         best: dict[str, Any] = {}
         faults: list[str] = []
-        for attempt in range(3):
+        for attempt in range(3 if self._outside() else 2):
             await self._progress(
                 3.0 + 2 * attempt,
                 "Đang viết kịch bản"
@@ -166,9 +173,19 @@ class Scribe:
                 else f"Đang viết lại: {'; '.join(faults)}"[:120],
             )
             again = f"\n\nBẢN TRƯỚC CÓ LỖI, viết lại cả kịch bản và sửa: {'; '.join(faults)}."
-            data = await self._ask(
-                ask + (again if faults else ""), shape, 6000, scriptwriter.SYSTEM
-            )
+            if self._outside():
+                data = await self._ask(
+                    ask + (again if faults else ""), shape, 6000, scriptwriter.SYSTEM
+                )
+            if not self._outside():
+                data = quick.story_data(
+                    self.form,
+                    await self._ask(
+                        quick.story_prompt(self.form, text, seconds, self.theme)
+                        + (again if faults else ""),
+                        quick.story_schema(self.form, seconds), 2600, scriptwriter.SYSTEM,
+                    ),
+                )  # fmt: skip
             script = scriptwriter.build(self.form, data, text, self.theme)
             if not script["lines"]:
                 faults = faults or ["không có lời nào đúng khuôn"]
@@ -198,7 +215,8 @@ class Scribe:
             writer.apply_lines(lines, {}, "", [])
             return
         names = [c["name"] for c in script["characters"]]
-        size = writer.LINES_PER_CALL if self._outside() else 8
+        # máy dịch tự chia đoạn; chia nhỏ ở đây chỉ làm phải đổi qua đổi lại hai mô hình
+        size = writer.LINES_PER_CALL if self._outside() else 16
         for start in range(0, len(lines), size):
             batch = lines[start : start + size]
             await self._progress(
@@ -207,14 +225,11 @@ class Scribe:
             )
             # dịch vụ ngoài làm một lượt; mô hình trên máy xét cảm xúc và dịch thành hai việc riêng
             goal = target if self._outside() else ""
-            schema = writer.lines_schema(bool(goal), acting)
-            missing = batch
-            for _attempt in range(3 if acting or goal else 0):
-                ask = writer.lines_prompt(missing, script, goal, self.theme)
-                data = await self._ask(ask, schema, 130 * len(missing) + 200, writer.SYSTEM)
-                missing = writer.apply_lines(missing, data, goal, names)
-                if not missing or (goal and not self._outside()):
-                    break
+            missing: list[dict[str, Any]] = []
+            if acting and not goal:
+                await self._act(batch, names)
+            if goal:
+                missing = await self._ask_lines(batch, script, goal, acting)
             if target and not self._outside():
                 waiting = missing if goal else batch
                 if self._translate:  # máy dịch chuyên dụng; không có thì nhờ mô hình viết dịch tạm
@@ -245,6 +260,27 @@ class Scribe:
         if acting and not self._outside():
             writer.second_guess(lines)
 
+    async def _ask_lines(
+        self, batch: list[dict[str, Any]], script: dict[str, Any], goal: str, acting: bool
+    ) -> list[dict[str, Any]]:
+        """Dịch vụ ngoài dịch và diễn cả đoạn trong một lượt; trả những lời còn thiếu."""
+        names = [c["name"] for c in script["characters"]]
+        schema = writer.lines_schema(True, acting)
+        missing = batch
+        for _attempt in range(3):
+            ask = writer.lines_prompt(missing, script, goal, self.theme)
+            data = await self._ask(ask, schema, 130 * len(missing) + 200, writer.SYSTEM)
+            missing = writer.apply_lines(missing, data, goal, names)
+            if not missing or not self._outside():
+                break
+        return missing
+
+    async def _act(self, batch: list[dict[str, Any]], names: list[str]) -> None:
+        """Mô hình trên máy chỉ nói cảm xúc và việc làm của từng lời, mã lo phần còn lại."""
+        ask, shape = quick.acting_prompt(batch), quick.acting_schema(len(batch))
+        data = await self._ask(ask, shape, 45 * len(batch) + 80, writer.SYSTEM)
+        writer.apply_lines(batch, quick.acting_data(data, batch), "", names)
+
     async def _interpret(
         self,
         translate: interpreter.Translate,
@@ -255,13 +291,25 @@ class Scribe:
     ) -> list[dict[str, Any]]:
         """Máy dịch trên máy, từng lời một; trả những lời nó không dịch được."""
         source = str(script.get("script_language") or self._written)
-        worker = interpreter.Interpreter(translate, source, target, names)
         every = script.get("all_lines") or script["lines"]
-        left = []
-        for i, line in enumerate(batch):
+        left: list[dict[str, Any]] = []
+        careful = self._settings.get("care") == "careful"
+        worker = interpreter.Interpreter(translate, source, target, names, careful)
+        waiting = batch
+        if not careful and not any(x.get("retry") for x in batch):
+            await self._progress(12.0, f"Đang dịch {len(batch)} lời")
+            waiting = []
+            for start in range(0, len(batch), interpreter.BLOCK):
+                part = batch[start : start + interpreter.BLOCK]
+                before = [x for x in every if x["n"] < part[0]["n"]]
+                try:
+                    waiting += await worker.block(part, script, before)
+                except Exception:
+                    waiting += part
+        for i, line in enumerate(waiting):
             await self._progress(
-                10.0 + 80.0 * line["n"] / max(len(every), line["n"]),
-                f"Đang dịch và kiểm lời {line['n']}/{len(every)}",
+                40.0 + 50.0 * i / len(waiting),
+                f"Đang {'dịch và kiểm' if careful else 'dịch lại'} lời {line['n']}/{len(every)}",
             )
             before = [x for x in every if x["n"] < line["n"]]
             try:
@@ -273,7 +321,7 @@ class Scribe:
                 self.notes.append(
                     f"{reason}. Bản dịch này do mô hình viết làm nên có thể sai nhiều, hãy đọc kỹ"
                 )
-                return left + batch[i:]
+                return left + [x for x in waiting[i:] if not x.get("spoken")]
         return left
 
     async def _one_by_one(
@@ -345,6 +393,7 @@ class Scribe:
                 "source": self._written,
                 "target": self.language,
                 "terms": [{"from": a, "to": b} for a, b in fixed],
+                "quick": self._settings.get("care") != "careful",
             }
             rows.append({"i": i, "text": await translate(ask) if text.strip() else ""})
         return {"items": rows}

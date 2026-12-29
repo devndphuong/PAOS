@@ -21,6 +21,7 @@
       }
     },
     "quick": { "type": "boolean", "description": "Dùng mô hình nhẹ, cho việc dịch ngược để kiểm" },
+    "lines": { "type": "boolean", "description": "text là nhiều lời đánh số, mỗi lời một dòng" },
     "variant": { "type": "integer", "minimum": 0, "description": "0 là bản chắc nhất; số khác cho cách dịch khác" }
   }
 }

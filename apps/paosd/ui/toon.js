@@ -214,12 +214,13 @@ function languageStep() {
     h("div", { class: "row wrap" },
       talk ? "" : labelled("Độ dài", select(options.lengths.map((x) => [String(x), LENGTH_NAMES[x] ?? `${x} giây`]), String(s.length), (v) => setSetting("length", Number(v)))),
       labelled("Không khí", select([["", "Theo hình thức"], ...options.themes.map((t) => [t.id, t.name])], s.theme, (v) => setSetting("theme", v))),
-      labelled("Ai viết và dịch", select([...(s.engine ? [] : [["", "Bạn chọn…"]]), ["local", "AI trên máy (chữ không rời máy, không hết lượt)"], ["chatgpt", "ChatGPT miễn phí (có hạn mức)"]], s.engine, (v) => { localStorage.setItem("paos-toon-engine", v); setSetting("engine", v); }))),
+      labelled("Ai viết và dịch", select([...(s.engine ? [] : [["", "Bạn chọn…"]]), ["local", "AI trên máy (chữ không rời máy, không hết lượt)"], ["chatgpt", "ChatGPT miễn phí (có hạn mức)"]], s.engine, (v) => { localStorage.setItem("paos-toon-engine", v); setSetting("engine", v); })),
+      s.engine === "local" && s.language !== "vi" ? labelled("Cách dịch", select([["fast", "Nhanh (khoảng 2 giây mỗi lời)"], ["careful", "Kỹ (khoảng 20 giây mỗi lời, đúng hơn)"]], s.care ?? "fast", (v) => setSetting("care", v))) : ""),
     s.engine === "chatgpt"
       ? (options.ready.chatgpt ? h("p", { class: "hint" }, "Nội dung ở bước 1 sẽ được gửi tới OpenAI qua tài khoản ChatGPT của bạn.") : h("p", { class: "rv-flag" }, "Chưa đăng nhập ChatGPT. ", h("a", { href: "#settings" }, "Mở Cài đặt để đăng nhập"), ", hoặc chọn mô hình trên máy."))
       : !s.engine ? h("p", { class: "rv-flag" }, "Chọn một trong hai. AI trên máy không gửi gì đi và không hết lượt nhưng chậm hơn; ChatGPT thì nội dung được gửi tới OpenAI và có hạn mức.")
       : s.language !== "vi" && !options.ready.translator ? h("p", { class: "rv-flag" }, "Chưa cài máy dịch nên bản dịch sẽ sai nhiều. Chạy: python -m providers.local_translate.install")
-      : h("p", { class: "hint" }, "Lời thoại bạn nhập được dịch bằng Hy-MT3 ngay trên máy, khoảng 20 giây mỗi lời. Câu nào máy không chắc sẽ có dấu ⚠ ở bước 5."));
+      : h("p", { class: "hint" }, "Lời thoại được dịch bằng Hy-MT3 ngay trên máy. Cách nhanh hợp để làm nháp; cách kỹ đúng hơn cho video thật. Câu nào máy không chắc sẽ có dấu ⚠ ở bước 5."));
 }
 
 function writeStep() {
@@ -253,7 +254,7 @@ function lineRow(line, i) {
     ...(line.check ?? []).map((x) => h("p", { class: "rv-flag" }, `⚠ ${x}`)),
     script.translated ? h("div", { class: "row wrap" },
       (line.check ?? []).length ? h("button", { class: line.seen ? "btn on" : "btn", "aria-pressed": String(Boolean(line.seen)), onclick: () => { line.seen = !line.seen; saveSoon(); draw(); } }, line.seen ? "✓ Bạn đã xem câu này" : "Tôi đã xem, câu này đúng") : "",
-      h("button", { class: "btn", disabled: Boolean(running), title: "Xin máy một cách dịch khác, bản cũ vẫn được giữ", onclick: () => { line.retry = (line.retry ?? 0) + 1; line.stale = true; line.seen = false; saveSoon(); launch("translate"); } }, "🔄 Dịch cách khác")) : "",
+      h("button", { class: "btn", disabled: Boolean(running), title: "Dùng mô hình dịch lớn cho riêng câu này (khoảng 20 giây); bản cũ vẫn được giữ", onclick: () => { line.retry = (line.retry ?? 0) + 1; line.stale = true; line.seen = false; saveSoon(); launch("translate"); } }, "🔍 Dịch kỹ câu này")) : "",
     actingRow(line, i));
   return row;
 }

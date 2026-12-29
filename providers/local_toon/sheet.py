@@ -69,14 +69,14 @@ SHEET = (
         (Eye((730, 148), (24, 25)), Eye((802, 141), (24, 24))),
         (((701, 128), (722, 114), (743, 119)), ((777, 117), (798, 107), (826, 119))),
         (772, 213, 31, 20),
-        ((701, 198), (712, 224), (728, 243), (750, 257), (771, 262), (790, 255), (812, 237),
+        ((702, 196), (714, 220), (731, 239), (752, 254), (771, 260), (790, 255), (812, 237),
          (826, 218), (833, 197)),
         ((890, 200), (890, 280), (640, 280), (640, 206)), (765, 185)),
-    Cut("bright_woman", (912, 25, 1240, 412), (1099, 278),
+    Cut("bright_woman", (921, 25, 1240, 412), (1099, 278),
         (Eye((1069, 171), (27, 24)), Eye((1147, 187), (20, 13), False)),
         (((1050, 146), (1080, 136), (1104, 144)), ((1138, 151), (1153, 146), (1169, 158))),
         (1102, 236, 26, 19),
-        ((1043, 240), (1055, 256), (1075, 270), (1099, 278), (1118, 266), (1138, 248),
+        ((1044, 238), (1058, 252), (1078, 266), (1099, 275), (1117, 264), (1137, 246),
          (1155, 222), (1163, 195)),
         (), (1105, 205), 268,
         neck=((1043, 247), (1060, 262), (1080, 273), (1097, 278), (1101, 285), (1101, 310),
@@ -281,7 +281,7 @@ def _prepare(sheet: Any, cut: Cut, at: _Frame) -> tuple[Any, Any, Any]:
     own = np.isin(label, large).astype(np.uint8)
     alpha *= cv2.dilate(own, np.ones((7, 7), np.uint8))  # bỏ vụn của người bên cạnh
     edge = np.zeros((at.h, at.w), np.uint8)
-    cv2.polylines(edge, [at.pixels(jaw)], False, 255, int(3.9 * _ZOOM), cv2.LINE_AA)
+    cv2.polylines(edge, [at.pixels(jaw)], False, 255, int(3.1 * _ZOOM), cv2.LINE_AA)
     k = edge.astype(np.float32) / 255
     _blend(sharp, k, _INK, 0.6)
     return sharp, np.maximum(alpha, k), skin
@@ -293,6 +293,17 @@ def _oval(at: _Frame, centre: Point, size: Point, turn: float) -> Any:
     axes = (int(size[0] * _ZOOM), int(size[1] * _ZOOM))
     cv2.ellipse(mask, (int(x), int(y)), axes, math.degrees(turn), 0, 360, 1, -1, cv2.LINE_AA)
     return mask
+
+
+def _dust(art: Any, area: Any, skin: Any) -> None:
+    """Vệt mi, mẩu mày còn sót quanh mắt: đốm nhỏ, sẫm hơn da và không dính vào tóc."""
+    marks = (art.astype(int).sum(axis=2) < float(np.sum(skin)) - 85).astype(np.uint8)
+    count, label, stats, _c = cv2.connectedComponentsWithStats(marks)
+    for i in range(1, count):
+        small = stats[i, cv2.CC_STAT_AREA] < 60 * _ZOOM * _ZOOM
+        if small and area[label == i].mean() > 0.7:
+            spot = cv2.dilate((label == i).astype(np.uint8), np.ones((9, 9), np.uint8))
+            _blend(art, spot, skin, 1.2)
 
 
 def _extract(sheet: Any, cut: Cut, out: Path) -> dict[str, Any]:
@@ -316,8 +327,17 @@ def _extract(sheet: Any, cut: Cut, out: Path) -> dict[str, Any]:
             {"at": at.unit(eye.at), "size": [round(v * UNIT, 2) for v in eye.size],
              "opened": eye.opened}
         )  # fmt: skip
+    dense = cv2.dilate(  # mảng tóc dày: không được gỡ mắt lấn vào
+        cv2.morphologyEx(
+            (art.astype(int).sum(axis=2) < 420).astype(np.uint8), cv2.MORPH_OPEN,
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13 * _ZOOM, 13 * _ZOOM)),
+        ),
+        np.ones((3 * _ZOOM, 3 * _ZOOM), np.uint8),
+    )  # fmt: skip
     for eye in cut.eyes:
-        _blend(art, _oval(at, eye.at, eye.size, tilt), skin, 2.4)
+        dense = dense * (1 - _oval(at, eye.at, (eye.size[0] * 0.8, eye.size[1] * 0.8), tilt))
+        _blend(art, _oval(at, eye.at, eye.size, tilt) * (1 - dense), skin, 2.0)
+        _dust(art, _oval(at, eye.at, (eye.size[0] * 1.4, eye.size[1] * 1.75), tilt), skin)
     mx, my, mw, mh = cut.mouth
     _blend(art, _oval(at, (mx, my), (mw * 1.12, mh * 1.2), tilt), skin, 2.4)
     for lens in cut.lenses:
@@ -327,7 +347,7 @@ def _extract(sheet: Any, cut: Cut, out: Path) -> dict[str, Any]:
     if cut.scuff:
         _blend(art, at.fill(cut.scuff), skin, 1.5)
         edge = np.zeros((at.h, at.w), np.uint8)
-        cv2.polylines(edge, [at.pixels(_smooth(cut.jaw))], False, 1, int(3.9 * _ZOOM), cv2.LINE_AA)
+        cv2.polylines(edge, [at.pixels(_smooth(cut.jaw))], False, 1, int(3.1 * _ZOOM), cv2.LINE_AA)
         _blend(art, edge, _INK, 0.6)
     if not cut.hidden_brow:
         thick = cv2.morphologyEx(  # mảng tóc dày, trừ sợi mày mảnh

@@ -33,7 +33,7 @@ LOOKS = {
     "vector": Look(shade=0.1),
     "classic": Look(line=5.5, ink=0xFF16141B, head=1.5, body=0.62, fps=12, old=True),
     "anime": Look(line=3.2, shade=0.2),
-    "drawn": Look(line=4.2, ink=0xFF221B1B, shade=0.13),
+    "drawn": Look(line=3.3, ink=0xFF221B1B, shade=0.13),
     "chibi": Look(line=4.0, shade=0.14, head=1.62, body=0.56),
     "comic": Look(line=7.0, ink=0xFF17161C, shade=0.24, fps=15),
     "watercolor": Look(line=1.8, shade=0.16, fps=15),

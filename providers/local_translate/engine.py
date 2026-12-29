@@ -27,6 +27,7 @@ _WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _EXE = "llama-server.exe" if sys.platform == "win32" else "llama-server"
 _VULKAN = {"win32": "ggml-vulkan.dll", "darwin": ""}.get(sys.platform, "libggml-vulkan.so")
 _START_S = 180.0
+_ASK = httpx.Timeout(2.0, connect=0.3)  # Windows treo 2 giây ở cổng chưa mở
 _IDLE_S = 60
 _TIMEOUT_S = 300.0
 _ANY_TEXT = "root ::= [^\\x00]+"  # mọi chữ đều được, miễn là chữ trọn vẹn
@@ -108,6 +109,7 @@ class Server:
     def say(self, prompt: str, variant: int, tokens: int = 400) -> str:
         """Một câu trả lời. Ném httpx.HTTPError hoặc RuntimeError nếu máy dịch không chạy."""
         with self._lock:  # mỗi mô hình một việc một lúc
+            gpu.SERVER.free()  # hai mô hình cùng lúc không vừa card 4 GB
             self._ensure()
             reply = httpx.post(
                 f"{self._url}/completion",
@@ -119,7 +121,7 @@ class Server:
                     "top_k": 20,
                     "repeat_penalty": 1.05,
                     "n_predict": tokens,
-                    "grammar": _ANY_TEXT,
+                    **({"grammar": _ANY_TEXT} if self._weights is BEST else {}),
                     "cache_prompt": True,
                 },
                 timeout=_TIMEOUT_S,
@@ -136,7 +138,7 @@ class Server:
     def _answers(self) -> bool:
         """Đúng mô hình này đang phục vụ ở cổng này, kể cả bản còn lại từ lần chạy trước."""
         try:
-            props = httpx.get(f"{self._url}/props", timeout=2.0)
+            props = httpx.get(f"{self._url}/props", timeout=_ASK)
             return Path(str(props.json().get("model_path"))).name == self._weights.name
         except (httpx.HTTPError, ValueError, AttributeError):
             return False
@@ -155,7 +157,7 @@ class Server:
                 "--port", str(self._weights.port), "-c", "2048", "-np", "1", "--no-webui",
                 "--offline", "--no-jinja", "--chat-template", "chatml",
                 "--sleep-idle-seconds", str(_IDLE_S),
-                *(("--device", device, "-ngl", "99") if on_card else ("--device", "none")),
+                *(("--device", device) if on_card else ("--device", "none")),
             ],
             env=_environment(home), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, creationflags=_WINDOW,

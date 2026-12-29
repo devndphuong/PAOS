@@ -34,6 +34,14 @@ def prompt(payload: dict[str, Any]) -> str:
     target = _NAMES[payload["target"]]
     terms = "".join(f"\n{t['from']} translates to {t['to']}" for t in payload.get("terms") or [])
     reference = f"Reference the following translations:{terms}\n\n" if terms else ""
+    if payload.get("lines"):
+        return (
+            f"[Background Information]\n{payload.get('background') or ''}\n\n{reference}"
+            f"Please translate the following dialogue into natural spoken {target}, taking the "
+            "background into consideration. Keep one line per line, keep the number at the start "
+            "of each line and keep the speaker in brackets unchanged. Only output the translated "
+            f"result.\n\n[Source Text]\n{payload['text']}"
+        )
     if payload.get("background"):
         return (
             f"[Background Information]\n{payload['background']}\n\n{reference}"
@@ -57,7 +65,8 @@ def _translate(payload: dict[str, Any]) -> dict[str, Any]:
             hint="Chạy: python -m providers.local_translate.install",
         )
     try:
-        text = engine.say(weights, prompt(payload), int(payload.get("variant") or 0))
+        size = 200 + 70 * str(payload["text"]).count("\n")
+        text = engine.say(weights, prompt(payload), int(payload.get("variant") or 0), tokens=size)
     except httpx.TimeoutException as exc:
         raise ProviderError(
             ErrorCode.PROVIDER_TIMEOUT, "Máy dịch quá lâu không trả lời", retryable=True,

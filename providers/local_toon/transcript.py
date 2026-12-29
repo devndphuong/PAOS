@@ -14,8 +14,8 @@ import skia
 from providers.local_studio.gfx import ease_in_out
 from providers.local_toon.captions import Captions, _wide, lay_out
 
-_BACK, _INK, _VI = 0xFF08090D, 0xFFF6F7FA, 0xFFFFE04A
-_SAID, _NOW = 0x8C2F5FA8, 0xE03B7BE0
+_BACK, _INK, _VI = 0xFF0B0D13, 0xFFECEFF5, 0xFFEBCB6A
+_SAID, _NOW = 0x4D3E6DB4, 0xD93D78D8
 _SCROLL = 0.45  # giây để cuộn tới lời kế tiếp
 
 
@@ -36,13 +36,17 @@ class Transcript:
         self.language = str(job.get("language") or "vi")
         big = {"small": 0.84, "medium": 1.0, "large": 1.2}
         how = job.get("captions") or {}
-        self.size = 60 * max(self.unit, width / 1080 * 0.92) * big.get(how.get("size"), 1.0)
+        # điện thoại xem gần: chữ nhỏ, thanh, nhiều khoảng thở
+        phone = bool(job.get("phone"))
+        wanted = (47 if phone else 56) * big.get(how.get("size"), 1.0)
+        self.size = wanted * max(self.unit, width / 1080 * 0.92)
         reader = {**job, "width": width, "height": height, "lines": lines}
         self.reader = Captions(reader, {})
-        self.reader.edge, self.reader.light = 0.0, "Regular"
-        self.font = self.reader.type.get(self.size, self.language, how.get("font") or "")
-        self.soft = self.reader.type.get(self.size * 0.74, "vi", weight="Regular")
-        self.margin = width * 0.045
+        self.reader.edge, self.reader.light, self.reader.weight = 0.0, "Regular", "Regular"
+        self.reader.hush = (0xFFB9C4D6, 0xFF93A1B8)  # cách đọc lùi lại sau chữ chính
+        self.font = self.reader.type.get(self.size, self.language, how.get("font") or "", "Regular")
+        self.soft = self.reader.type.get(self.size * 0.7, "vi", weight="Regular")
+        self.margin = width * 0.058
         self.both = bool(how.get("second")) or self.language != "vi"
         self.blocks = self._lay_out()
         self.total = self.blocks[-1]["bottom"] if self.blocks else 0.0
@@ -122,7 +126,7 @@ class Transcript:
             c.restore()
         c.restore()
         edge = self.size * 0.7
-        for y, a, b in ((0.0, _BACK, 0x0008090D), (self.h - edge, 0x0008090D, _BACK)):
+        for y, a, b in ((0.0, _BACK, 0x000B0D13), (self.h - edge, 0x000B0D13, _BACK)):
             if (y == 0 and shift < 1) or (y > 0 and shift + self.h >= self.total - 1):
                 continue
             shade = skia.GradientShader.MakeLinear(
@@ -177,12 +181,12 @@ def render(  # noqa: PLR0917 — một lệnh ghép: nguồn, đích, cỡ, th�
 ) -> None:  # fmt: skip
     """Ghép bảng chữ vào cạnh (hoặc dưới) phần hình đã dựng."""
     _scene, (x, y, w, h) = windows(*size)
-    sheet = Transcript(job, lines, w, h)
+    sheet = Transcript({**job, "phone": size[1] > size[0]}, lines, w, h)
     surface = skia.Surface(w, h)
     canvas = surface.getCanvas()
     cmd = [ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(scenes)]
     cmd += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-"]
-    graph = f"[0:v]pad={size[0]}:{size[1]}:0:0:color=0x08090D[a];[a][1:v]overlay={x}:{y}:shortest=1"
+    graph = f"[0:v]pad={size[0]}:{size[1]}:0:0:color=0x0B0D13[a];[a][1:v]overlay={x}:{y}:shortest=1"
     cmd += ["-filter_complex", graph, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18"]
     cmd += ["-pix_fmt", "yuv420p", "-r", "30", "-t", f"{total:.3f}", str(out)]
     encoder = subprocess.Popen(cmd, stdin=subprocess.PIPE)  # noqa: S603

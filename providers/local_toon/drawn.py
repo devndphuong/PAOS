@@ -15,8 +15,9 @@ import skia
 
 from providers.local_toon import acting, sheet
 from providers.local_toon.acting import Pose
+from providers.local_toon.drawn_body import Body
 from providers.local_toon.looks import CLOTH, LOOKS, Look, darker, lighter
-from providers.local_toon.rig import _HEAD, _HIP, _NECK, _SHOULDER, Rig, _curve
+from providers.local_toon.rig import _HEAD, _NECK, Rig, _curve, _oval
 
 _CHIN = -(_NECK - 9)
 _SOFT = skia.SamplingOptions(skia.CubicResampler.Mitchell())
@@ -159,7 +160,7 @@ def company(people: list[dict[str, Any]], look: Look) -> dict[str, Rig]:
     }
 
 
-class Drawn(Rig):
+class Drawn(Body):
     def __init__(
         self, person: dict[str, Any], index: int, look: Look, key: str, again: bool = False
     ) -> None:
@@ -179,203 +180,305 @@ class Drawn(Rig):
         self.size = {"child": 0.7, "teen": 0.95, "adult": 1.0, "elder": 0.95}[self.age] * (
             0.96 if m.female else 1.0
         )
-        self.drop = 32.0
         self.head = 1.42 if self.age == "child" else 1.18
 
-    def limb(self, points: list[tuple[float, float]], width: float, color: int) -> None:
-        """Khuỷu tay, đầu gối cong tròn thay vì gập góc."""
-        if len(points) == 3:
-            a, b, d = points
-            start = (a[0] + (b[0] - a[0]) * 0.6, a[1] + (b[1] - a[1]) * 0.6)
-            end = (b[0] + (d[0] - b[0]) * 0.4, b[1] + (d[1] - b[1]) * 0.4)
-            bend = []
-            for i in range(9):
-                t = i / 8
-                k = ((1 - t) ** 2, 2 * t * (1 - t), t * t)
-                bend.append(
-                    (k[0] * start[0] + k[1] * b[0] + k[2] * end[0],
-                     k[0] * start[1] + k[1] * b[1] + k[2] * end[1])
-                )  # fmt: skip
-            points = [a, *bend, d]
-        super().limb(points, width, color)
-
-    def _arm(self, pose: Pose, goal: tuple[float, float], side: int, hand: str) -> None:
-        if goal[1] < 500:  # buông tay sát người
-            goal = (96 * self.width + 20, goal[1] - 12)
-        elif 780 < goal[1] < 830:  # tay chống cằm, không che miệng
-            goal = (goal[0] + 8, 752)
-        super()._arm(pose, goal, side, hand)
-
-    # --- thân -------------------------------------------------------------------------------
-    def _torso(self, pose: Pose) -> None:
-        w = self.width
-        sh, hip = -(_SHOULDER + pose.breath * 3), -_HIP
-        waist = (70 if self.female else 84) * w
-        long = {"pinafore": 168, "cardigan": 74, "blazer": 52, "suit": 58}.get(self.model.wear, 26)
-        flare = {"pinafore": 138, "cardigan": 96, "blazer": 92}.get(self.model.wear, 88) * w
-        bottom = hip + long
-        self._body = _curve(
-            (-44, sh - 16),
-            (-108 * w, sh - 6, -114 * w, sh + 50),
-            (-100 * w, sh + 130, -waist, hip - 90, -waist, hip - 56),
-            (-waist, hip, -flare, bottom),
-            (0, bottom + 12, flare, bottom),
-            (waist, hip, waist, hip - 56),
-            (waist, hip - 90, 100 * w, sh + 130, 114 * w, sh + 50),
-            (108 * w, sh - 6, 44, sh - 16),
-        )
-        self.fill(self._body, self.cloth, (-20, -6))
-        neck = 40 if self.female or self.age == "child" else 50
-        self.limb([(0, -_NECK - 20), (0, sh + 2)], neck, self.skin)
-        self.dot(2, -_NECK + 14, neck * 0.56, 15, darker(self.skin, 0.2))  # bóng cằm trên cổ
-        c = self.c
-        c.save()
-        c.clipPath(self._body, skia.ClipOp.kIntersect, True)
-        getattr(self, f"_wear_{self.model.wear}")(sh, hip, bottom)
-        c.restore()
-        c.drawPath(self._body, self._pen(self._ink(self.cloth), self.look.line))
-        self._collar(sh)
-
-    def _open_front(self, sh: float, bottom: float, top: float, low: float) -> None:
-        """Áo khoác mở, thấy áo trong."""
-        inner = _curve((-top, sh - 24), (-low, bottom + 20), (low, bottom + 20), (top, sh - 24))
-        self.fill(inner, self.model.inner, (-10, 0))
-        self._neckline(sh, 34)
-
+    # --- áo ---------------------------------------------------------------------------------
     def _neckline(self, sh: float, wide: float, deep: float = 34) -> None:
-        self.fill(
-            _curve((-wide, sh - 26), (-wide * 0.9, sh + deep * 0.5, 0, sh + deep),
-                   (wide * 0.9, sh + deep * 0.5, wide, sh - 26)),
-            self.skin, None,
-        )  # fmt: skip
+        """Khoảng da ở cổ áo, có nét xương quai xanh."""
+        shape = _curve(
+            (-wide, sh - 26),
+            (-wide * 0.92, sh + deep * 0.6, 0, sh + deep),
+            (wide * 0.92, sh + deep * 0.6, wide, sh - 26),
+        )
+        self.fill(shape, self.skin, None)
+        if deep > 30:
+            for s in (-1, 1):
+                self.stroke(
+                    [(s * 9, sh + deep * 0.42), (s * 20, sh + deep * 0.3, s * 27, sh + 3)],
+                    2.0,
+                    darker(self.skin, 0.32),
+                    0.7,
+                )
 
-    def _tie(self, sh: float, hip: float) -> None:
+    def _inside(self, sh: float, bottom: float, top: float, low: float) -> None:
+        """Áo trong thấy qua áo khoác mở."""
+        inner = _curve(
+            (-top, sh - 24),
+            (-low - 6, sh + 120, -low, bottom + 20),
+            (low, bottom + 20),
+            (low + 6, sh + 120, top, sh - 24),
+        )
+        self.cloth_fill(inner, self.model.inner)
+        self.fold(
+            [(low * 0.75, sh + 150), (low * 0.35, sh + 178, low * 0.5, sh + 214)],
+            self.model.inner,
+            2.2,
+        )
+
+    def _tie(self, sh: float, low: float) -> None:
         tie = self.model.tie
-        blade = _curve((-9, sh + 30), (9, sh + 30), (19, hip - 50), (0, hip - 26), (-19, hip - 50))
-        self.fill(blade, tie, None)
+        blade = _curve(
+            (-8, sh + 34),
+            (8, sh + 34),
+            (13, sh + 90, 19, low - 24),
+            (0, low),
+            (-19, low - 24),
+            (-13, sh + 90, -8, sh + 34),
+        )
+        self.cloth_fill(blade, tie, line=False)
         if self.model.wear == "suit":  # sọc chéo như trong ảnh
             self.c.save()
             self.c.clipPath(blade, skia.ClipOp.kIntersect, True)
             for i in range(9):
-                y = sh + 44 + 34 * i
-                self.stroke([(-24, y + 16), (24, y - 14)], 7, lighter(tie, 0.35))
+                y = sh + 52 + 36 * i
+                self.stroke([(-24, y + 15), (24, y - 13)], 5, lighter(tie, 0.42))
             self.c.restore()
-            self.c.drawPath(blade, self._pen(self._ink(tie), 3.4))
-        self.fill(_curve((-15, sh + 6), (15, sh + 6), (9, sh + 33), (-9, sh + 33)), tie, None)
-
-    def _wear_suit(self, sh: float, hip: float, bottom: float) -> None:
-        self.fill(_curve((-46, sh - 24), (0, hip - 52), (46, sh - 24)), self.model.inner, None)
-        self._tie(sh, hip)
-        self._lapels(sh, hip - 48, bottom)
-        w = self.width
-        self.stroke([(38 * w, hip - 18), (74 * w, hip - 22)], 3.4, self._ink(self.cloth))
-
-    def _wear_blazer(self, sh: float, hip: float, bottom: float) -> None:
-        self.fill(_curve((-44, sh - 24), (0, hip - 40), (44, sh - 24)), self.model.inner, None)
-        self._neckline(sh, 32, 40)
-        self._lapels(sh, hip - 40, bottom)
+        self.c.drawPath(blade, self._pen(self._ink(tie), 2.8))
+        knot = _curve(
+            (-14, sh + 10), (0, sh + 5, 14, sh + 10), (9, sh + 36), (0, sh + 40, -9, sh + 36)
+        )
+        self.cloth_fill(knot, tie)
 
     def _lapels(self, sh: float, meet: float, bottom: float) -> None:
         for s in (-1, 1):
-            self.fill(
-                _curve((s * 38, sh - 24), (s * 72, sh + 52), (s * 54, sh + 66), (s * 62, sh + 84),
-                       (0, meet), (s * 30, sh + 40)),
-                lighter(self.cloth, 0.07), None,
-            )  # fmt: skip
-        self.stroke([(0, meet), (0, bottom + 20)], 3.6, self._ink(self.cloth))
-        self.dot(9, meet + 26, 5, 5, lighter(self.cloth, 0.3))
+            lapel = _curve(
+                (s * 34, sh - 24),
+                (s * 60, sh + 10, s * 70, sh + 52),
+                (s * 50, sh + 62),
+                (s * 62, sh + 82),
+                (s * 44, sh + 150, 0, meet),
+                (s * 22, sh + 96, s * 27, sh + 24),
+            )
+            self.cloth_fill(lapel, lighter(self.cloth, 0.05), s)
+        self.stroke([(0, meet), (3, bottom + 20)], self.look.line * 0.85, self._ink(self.cloth))
+        for y in (meet + 22, meet + 64):
+            self.dot(11, y, 5.4, 5.4, darker(self.cloth, 0.5))
+            self.dot(10, y - 1.4, 3, 2.6, lighter(self.cloth, 0.35))
+
+    def _pocket(self, hip: float) -> None:
+        w = self.width
+        for s in (-1, 1):
+            self.stroke(
+                [(s * 40 * w, hip - 14), (s * 76 * w, hip - 20)], 2.8, self._ink(self.cloth)
+            )
+            self.fold([(s * 40 * w, hip - 6), (s * 75 * w, hip - 12)], self.cloth, 2.2)
+
+    def _wear_suit(self, sh: float, hip: float, bottom: float) -> None:
+        shirt = _curve((-44, sh - 24), (0, hip - 48), (44, sh - 24))
+        self.cloth_fill(shirt, self.model.inner)
+        self._tie(sh, hip - 30)
+        self._lapels(sh, hip - 62, bottom)
+        self._pocket(hip)
+
+    def _wear_blazer(self, sh: float, hip: float, bottom: float) -> None:
+        self.cloth_fill(_curve((-42, sh - 24), (0, hip - 36), (42, sh - 24)), self.model.inner)
+        self._neckline(sh, 33, 44)
+        self._lapels(sh, hip - 58, bottom)
+        self._pocket(hip)
 
     def _wear_cardigan(self, sh: float, hip: float, bottom: float) -> None:
-        self._open_front(sh, bottom, 40, 36)
-        for s in (-1, 1):  # nẹp áo
-            edge = [(s * 40, sh - 24), (s * 36, bottom + 20)]
-            self.stroke(edge, 15, self._ink(self.cloth))
-            self.stroke(edge, 9, lighter(self.cloth, 0.12))
-        del hip
+        self._inside(sh, bottom, 38, 30)
+        self._neckline(sh, 36, 42)
+        for s in (-1, 1):  # nẹp áo và cúc
+            edge = [(s * 40, sh - 26), (s * 45, sh + 110, s * 38, bottom + 20)]
+            self.stroke(edge, 17, self._ink(self.cloth))
+            self.stroke(edge, 17 - 2 * self.look.line * 0.8, lighter(self.cloth, 0.1))
+        for i in range(4):
+            self.dot(-43 + i * 0.8, sh + 120 + 58 * i, 4.6, 4.6, darker(self.cloth, 0.4))
+        w = self.width
+        for s in (-1, 1):
+            pocket = [(s * 56 * w, hip - 26), (s * 58 * w, hip + 34), (s * 88 * w, hip + 30)]
+            self.fold(pocket, self.cloth, 2.4)  # type: ignore[arg-type]
+            self.fold([(s * 55 * w, hip - 26), (s * 84 * w, hip - 28)], self.cloth, 3)
 
     def _wear_open_hoodie(self, sh: float, hip: float, bottom: float) -> None:
-        self._open_front(sh, bottom, 44, 46)
+        self._inside(sh, bottom, 42, 38)
+        self._neckline(sh, 38, 40)
+        w = self.width
         for s in (-1, 1):
-            self.stroke([(s * 45, sh + 40), (s * 46, bottom + 20)], 4.2, self._ink(self.cloth))
-            self.stroke([(s * 58, sh + 44), (s * 60, sh + 148)], 4, darker(self.cloth, 0.4))
-            self.stroke([(s * 62, hip - 14), (s * 96, hip - 74)], 3.4, self._ink(self.cloth))
+            side = [(s * 46, sh - 10), (s * 50, sh + 120, s * 43, bottom + 20)]
+            self.stroke(side, self.look.line, self._ink(self.cloth))
+            self.stroke(
+                [(s * 51, sh + 20), (s * 55, sh + 130, s * 49, bottom + 20)],
+                2.6,
+                lighter(self.cloth, 0.4),
+                0.8,
+            )
+            self.stroke([(s * 62, sh + 40), (s * 68, sh + 100, s * 63, sh + 150)], 4.2, 0xFFECE9E2)
+            self.stroke([(s * 63, sh + 146), (s * 62, sh + 158)], 6, darker(self.cloth, 0.45))
+            self.fold(
+                [(s * 60, hip - 2), (s * 70 * w, hip - 40, s * 84 * w, hip - 66)], self.cloth, 3
+            )
+        self._ribs(bottom)
 
     def _wear_hoodie(self, sh: float, hip: float, bottom: float) -> None:
         w, ink = self.width, self._ink(self.cloth)
-        self.stroke([(-26, sh + 34), (0, sh + 74, 26, sh + 34)], 4, ink)
-        pocket = [(-46 * w, bottom), (-44 * w, hip - 40), (-28 * w, hip - 74), (28 * w, hip - 74),
-                  (44 * w, hip - 40), (46 * w, bottom)]  # fmt: skip
-        self.stroke(pocket, 3.6, ink)
+        pouch = _curve(
+            (-56 * w, bottom - 20),
+            (-54 * w, hip - 30),
+            (-34 * w, hip - 72),
+            (34 * w, hip - 72),
+            (54 * w, hip - 30),
+            (56 * w, bottom - 20),
+        )
+        self.cloth_fill(pouch, lighter(self.cloth, 0.04), line=False)
+        self.c.drawPath(pouch, self._pen(ink, 2.8))
+        for s in (-1, 1):
+            self.stroke([(s * 17, sh + 58), (s * 21, sh + 100, s * 18, sh + 128)], 4.4, 0xFFFFF3D2)
+            self.stroke([(s * 18, sh + 124), (s * 17.5, sh + 134)], 6, darker(self.cloth, 0.4))
+        self._ribs(bottom)
+
+    def _ribs(self, bottom: float) -> None:
+        """Bo gấu áo."""
+        w = self.width
+        self.stroke(
+            [(-96 * w, bottom - 22), (0, bottom - 10, 96 * w, bottom - 22)],
+            2.8,
+            self._ink(self.cloth),
+        )
+        for i in range(-7, 8):
+            x = i * 12 * w
+            self.fold([(x, bottom - 15), (x * 1.01, bottom + 3)], self.cloth, 1.8)
 
     def _wear_sweater(self, sh: float, hip: float, bottom: float) -> None:
-        self._neckline(sh, 46, 26)
-        self.stroke([(-52, sh - 22), (-40, sh + 34, 0, sh + 36), (40, sh + 34, 52, sh - 22)], 3.4,
-                    self._ink(self.cloth))  # fmt: skip
-        self.stroke([(-90 * self.width, hip + 6), (0, hip + 18, 90 * self.width, hip + 6)], 3.2,
-                    self._ink(self.cloth))  # fmt: skip
-        del bottom
+        self._neckline(sh, 45, 27)
+        band = [(-49, sh - 24), (-40, sh + 33, 0, sh + 35), (40, sh + 33, 49, sh - 24)]
+        self.stroke(band, 13, self._ink(self.cloth))
+        self.stroke(band, 13 - 1.7 * self.look.line, lighter(self.cloth, 0.08))
+        self.fold([(-30, hip - 96), (0, hip - 82, 34, hip - 92)], self.cloth)
+        self._ribs(bottom)
 
     def _wear_shirt(self, sh: float, hip: float, bottom: float) -> None:
-        self.stroke([(0, sh), (0, bottom + 20)], 3, darker(self.cloth, 0.25))
-        self._tie(sh, hip)
+        w = self.width
+        self.fold([(0, sh + 30), (0, bottom)], self.cloth, 2.4)
+        for s in (-1, 1):
+            self.fold(
+                [(s * 60 * w, hip - 6), (s * 46 * w, hip - 40, s * 52 * w, hip - 74)], self.cloth
+            )
+        self.fold(
+            [
+                (38 * w, sh + 92),
+                (72 * w, sh + 92),
+                (70 * w, sh + 132),
+                (54 * w, sh + 140),
+                (39 * w, sh + 132),
+                (38 * w, sh + 92),
+            ],
+            self.cloth,
+            2.4,
+        )
+        self._tie(sh, hip - 34)
+        belt = _curve(
+            (-100 * w, hip - 8),
+            (0, hip + 2, 100 * w, hip - 8),
+            (100 * w, hip + 24),
+            (-100 * w, hip + 24),
+        )
+        self.fill(belt, 0xFF3B2C28, None)
+        self.fill(
+            _curve((-12, hip - 4), (12, hip - 4), (12, hip + 18), (-12, hip + 18)), 0xFFC9B27A, None
+        )
 
     def _wear_vest(self, sh: float, hip: float, bottom: float) -> None:
         shirt = self.model.inner
-        self.fill(_curve((-50, sh - 24), (0, sh + 128), (50, sh - 24)), shirt, None)
-        self.stroke([(0, sh + 14), (0, sh + 122)], 3, darker(shirt, 0.3))
-        for y in (44, 84):
-            self.dot(0, sh + y, 4.4, 4.4, darker(shirt, 0.25))
-        for shift in (0, 11):
-            self.stroke([(-52 - shift, sh - 22), (0, sh + 130 + shift * 1.5),
-                         (52 + shift, sh - 22)], 3.6, self._ink(self.cloth))  # fmt: skip
-        self.stroke([(-96, hip + 8), (0, hip + 20, 96, hip + 8)], 3.2, self._ink(self.cloth))
-        del bottom
+        self.cloth_fill(
+            _curve((-48, sh - 24), (-20, sh + 80, 0, sh + 130), (20, sh + 80, 48, sh - 24)), shirt
+        )
+        self.fold([(0, sh + 20), (0, sh + 122)], shirt, 2.2)
+        for y in (48, 86):
+            self.dot(0, sh + y, 4, 4, darker(shirt, 0.35))
+        edge = [(-52, sh - 24), (-24, sh + 86, 0, sh + 138), (24, sh + 86, 52, sh - 24)]
+        self.stroke(edge, 13, self._ink(self.cloth))
+        self.stroke(edge, 13 - 1.7 * self.look.line, lighter(self.cloth, 0.1))
+        self.fold([(-40, hip - 90), (0, hip - 74, 42, hip - 88)], self.cloth)
+        self._ribs(bottom)
 
     def _wear_pinafore(self, sh: float, hip: float, bottom: float) -> None:
-        blouse = self.model.inner
-        top = _curve((-130, sh - 40), (-130, sh + 60), (-64, sh + 84), (-46, sh + 74),
-                     (46, sh + 74), (64, sh + 84), (130, sh + 60), (130, sh - 40))  # fmt: skip
-        self.fill(top, blouse, None)
-        ink = self._ink(self.cloth)
-        for s in (-1, 1):  # quai yếm
+        blouse = _curve(
+            (-130, sh - 40),
+            (-130, sh + 70),
+            (-62, sh + 80),
+            (0, sh + 72, 62, sh + 80),
+            (130, sh + 70),
+            (130, sh - 40),
+        )
+        self.cloth_fill(blouse, self.model.inner)
+        for s in (-1, 1):  # quai yếm có cúc
             strap = _curve(
-                (s * 46, sh - 30), (s * 78, sh - 30), (s * 70, sh + 96), (s * 44, sh + 96)
+                (s * 48, sh - 30), (s * 76, sh - 30), (s * 66, sh + 98), (s * 42, sh + 98)
             )
-            self.fill(strap, self.cloth, None)
-        self.stroke([(-80, hip - 66), (0, hip - 54, 80, hip - 66)], 4, ink)
-        for x in (-62, -22, 22, 62):  # nếp váy
-            self.stroke([(x * 0.8, hip - 40), (x * 1.5, bottom + 10)], 3, darker(self.cloth, 0.3))
+            self.cloth_fill(strap, self.cloth)
+            self.dot(s * 54, sh + 88, 5.4, 5.4, 0xFFF3D9A0)
+        band = _curve(
+            (-100, hip - 72),
+            (0, hip - 60, 100, hip - 72),
+            (100, hip - 50),
+            (0, hip - 38, -100, hip - 50),
+        )
+        self.cloth_fill(band, darker(self.cloth, 0.1))
+        for x in (-78, -46, -16, 16, 46, 78):  # nếp váy
+            self.fold(
+                [(x * 0.74, hip - 36), (x * 1.2, hip + 60, x * 1.62, bottom + 8)], self.cloth, 2.8
+            )
+        self.stroke(
+            [(-140, bottom - 16), (0, bottom - 4, 140, bottom - 16)],
+            2.6,
+            lighter(self.cloth, 0.4),
+            0.8,
+        )
 
     def _collar(self, sh: float) -> None:
         """Cổ áo nằm trên cổ, vẽ sau thân."""
         wear = self.model.wear
-        if wear in ("suit", "shirt", "vest", "pinafore"):
+        if wear in ("suit", "shirt", "vest"):
             color = self.cloth if wear == "shirt" else self.model.inner
-            round_ = wear == "pinafore"
             for s in (-1, 1):
-                flap = _curve((0, sh + 12), (s * 34, sh + 44), (s * 58, sh + 2), (s * 30, sh - 30))
-                if round_:
-                    flap = _curve(
-                        (0, sh + 14), (s * 22, sh + 52, s * 58, sh + 30),
-                        (s * 62, sh, s * 30, sh - 22),
-                    )  # fmt: skip
-                self.fill(flap, color, None)
-            if round_:  # nơ
-                bow = 0xFF4A4A5E
-                for s in (-1, 1):
-                    self.fill(_curve((0, sh + 24), (s * 34, sh + 6), (s * 38, sh + 42)), bow, None)
-                    tail = _curve((0, sh + 26), (s * 24, sh + 74), (s * 8, sh + 72))
-                    self.fill(tail, bow, None)
-                self.dot(0, sh + 25, 8, 8, bow)
+                flap = _curve(
+                    (s * 2, sh + 12),
+                    (s * 16, sh + 34, s * 34, sh + 46),
+                    (s * 48, sh + 24, s * 52, sh - 4),
+                    (s * 44, sh - 24, s * 28, sh - 34),
+                    (s * 22, sh - 8, s * 2, sh + 12),
+                )
+                self.cloth_fill(flap, color, s)
+        elif wear == "pinafore":  # cổ sen và nơ
+            for s in (-1, 1):
+                flap = _curve(
+                    (0, sh + 16),
+                    (s * 18, sh + 50, s * 52, sh + 34),
+                    (s * 70, sh + 10, s * 30, sh - 28),
+                    (s * 20, sh - 4, 0, sh + 16),
+                )
+                self.cloth_fill(flap, self.model.inner, s)
+            bow = 0xFF454A62
+            for s in (-1, 1):
+                tail = _curve(
+                    (0, sh + 26),
+                    (s * 22, sh + 50, s * 24, sh + 82),
+                    (s * 14, sh + 76),
+                    (s * 6, sh + 82),
+                )
+                self.cloth_fill(tail, bow, s)
+                loop = _curve(
+                    (0, sh + 24),
+                    (s * 20, sh + 2, s * 38, sh + 8),
+                    (s * 44, sh + 26, s * 36, sh + 42),
+                    (s * 18, sh + 44, 0, sh + 24),
+                )
+                self.cloth_fill(loop, bow, s)
+            self.fill(_oval(0, sh + 26, 8, 9), bow, None)
         elif wear in ("open_hoodie", "hoodie"):  # mũ trùm nằm quanh cổ
+            low = 46 if wear == "hoodie" else 34
             for s in (-1, 1):
                 hood = _curve(
-                    (s * 12, sh + (40 if wear == "hoodie" else 30)),
-                    (s * 74, sh + 26, s * 92, sh - 12),
-                    (s * 84, sh - 50, s * 40, sh - 42),
-                    (s * 40, sh - 6, s * 12, sh + (40 if wear == "hoodie" else 30)),
+                    (s * 3, sh + low),
+                    (s * 40, sh + 44, s * 74, sh + 18),
+                    (s * 104, sh - 14, s * 84, sh - 42),
+                    (s * 62, sh - 60, s * 34, sh - 40),
+                    (s * 40, sh, s * 3, sh + low),
                 )
-                self.fill(hood, darker(self.cloth, 0.06), (-8, -6))
+                self.cloth_fill(hood, lighter(self.cloth, 0.03), s)
+                self.fold([(s * 30, sh + 22), (s * 62, sh + 10, s * 74, sh - 22)], self.cloth)
 
     # --- đầu --------------------------------------------------------------------------------
     def _hair_back(self, pose: Pose) -> None:
@@ -474,7 +577,7 @@ class Drawn(Rig):
         opening = max(opening, floor)
         half = min(w, 26.0) * (0.78 + 0.12 * max(0.0, smile) + 0.2 * pose.wide)
         if opening < 0.07:
-            bend = 10 * smile
+            bend = 9 * smile + 2.5
             self.stroke([(x - half, y - bend * 0.5), (x, y + bend, x + half, y - bend * 0.5)], 4,
                         ink)  # fmt: skip
             return

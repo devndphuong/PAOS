@@ -6,13 +6,15 @@ dịch ngược để so lại. Chưa đạt thì xin cách dịch khác và gi�
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from agents.dialogue import audit, terms
 from agents.dialogue.language import fits
 
-_TRIES = 4
+_TRIES, _QUICK_TRIES = 4, 2
+BLOCK = 8  # số lời dịch trong một lượt
 _BEFORE = 4  # số lời trước đưa làm bối cảnh
 Translate = Callable[[dict[str, Any]], Awaitable[str]]
 
@@ -51,47 +53,114 @@ def inspect(line: dict[str, Any], source: str, target: str, names: list[str]) ->
     return wrong + audit.check({**line, "original": plain}, names)
 
 
+_LABEL = re.compile(r"^\s*(?:\d+\s*[.)．、:]\s*)?(?:[\[【(（][^\]】)）]{1,40}[\]】)）]\s*)?")  # noqa: RUF001
+
+
+def unpack(text: str, names: list[str], count: int) -> list[str]:
+    """Các lời trong câu trả lời đánh số; rỗng nếu số lời không khớp."""
+    rows = [_LABEL.sub("", x).strip() for x in text.splitlines() if x.strip()]
+    marks = "|".join(re.escape(n) for n in names)
+    if marks:
+        rows = [re.sub(rf"^(?:{marks})\s*[:：]\s*", "", x) for x in rows]  # noqa: RUF001
+    return rows if len(rows) == count and all(rows) else []
+
+
 class Interpreter:
-    def __init__(self, translate: Translate, source: str, target: str, names: list[str]) -> None:
-        self._translate = translate
+    """`careful`: mô hình lớn dịch từng lời (chậm). Không thì mô hình nhẹ dịch cả đoạn một lượt."""
+
+    def __init__(
+        self, translate: Translate, source: str, target: str, names: list[str],
+        careful: bool = True,
+    ) -> None:  # fmt: skip
+        self._translate, self._careful = translate, careful
         self._source, self._target, self._names = source, target, names
+
+    def _plain(self, line: dict[str, Any]) -> tuple[str, list[tuple[str, str]]]:
+        original = str(line["original"])
+        if self._source != "vi":
+            return original, []
+        plain = terms.plain(original)
+        return plain, terms.fixed(plain, self._target)
+
+    async def block(
+        self, lines: list[dict[str, Any]], script: dict[str, Any], before: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Dịch nhiều lời trong một lượt: bối cảnh chỉ đọc một lần. Trả những lời chưa dịch được."""
+        plains = [self._plain(x) for x in lines]
+        fixed = list(dict.fromkeys(f for _p, found in plains for f in found))
+        rows = "\n".join(
+            f"{i}. [{x['speaker']}] {p}"
+            for i, (x, (p, _f)) in enumerate(zip(lines, plains, strict=True), 1)
+        )
+        ask = {
+            "text": rows, "source": self._source, "target": self._target, "lines": True,
+            "quick": True, "background": background({**lines[0], "offscreen": True}, script, before)
+            .rpartition("\n")[0], "terms": [{"from": a, "to": b} for a, b in fixed],
+        }  # fmt: skip
+        said = unpack(await self._translate(ask), self._names, len(lines))
+        if not said:
+            return lines
+        backs = [""] * len(lines)
+        if self._target != "vi":
+            rows = "\n".join(f"{i}. {x}" for i, x in enumerate(said, 1))
+            back = {"text": rows, "source": self._target, "target": "vi", "lines": True}
+            back["quick"] = True
+            backs = unpack(await self._translate(back), self._names, len(lines)) or backs
+        left = []
+        for line, spoken, found in zip(lines, said, backs, strict=True):
+            if not fits(spoken, self._target, self._names):
+                left.append(line)
+                continue
+            line["spoken"] = line["translated"] = spoken
+            line["back"] = (spoken if self._target == "vi" else found) or await self._back(spoken)
+            line["check"] = inspect(line, self._source, self._target, self._names)
+            if line["check"]:  # câu đáng ngờ được dịch lại riêng, giữ bản ít lỗi hơn
+                left.append(line)
+        return left
 
     async def line(
         self, line: dict[str, Any], script: dict[str, Any], before: list[dict[str, Any]]
     ) -> bool:
         """Dịch một lời, điền `spoken`, `back`, `check`. False nếu không có bản nào dùng được."""
-        original = str(line["original"])
-        plain = terms.plain(original) if self._source == "vi" else original
-        fixed = terms.fixed(plain, self._target) if self._source == "vi" else []
+        plain, fixed = self._plain(line)
+        first = int(line.get("retry") or 0)  # người dùng bấm "dịch kỹ câu này" bấy nhiêu lần
         ask = {
             "text": plain,
             "source": self._source,
             "target": self._target,
             "background": background(line, script, before),
             "terms": [{"from": a, "to": b} for a, b in fixed],
+            "quick": not self._careful and not first,
         }
         best: tuple[tuple[int, float], str, str, list[str]] | None = None
+        if line.get("check") and line.get("spoken"):  # bản dịch cả đoạn cũng là một ứng viên
+            best = self._rank(plain, line["spoken"], line["back"], line["check"])
         seen: set[str] = set()
-        first = int(line.get("retry") or 0)  # người dùng bấm "dịch cách khác" bấy nhiêu lần
-        for variant in range(first, first + _TRIES):
+        for variant in range(first, first + (_TRIES if self._careful or first else _QUICK_TRIES)):
             spoken = " ".join((await self._translate({**ask, "variant": variant})).split())
             if spoken in seen or not fits(spoken, self._target, self._names):
                 continue
             seen.add(spoken)
             back = await self._back(spoken)
-            made = {"original": original, "spoken": spoken, "back": back}
-            wrong = inspect(made, self._source, self._target, self._names)
-            kept = audit.meaning(plain, back)[0] if self._source == "vi" else 1.0
-            rank = (len(wrong), -kept)
-            if best is None or rank < best[0]:
-                best = (rank, spoken, back, wrong)
-            if not wrong:
+            made = {"original": line["original"], "spoken": spoken, "back": back}
+            now = self._rank(
+                plain, spoken, back, inspect(made, self._source, self._target, self._names)
+            )
+            if best is None or now[0] < best[0]:
+                best = now
+            if not now[3]:
                 break
         if best is None:
             return False
         _rank, line["spoken"], line["back"], line["check"] = best
         line["translated"] = line["spoken"]
         return True
+
+    def _rank(
+        self, plain: str, spoken: str, back: str, wrong: list[str]
+    ) -> tuple[tuple[int, float], str, str, list[str]]:
+        kept = audit.meaning(plain, back)[0] if self._source == "vi" else 1.0
+        return (len(wrong), -kept), spoken, back, wrong
 
     async def _back(self, spoken: str) -> str:
         if self._target == "vi":

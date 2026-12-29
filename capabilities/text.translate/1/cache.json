@@ -1,4 +1,4 @@
 {
   "cacheable": true,
-  "key_fields": ["text", "source", "target", "background", "terms", "quick", "variant"]
+  "key_fields": ["text", "source", "target", "background", "terms", "quick", "lines", "variant"]
 }

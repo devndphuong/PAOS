@@ -27,7 +27,7 @@ from providers.local_toon.produce import progress
 
 _ID = re.compile(r"[a-z0-9-]{6,40}")
 _ROOT = Path(__file__).resolve().parents[2]
-_FACE = "5"  # đổi khi cách hóa trang đổi để ảnh cũ không bị dùng lại
+_FACE = "6"  # đổi khi cách hóa trang đổi để ảnh cũ không bị dùng lại
 _drawing = asyncio.Lock()
 
 

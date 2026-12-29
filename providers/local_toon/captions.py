@@ -15,6 +15,7 @@ _SIZE = {"small": 0.8, "medium": 1.0, "large": 1.25}
 _PLACE = {"bottom": (0.9, 0.8), "lower": (0.76, 0.68), "top": (0.12, 0.13)}  # (ngang, dọc)
 
 
+_WEIGHT = {"Regular": 400, "Medium": 500, "SemiBold": 600, "Bold": 700}
 _RUBY, _LOW = 0.44, 0.45  # cỡ furigana và romaji so với chữ chính
 
 
@@ -41,11 +42,22 @@ class Type:
 
     def get(self, size: float, language: str = "vi", font: str = "", weight: str = "Bold") -> Any:
         family = _SCRIPT.get(language) or _FAMILY.get(font, "")
+        if (
+            not family and weight == "SemiBold"
+        ):  # bộ chữ kèm theo không có cỡ này: nét thường dày lên
+            thick = self._own.get(size, "Regular")
+            thick.setEmbolden(True)
+            return thick
         if not family:
             return self._own.get(size, weight)
-        if family not in self._faces:
-            self._faces[family] = skia.Typeface(family, skia.FontStyle.Bold())
-        return skia.Font(self._faces[family], size)
+        key = f"{family}-{weight}"
+        if key not in self._faces:
+            style = skia.FontStyle(
+                _WEIGHT.get(weight, 700), skia.FontStyle.kNormal_Width,
+                skia.FontStyle.kUpright_Slant,
+            )  # fmt: skip
+            self._faces[key] = skia.Typeface(family, style)
+        return skia.Font(self._faces[key], size)
 
 
 def lay_out(
@@ -94,6 +106,11 @@ class Captions:
         self.type = Type()
         self.edge = 1.0  # viền quanh cách đọc; trên nền đen trơn thì không cần
         self.light = "Bold"
+        self.hush: tuple[int, int] | None = None  # màu riêng cho (furigana, romaji)
+        # điện thoại xem gần nên chữ nhỏ và mảnh hơn vẫn rõ, đỡ che hình
+        phone = self.w < self.h
+        self.weight = "SemiBold" if phone else "Bold"
+        self.rim = 0.15 if phone else 0.2  # bề dày viền chữ
 
     def draw(self, c: Any, t: float, low: bool = False) -> None:
         line = next(
@@ -106,8 +123,8 @@ class Captions:
             line["chunks"][-1],
         )
         wide = self.w >= self.h
-        size = (52 if wide else 66) * self.unit * _SIZE.get(self.how["size"], 1.0)
-        font = self.type.get(size, self.language, self.how["font"])
+        size = (52 if wide else 55) * self.unit * _SIZE.get(self.how["size"], 1.0)
+        font = self.type.get(size, self.language, self.how["font"], self.weight)
         loose = 1.7 if self.how["look"] == "pop" else 1.0  # chừa chỗ cho từ đang phóng to
         chunk, above, under = self._readings(chunk, font)
         rows = lay_out(chunk, font, self.w * (0.8 if wide else 0.86), loose)
@@ -134,11 +151,12 @@ class Captions:
                 self._word(c, word["w"], spot, base + r * step, font, line, on, here, since)
                 if "wide" in word:
                     self._sounds(c, word, spot, base + r * step, font, on)
-        soft = self.type.get(size * 0.62, str(self.job.get("second_language") or "vi"))
+        native = str(self.job.get("second_language") or "vi")
+        soft = self.type.get(size * 0.62, native, weight=self.weight)
         for i, text in enumerate(below):
             x = (self.w - soft.measureText(text)) / 2
             y = base + (len(rows) - 1) * step + under + (i + 1) * small + size * 0.12
-            self._ink(c, text, x, y, soft, 0xFFE9EEF7, size * 0.13)
+            self._ink(c, text, x, y, soft, 0xFFE9EEF7, size * self.rim * 0.65)
 
     def _readings(
         self, chunk: list[dict[str, Any]], font: Any
@@ -149,7 +167,7 @@ class Captions:
             return chunk, 0.0, 0.0
         size = font.getSize()
         low = self.type.latin(size * _LOW, self.language, self.light)
-        ruby = self.type.get(size * _RUBY, self.language)
+        ruby = self.type.get(size * _RUBY, self.language, weight=self.weight)
         out = []
         for word in chunk:
             tops = sum(
@@ -166,24 +184,32 @@ class Captions:
     ) -> None:
         """Furigana ngay trên phần chữ Hán, romaji hay pinyin ở dưới, canh giữa từng từ."""
         size = font.getSize()
-        ruby = self.type.get(size * _RUBY, self.language)
+        ruby = self.type.get(size * _RUBY, self.language, weight=self.weight)
         at = x
         for base, above in word["parts"]:
             wide = font.measureText(base)
             if above:
                 left = at + (wide - ruby.measureText(above)) / 2
-                self._ink(c, above, left, y - size * 0.98, ruby, 0xFFFFFFFF, size * 0.1 * self.edge)
+                self._ink(
+                    c,
+                    above,
+                    left,
+                    y - size * 0.98,
+                    ruby,
+                    self.hush[0] if self.hush else 0xFFFFFFFF,
+                    size * 0.1 * self.edge,
+                )
             at += wide
         low = self.type.latin(size * _LOW, self.language, self.light)
         core = font.measureText(word["w"].strip("、。，．！？；：「」『』（）“”,.!?;:…"))
         lead = font.measureText(word["w"][: len(word["w"]) - len(word["w"].lstrip("「『（“"))])
         left = x + lead + (core - low.measureText(word["low"])) / 2
-        shade = 0xFFFFFFFF if on else 0xFFC9D2E3
+        shade = self.hush[1] if self.hush else 0xFFFFFFFF if on else 0xFFC9D2E3
         self._ink(c, word["low"], left, y + size * 0.52, low, shade, size * 0.1 * self.edge)
 
     def _second(self, line: dict[str, Any], t: float, size: float) -> list[str]:
         """Dòng tiếng gốc: cả câu nếu vừa hai dòng, dài hơn thì chia đều theo thời gian nói."""
-        font = self.type.get(size, "vi")
+        font = self.type.get(size, "vi", weight=self.weight)
         words = [{"w": w} for w in str(line["original"]).split()]
         if not words:
             return []
@@ -210,7 +236,7 @@ class Captions:
     ) -> None:  # fmt: skip
         look, size = self.how["look"], font.getSize()
         tint = self.tints[line["speaker"]]
-        edge = 0.0 if look == "box" else size * 0.2
+        edge = 0.0 if look == "box" else size * self.rim
         if look == "pop" and here:
             scale = 1 + 0.1 * ease_back(min(1.0, since / 0.14))
             c.save()
@@ -230,7 +256,7 @@ class Captions:
         base, step, above, under = at
         size = font.getSize()
         widths = [row[-1][1] + _wide(row[-1][0], font) for row in rows]
-        soft = self.type.get(size * 0.62, "vi")
+        soft = self.type.get(size * 0.62, "vi", weight=self.weight)
         half = max([*widths, *(soft.measureText(x) for x in below)]) / 2 + size * 0.5
         bottom = base + (len(rows) - 1) * step + under + len(below) * small + size * 0.42
         box = skia.Rect.MakeLTRB(

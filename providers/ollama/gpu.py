@@ -7,6 +7,7 @@ người dùng không bị đụng tới."""
 from __future__ import annotations
 
 import atexit
+import contextlib
 import os
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ if sys.platform == "win32":
 _PORT = 11439
 _START_S = 40.0
 _IDLE_S = 300.0
+_ASK = httpx.Timeout(2.0, connect=0.3)  # Windows treo 2 giây ở cổng chưa mở
 
 
 def binary() -> str | None:
@@ -97,6 +99,16 @@ class GpuServer:
             self._close()
             return ""
 
+    def free(self) -> None:
+        """Mô hình viết nhả card ngay cho máy dịch, khâu vẽ. Không bật server chỉ để hỏi."""
+        if self._proc is None or self._proc.poll() is not None:
+            return
+        url = f"http://127.0.0.1:{_PORT}"
+        with contextlib.suppress(httpx.HTTPError, ValueError, KeyError):
+            for model in httpx.get(f"{url}/api/ps", timeout=_ASK).json()["models"]:
+                rest = {"model": model["name"], "keep_alive": 0}
+                httpx.post(f"{url}/api/generate", json=rest, timeout=10.0)
+
     def stop(self) -> None:
         with self._lock:
             self._close()
@@ -104,7 +116,7 @@ class GpuServer:
     @staticmethod
     def _answers(url: str) -> bool:
         try:
-            return httpx.get(f"{url}/api/version", timeout=1.0).status_code == HTTPStatus.OK
+            return httpx.get(f"{url}/api/version", timeout=_ASK).status_code == HTTPStatus.OK
         except httpx.HTTPError:
             return False
 
