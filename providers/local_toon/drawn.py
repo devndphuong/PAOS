@@ -87,7 +87,9 @@ def ready() -> bool:
 
 @functools.lru_cache(maxsize=64)
 def _load(path: str, _changed: int) -> Any:
-    return skia.Image.open(path).withDefaultMipmaps()
+    # đọc hẳn vào bộ nhớ: mở thẳng từ đường dẫn thì Windows khóa tệp, không tách lại bảng được
+    data = skia.Data.MakeWithCopy(Path(path).read_bytes())
+    return skia.Image.MakeFromEncoded(data).withDefaultMipmaps()
 
 
 def _picture(name: str) -> Any:
