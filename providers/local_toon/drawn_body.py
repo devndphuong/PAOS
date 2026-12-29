@@ -460,7 +460,7 @@ class Body(Rig):
             )
         c.restore()
         c.drawPath(body, self._pen(self._ink(self.cloth), self.look.line))
-        hide = 19 if self.female or self.age == "child" else 25  # vạch áo cắt ngang cổ
+        hide = 29 if self.female or self.age == "child" else 35  # vạch áo cắt ngang cổ
         band = skia.Rect.MakeLTRB(-hide, sh - 21, hide, sh - 14)
         c.drawRect(band, skia.Paint(Color=self.skin, AntiAlias=True))
         if self.sleeve == self.cloth:  # vai áo liền một mảng, chỉ còn nét ở nách
