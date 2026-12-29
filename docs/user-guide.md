@@ -123,6 +123,26 @@ flowchart LR
 > Bộ tách vùng cơ thể đang dùng **không cho phép dùng thương mại** (giấy phép NVIDIA) — xem ADR-0047
 > trước khi đăng ảnh mặc thử để bán hàng.
 
+### Nối ChatGPT miễn phí và hội thoại thành hoạt hình (ADR-0051)
+
+**Nối ChatGPT**: Cài đặt → khung ChatGPT → Cài → Đăng nhập (trang chính thức của OpenAI mở ra, bạn tự
+đăng nhập) → Thử. Không cần thẻ, không dùng API trả tiền. Khi bạn chọn ChatGPT, nội dung bạn nhập được
+gửi tới OpenAI. Công tắc "dùng cho mọi màn" mặc định tắt. Hết lượt miễn phí thì hệ thống tự dùng mô
+hình trên máy.
+
+**Hội thoại → hoạt hình**: phần dựng đã chạy được, màn hình riêng sẽ làm sau khi bạn chấm video mẫu.
+
+```mermaid
+flowchart LR
+  A[Hội thoại tiếng Việt] --> B[Phân vai, cảm xúc, dịch]
+  B --> C[Vẽ bối cảnh]
+  B --> D[Thu giọng từng nhân vật]
+  C --> E[Đạo diễn chia cảnh quay]
+  D --> E
+  E --> F[Diễn, khẩu hình, phụ đề]
+  F --> G[Video + phụ đề .srt]
+```
+
 ### Đọc truyện (ADR-0050)
 
 ```mermaid

@@ -1,0 +1,18 @@
+# Hội thoại tiếng Việt thành video hoạt hình (ADR-0051).
+id: toon.make
+version: 1
+description: Hội thoại -> kịch bản, nhân vật, bối cảnh, giọng riêng -> video hoạt hình, chạy trên máy.
+inputs:
+  toon: {type: object, required: true}
+  files: {type: object, required: false}
+
+steps:
+  - id: work
+    kind: agent
+    ref: dialogue.agent@1
+    with:
+      toon: "${inputs.toon}"
+      files: "${inputs.files}"
+
+outputs:
+  result: "${steps.work.output.script}"

@@ -65,6 +65,9 @@ class StubComposeAdapter:
                 "video": {"placeholder_text": "[stub:film]", "duration_sec": seconds},
                 "shorts": [],
             }
+        if name == "video.toon":
+            seconds = float(payload["seconds"])
+            return {"video": {"placeholder_text": "[stub:toon]", "duration_sec": seconds}}
         if name == "video.lookbook":
             seconds = float(payload.get("seconds") or 9)
             return {"video": {"placeholder_text": "[stub:lookbook]", "duration_sec": seconds}}

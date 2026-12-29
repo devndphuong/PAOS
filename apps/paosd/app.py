@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from apps.paosd import build_id
 from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, ArtifactStore
+from apps.paosd.chatgpt_routes import register_chatgpt_routes
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.dashboard import build_overview, build_registry, read_policies
 from apps.paosd.data_routes import register_data_routes
@@ -479,6 +480,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     register_media_routes(app, media)
     register_flow_routes(app, workspace_root)
     register_review_routes(app, workspace_root)
+    register_chatgpt_routes(app)
     memory_store = MemoryStore(store, events)
     knowledge_store = KnowledgeStore(store, events)
     memory_retriever = MemoryRetriever(store, memory_store, runner.router, knowledge_store)

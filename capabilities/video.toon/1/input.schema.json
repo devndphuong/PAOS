@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/video.toon/1/input.schema.json",
+  "title": "video.toon@1 input",
+  "description": "ADR-0051 — diễn hoạt hình 2D từ kịch bản đã có mốc thời gian: nhân vật, lời, cảnh quay.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["seconds", "characters", "places", "scenes", "lines", "shots"],
+  "properties": {
+    "style": { "type": "string" },
+    "aspect": { "enum": ["16:9", "9:16", "1:1"] },
+    "seconds": { "type": "number", "exclusiveMinimum": 0 },
+    "energy": { "type": "number", "minimum": 0.3, "maximum": 2 },
+    "mood": { "enum": ["major", "minor"] },
+    "music": { "type": "string" },
+    "subtitles": { "type": "boolean" },
+    "preview": { "type": "boolean" },
+    "characters": { "type": "array", "minItems": 1, "maxItems": 5 },
+    "places": { "type": "array", "minItems": 1 },
+    "scenes": { "type": "array", "minItems": 1 },
+    "lines": { "type": "array", "minItems": 1 },
+    "shots": { "type": "array", "minItems": 1 }
+  }
+}

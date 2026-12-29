@@ -1,0 +1,10 @@
+id: dialogue.agent
+version: 1
+needs: [toon]
+produces: [script]
+capabilities:
+  [text.assist@1, text.generate@1, image.illustrate@1, audio.narrate@1, video.toon@1]
+emits: []
+checkpointable: false
+timeout_sec: 21600
+entry: agents.dialogue.agent:DialogueAgent

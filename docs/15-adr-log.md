@@ -863,3 +863,34 @@ phẩm còn bản quyền rồi đăng công khai có thể vi phạm — trách
 **Cài đặt.** `python -m providers.local_voice.install`, `python -m
 providers.local_illustrate.install` (cần `paosctl ai setup` trước).
 
+---
+
+## ADR-0051 — Hội thoại thành hoạt hình 2D và nối ChatGPT miễn phí (2026-12-29)
+
+**Bối cảnh.** Người dùng muốn dán hội thoại tiếng Việt và nhận video hoạt hình có nhân vật cử động,
+giọng riêng, khẩu hình; kèm kết nối ChatGPT để dùng trong hệ thống. Điều kiện bắt buộc: hoàn toàn
+miễn phí, nếu không thì không làm.
+
+**Quyết định.**
+- ChatGPT đi qua Codex CLI chính thức, đăng nhập bằng tài khoản ChatGPT của người dùng (gói Free có
+  Codex, có hạn mức). Không dùng API trả tiền: khóa API bị gỡ khỏi môi trường và cách đăng nhập bị
+  ép là `chatgpt`. Không tự động hóa trang web ChatGPT vì điều khoản OpenAI cấm.
+- Hai provider để chữ chỉ rời máy khi người dùng cho phép: `chatgpt.codex` làm `text.assist@1` (chỉ
+  gọi khi người dùng chọn), `chatgpt.codex-all` làm `text.generate@1` và chỉ khỏe khi bật công tắc
+  "mọi màn" (mặc định tắt). PAOS không đọc mật khẩu hay phiên đăng nhập.
+- Hết lượt hoặc lỗi thì agent chuyển sang mô hình trên máy và ghi rõ trong `notes`.
+- Agent `dialogue`: tách thoại (`parse`), hồ sơ + dịch (`writer`), chọn giọng (`casting`), đạo diễn
+  (`director`). Mỗi câu giữ riêng `original`, `translated`, `spoken`, `subtitle`, `emotion`/`action`.
+- Diễn hoạt là vector điều khiển bằng khớp, vẽ bằng Skia (`video.toon@1`, provider `local.toon`),
+  không dùng AI sinh video: máy 4 GB VRAM không giữ được một gương mặt qua nhiều cảnh. Khẩu hình đo từ
+  chính tiếng đã thu. Mỗi cảnh quay là một file cache nên chạy lại chỉ dựng phần thiếu.
+
+**Giới hạn.** 6 phong cách 2D (vector, anime, chibi, truyện tranh, màu nước, điện ảnh); chưa có 3D,
+Pixar, tả thực. Lời nói tiếng Việt và tiếng Anh. Tối đa 5 nhân vật, 120 câu. Mô hình nhỏ trên máy hay
+đoán cảm xúc và tính cách đơn điệu; ChatGPT viết tốt hơn. Hạn mức gói Free không được OpenAI công bố.
+Chưa có màn hình riêng: chờ người dùng chấm video mẫu.
+
+**Đo trên máy người dùng** (7 câu, 25 giây): viết ~1 phút, vẽ 1 bối cảnh ~3 phút, thu giọng ~35 giây,
+dựng ~25 giây.
+
+**Đổi chính sách.** `policies/time.yaml` cho `text.assist@1`, `video.toon@1` chạy trong giờ làm.
