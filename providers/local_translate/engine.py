@@ -7,9 +7,7 @@ giữ RAM và card của khâu khác."""
 from __future__ import annotations
 
 import atexit
-import functools
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -21,18 +19,15 @@ from typing import Any
 import httpx
 
 from providers import media_common as mc
-from providers.ollama import gpu
+from providers.ollama import program
 
 _WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _EXE = "llama-server.exe" if sys.platform == "win32" else "llama-server"
-_VULKAN = {"win32": "ggml-vulkan.dll", "darwin": ""}.get(sys.platform, "libggml-vulkan.so")
 _START_S = 180.0
 _ASK = httpx.Timeout(2.0, connect=0.3)  # Windows treo 2 giây ở cổng chưa mở
 _IDLE_S = 60
 _TIMEOUT_S = 300.0
 _ANY_TEXT = "root ::= [^\\x00]+"  # mọi chữ đều được, miễn là chữ trọn vẹn
-# bản 7B chia nửa lên card nhỏ thì không nhanh hơn CPU mà card hay bị Windows ngắt giữa chừng
-_ROOMY_MB = 7_500
 
 
 class Weights:
@@ -58,7 +53,7 @@ LIGHT = Weights(
 
 def folder() -> Path | None:
     """Nơi Ollama để llama-server."""
-    exe = gpu.binary()
+    exe = program.binary()
     if exe is None:
         return None
     root = Path(exe).resolve().parent
@@ -76,26 +71,11 @@ def installed(quick: bool = False) -> Weights | None:
     return next((w for w in order if w.path.is_file()), None)
 
 
-def _environment(home: Path) -> dict[str, str]:
-    env = {**os.environ, "CUDA_VISIBLE_DEVICES": "-1"}  # CUDA sập trên card đời cũ
-    vulkan = home / "vulkan" / _VULKAN
-    if _VULKAN and vulkan.is_file():
-        env["GGML_BACKEND_PATH"] = str(vulkan)
-        env["PATH"] = os.pathsep.join([str(vulkan.parent), str(home), env.get("PATH", "")])
-    return env
-
-
-@functools.cache
-def _device(home: Path) -> tuple[str, int]:
-    """(tên, MB) của card rời lớn nhất, rỗng nếu chỉ có CPU hay đồ họa tích hợp."""
-    done = subprocess.run(  # noqa: S603 — chương trình đi kèm Ollama đã cài
-        [str(home / _EXE), "--list-devices"],
-        env=_environment(home), capture_output=True, text=True, check=False, timeout=60,
-        creationflags=_WINDOW,
-    )  # fmt: skip
-    rows = re.findall(r"^\s*(\w+): (.+) \((\d+) MiB", done.stdout + done.stderr, re.M)
-    cards = [(name, int(size)) for name, label, size in rows if "Intel" not in label]
-    return max(cards, key=lambda c: c[1], default=("", 0))
+def _environment() -> dict[str, str]:
+    """Chỉ CPU: giấu card khỏi llama-server. Đưa mô hình ngôn ngữ lên card 4 GB bằng Vulkan đã làm
+    sập Windows bốn lần (0x10E), nên ở đây không có đường nào dùng tới card (ADR-0058)."""
+    hidden = {"CUDA_VISIBLE_DEVICES": "-1", "GGML_VK_VISIBLE_DEVICES": ""}
+    return {k: v for k, v in os.environ.items() if k != "GGML_BACKEND_PATH"} | hidden
 
 
 class Server:
@@ -109,7 +89,6 @@ class Server:
     def say(self, prompt: str, variant: int, tokens: int = 400) -> str:
         """Một câu trả lời. Ném httpx.HTTPError hoặc RuntimeError nếu máy dịch không chạy."""
         with self._lock:  # mỗi mô hình một việc một lúc
-            gpu.SERVER.free()  # hai mô hình cùng lúc không vừa card 4 GB
             self._ensure()
             reply = httpx.post(
                 f"{self._url}/completion",
@@ -149,17 +128,15 @@ class Server:
         home = folder()
         if home is None:
             raise RuntimeError("Chưa cài Ollama")
-        device, room = _device(home)
-        on_card = bool(device) and (self._weights is LIGHT or room >= _ROOMY_MB)
         self._proc = subprocess.Popen(  # noqa: S603 — chương trình đi kèm Ollama đã cài
             [
                 str(home / _EXE), "--model", str(self._weights.path), "--host", "127.0.0.1",
                 "--port", str(self._weights.port), "-c", "2048", "-np", "1", "--no-webui",
                 "--offline", "--no-jinja", "--chat-template", "chatml",
                 "--sleep-idle-seconds", str(_IDLE_S),
-                *(("--device", device) if on_card else ("--device", "none")),
+                "--device", "none",
             ],
-            env=_environment(home), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            env=_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, creationflags=_WINDOW,
         )  # fmt: skip
         until = time.monotonic() + _START_S

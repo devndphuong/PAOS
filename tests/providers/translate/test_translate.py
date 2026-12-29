@@ -70,3 +70,28 @@ def test_a_missing_model_says_how_to_install(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(ProviderError) as caught:
         asyncio.run(ask)
     assert "install" in caught.value.hint
+
+
+def test_the_graphics_card_is_never_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR-0058: đưa mô hình ngôn ngữ lên card đã làm Windows sập màn hình xanh."""
+    started: list[Any] = []
+
+    class _Dead:
+        def __init__(self, cmd: list[str], **more: Any) -> None:
+            started.append((cmd, more["env"]))
+
+        def poll(self) -> int:
+            return 1
+
+    monkeypatch.setenv("GGML_BACKEND_PATH", "x")
+    monkeypatch.setattr(engine, "folder", lambda: tmp_path)
+    monkeypatch.setattr(engine.subprocess, "Popen", _Dead)
+    server = engine.Server(engine.LIGHT)
+    monkeypatch.setattr(server, "_answers", lambda: False)
+    with pytest.raises(RuntimeError):
+        server._ensure()
+    cmd, env = started[0]
+    assert cmd[cmd.index("--device") + 1] == "none"
+    assert "-ngl" not in cmd
+    assert env["CUDA_VISIBLE_DEVICES"] == "-1"
+    assert "GGML_BACKEND_PATH" not in env

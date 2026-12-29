@@ -155,9 +155,9 @@ def story_prompt(form: Form, source: str, seconds: float, theme_key: str) -> str
     if _told(form):
         voices = (
             "characters: những người có trong chuyện (không tính người kể), đặt tên ngắn.\n"
-            "Mỗi phần gồm: tell = MỘT câu của người kể, tả việc đang xảy ra. say = lời nhân vật nói "
-            "THÀNH TIẾNG với nhau, xưng hô đúng quan hệ (cháu, bà, con, tôi), đúng như trong ngoặc "
-            "kép; không tả hành động, không gọi mình bằng tên. speaker = tên trong characters. "
+            "Mỗi phần gồm: tell = MỘT câu của người kể, tả việc đang xảy ra. say = lời nhân vật "
+            "nói THÀNH TIẾNG với nhau, xưng hô đúng quan hệ (cháu, bà, con, tôi); "
+            "không tả hành động, không gọi mình bằng tên. speaker = tên trong characters. "
             "Mọi nhân vật đều phải được nói.\n"
         )
     else:
@@ -173,8 +173,8 @@ def story_prompt(form: Form, source: str, seconds: float, theme_key: str) -> str
     )
     return (
         f"NỘI DUNG GỐC:\n<<<\n{source}\n>>>\n\nViết kịch bản video {form.name.upper()} bằng "
-        f"tiếng Việt, không khí {theme_of(theme_key).tone}. Khoảng {low}-{high} lời, mỗi lời một câu "
-        f"trọn vẹn 6-20 từ, nói như người thật, không lặp ý, bám sát nội dung.\nCÁC PHẦN:\n"
+        f"tiếng Việt, không khí {theme_of(theme_key).tone}. Khoảng {low}-{high} lời, mỗi lời một "
+        f"câu trọn vẹn 6-20 từ, nói như người thật, không lặp ý, bám sát nội dung.\nCÁC PHẦN:\n"
         f"{beats}\n{voices}LUẬT: {form.craft} {facts}\n{board}"
         f"title: tên video ngắn. place: tên nơi chốn. {_PLACE_HELP}"
     )

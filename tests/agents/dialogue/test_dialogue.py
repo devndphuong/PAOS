@@ -287,8 +287,8 @@ def test_made_up_numbers_missing_parts_and_wrong_charts_are_caught() -> None:
 async def test_a_script_that_stays_wrong_is_kept_but_flagged() -> None:
     ctx = _Ctx()
     ctx.script = _news("Cầu dài 999 mét.")
-    script = await _run(ctx, "write", text="Cầu dài 320 mét.", form="news")
-    assert ctx.calls.count("text.generate@1") == 3
+    script = await _run(ctx, "write", text="Cầu dài 320 mét.", form="news", engine="chatgpt")
+    assert ctx.calls.count("text.assist@1") == 3
     assert any("999" in x for x in script["notes"])
 
 
@@ -307,7 +307,7 @@ async def test_a_narrated_story_shows_the_people_not_the_narrator() -> None:
             for i, b in enumerate(beats)
         ],
     }  # fmt: skip
-    await _run(ctx, text="Chuyện Tí đi tìm mẹ", form="story")
+    await _run(ctx, text="Chuyện Tí đi tìm mẹ", form="story", engine="chatgpt")
     kinds = {s["kind"] for s in ctx.toon["shots"]}
     assert "scenery" in kinds
     assert not any("Người kể" in s["focus"] for s in ctx.toon["shots"])

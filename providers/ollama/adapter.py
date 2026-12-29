@@ -6,7 +6,6 @@ health() timeout 3s, invoke() timeout 180s (lần gọi đầu Ollama nạp mode
 
 from __future__ import annotations
 
-import asyncio
 import os
 from http import HTTPStatus
 from pathlib import Path
@@ -16,7 +15,6 @@ import httpx
 import yaml
 
 from providers.media_common import stub_only
-from providers.ollama.gpu import SERVER
 from sdk.provider import CallContext, Estimate, Health, ProviderError, load_provider_manifest
 
 _MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
@@ -36,7 +34,6 @@ class OllamaAdapter:
     def __init__(self, base_url: str = "") -> None:
         self._base_url = base_url or os.environ.get("PAOS_OLLAMA_URL") or "http://localhost:11434"
         self._model = _load_model_tag()
-        self._vulkan = False
         self._cpu_only = os.environ.get("PAOS_OLLAMA_CPU", "") not in ("", "0")
 
     async def health(self) -> Health:
@@ -136,25 +133,23 @@ class OllamaAdapter:
 
     async def _post_generate(self, body: dict[str, Any]) -> httpx.Response:
         """Gọi /api/generate. GPU cũ (vd GTX 1050, Pascal) có thể làm llama-server sập với lỗi
-        CUDA (HTTP 500): chuyển sang Ollama riêng chạy Vulkan trên card, không được nữa thì CPU
-        (`num_gpu: 0`), và nhớ cho các lần sau; `PAOS_OLLAMA_CPU=1` ép CPU ngay từ đầu."""
+        CUDA (HTTP 500): chuyển sang CPU (`num_gpu: 0`), nhớ cho các lần sau;
+        `PAOS_OLLAMA_CPU=1` ép CPU ngay từ đầu. Không thử Vulkan: nó làm sập Windows (ADR-0058)."""
         # CPU chỉ ~8 token/giây: việc sinh dài cần chờ lâu hơn
         wait = max(_INVOKE_TIMEOUT_S, body["options"]["num_predict"] / 4)
         async with httpx.AsyncClient(timeout=wait) as client:
-            while True:
-                url = self._base_url
-                if self._cpu_only:
-                    body["options"]["num_gpu"] = 0
-                elif self._vulkan:
-                    url = await asyncio.to_thread(SERVER.ensure) or url
-                resp = await client.post(f"{url}/api/generate", json=body)
-                crashed = resp.status_code == HTTPStatus.INTERNAL_SERVER_ERROR and (
-                    "CUDA" in resp.text or "llama-server" in resp.text
-                )
-                if not crashed or self._cpu_only:
-                    return resp
-                self._cpu_only = self._vulkan
-                self._vulkan = True
+            if self._cpu_only:
+                body["options"]["num_gpu"] = 0
+            resp = await client.post(f"{self._base_url}/api/generate", json=body)
+            if (
+                resp.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+                and ("CUDA" in resp.text or "llama-server" in resp.text)
+                and not self._cpu_only
+            ):
+                self._cpu_only = True
+                body["options"]["num_gpu"] = 0
+                resp = await client.post(f"{self._base_url}/api/generate", json=body)
+        return resp
 
     async def cancel(self, call_id: str) -> None:
         pass  # chưa nối ctx.cancel_token vào việc abort request httpx — nợ ghi ở backlog

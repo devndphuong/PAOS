@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 
 from providers.local_translate import engine
-from providers.ollama import gpu
+from providers.ollama import program
 
 _PART = 32 << 20
 _TRIES = 6
@@ -76,7 +76,7 @@ def download(repo: str, name: str, folder: Path) -> Path:
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-    if gpu.binary() is None:
+    if program.binary() is None:
         raise SystemExit("Cần cài Ollama trước (https://ollama.com): máy dịch dùng bộ chạy của nó")
     for weights in (engine.LIGHT,) if "--light" in sys.argv else (engine.LIGHT, engine.BEST):
         download(weights.repo, weights.name, weights.path.parent)

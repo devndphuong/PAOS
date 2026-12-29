@@ -1034,8 +1034,7 @@ khác, miễn phí, dịch đúng ngữ cảnh và ngữ pháp.
   Nam là thuật ngữ bắt buộc; thành ngữ đổi thành câu nói thẳng trước khi dịch (`terms.py`).
 - Câu dịch bị đối chiếu số, ngày, tên, và phần từ mang nghĩa còn lại sau khi dịch ngược. Chưa đạt thì xin cách
   dịch khác, tối đa 4 lần, giữ bản ít lỗi nhất. Câu còn nghi có dấu ⚠ và khóa nút xác nhận tới khi được xem.
-- Ollama trên GTX 1050 sập với CUDA: PAOS tự bật một Ollama riêng chạy Vulkan (`providers/ollama/gpu.py`),
-  không đổi cài đặt của người dùng.
+- ~~Ollama trên GTX 1050 sập với CUDA: PAOS tự bật một Ollama riêng chạy Vulkan.~~ **Đã gỡ, xem ADR-0058.**
 
 **Phương án bị loại.** AI làm giám khảo so nghĩa (Qwen3.5 4B bỏ lọt 6 trên 7 câu sai). Gemini API gói miễn phí
 (dùng nội dung để cải thiện sản phẩm, cần khóa API). Chia bản 7B lên card 4 GB (không nhanh hơn, card bị ngắt).
@@ -1059,3 +1058,17 @@ tuổi, giới và phụ kiện nhất, không trùng mặt khi còn mẫu; ngư
 
 **Giới hạn.** Mỗi người chỉ có góc chính diện và một bộ đồ. `sheet.py` ghi sẵn vị trí nét mặt của đúng bảng này;
 bảng khác phải đo lại. Kiểu 2D chưa có động tác ôm, thay bằng vỗ vai.
+
+## ADR-0058 — Không đưa mô hình ngôn ngữ lên card bằng Vulkan nữa (2026-12-29)
+
+**Sự cố.** Máy người dùng (Dell G3, GTX 1050 4 GB, driver 552.12) sập màn hình xanh bốn lần trong ngày: 16:12,
+16:43, 18:14, 18:18. Cả bốn đều là 0x10E `VIDEO_MEMORY_MANAGEMENT_INTERNAL`, tham số 0x36, trong
+`dxgmms2!VIDMM_WORKER_THREAD`. Từ 20/12 tới trước đó không có lần nào.
+
+**Nguyên nhân.** Ngay trước mỗi lần sập, PAOS đang nạp bằng Vulkan một mô hình gần bằng hoặc lớn hơn chỗ trống
+của card (Hy-MT3 7B một lần, Qwen3.5 4B ba lần). Các mô hình nhỏ vừa card chưa gây sập, nhưng cũng chưa chứng
+minh được là an toàn. Chưa phân tích tệp dump nên chưa biết lỗi nằm ở driver NVIDIA hay ở Windows.
+
+**Quyết định.** Gỡ hẳn: máy dịch chỉ chạy CPU và bị giấu card (`CUDA_VISIBLE_DEVICES=-1`, `--device none`, bỏ
+`GGML_BACKEND_PATH`); bộ nối Ollama lại chỉ lùi về CPU như trước ADR-0055. Có test canh. Khâu vẽ nền dùng CUDA
+qua PyTorch không đổi: nó chạy lâu nay không gây sập.
