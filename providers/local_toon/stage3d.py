@@ -69,6 +69,8 @@ class Stage3D(Stage):
                 n: Avatar(self.wigs[n].model, scene["bodies"][n].x, sizes[n])
                 for n in names if n in self.wigs
             }  # fmt: skip
+            for wig in scene["wigs"].values():
+                wig.hair_only = True
         self._lights: dict[str, dict[str, Any]] = {}
         self._shot: Any = None
         self._time = 0.0

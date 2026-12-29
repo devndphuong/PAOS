@@ -171,6 +171,7 @@ class DialogueAgent:
         theme = theme_of(settings.get("theme") or form.theme)
         for i, line in enumerate(script["lines"]):
             line["to"] = director.addressee(script["lines"], i)
+        self._notes += settle_acts(script, style)  # phong cách có thể đã đổi sau khi viết
         only = settings.get("only")
         if only:  # xem nhanh đúng một lời; kịch bản đầy đủ đã được xác nhận ở trên
             script["lines"] = [x for x in script["lines"] if x["n"] == only] or script["lines"][:1]
@@ -186,7 +187,6 @@ class DialogueAgent:
         for line in lines:  # nhịp của video đổi cả tốc độ nói lẫn quãng nghỉ
             line["rate"] = round(line["rate"] * pace, 3)
             line["seconds"] = round(line["seconds"] / pace, 3)
-        self._notes += settle_acts(script, style)  # phong cách có thể đã đổi sau khi viết
         cards = director.with_picture(script.get("cards") or [], lines, self._picture(script))
         scenes, total = director.timeline(lines, script["places"], pace * theme.pace / form.gap)
         cards = director.time_cards(cards, lines)

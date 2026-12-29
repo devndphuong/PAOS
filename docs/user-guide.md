@@ -146,6 +146,12 @@ flowchart LR
   F --> G[Video và file phụ đề]
 ```
 
+**Thư viện** (các thẻ ở đầu màn hình): *Nhân vật* để tạo và lưu người dùng lại nhiều lần; *Hành động* để xem
+nhân vật làm được gì; *Bối cảnh* để giữ tranh nền hoặc thêm ảnh của bạn.
+
+**Diễn xuất từng lời**: ở bước 5, mở "🎬 Diễn xuất" dưới mỗi lời để đổi hành động, đồ vật, cảm xúc, góc máy.
+Xác nhận xong bấm "Xem thử lời này" để xem riêng lời đó trong khoảng 10 giây.
+
 **Kiểu phụ đề (ADR-0054)**, chọn ở bước 6:
 
 - *Phụ đề trên hình*: từng câu hiện theo tiếng nói.

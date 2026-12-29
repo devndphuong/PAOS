@@ -269,7 +269,7 @@ function actingRow(line, i) {
     line.act = { character: who, action: id, target: next.target ? (people.find(([n]) => n !== who)?.[0] ?? "") : "", prop: next.prop ? (act?.prop || "gift") : "", duration: 0 };
     change();
   };
-  const said = [now ? `${act.character} ${now.name.toLowerCase()}` : "", NAMES.emotion[line.emotion], line.camera ? NAMES.camera[line.camera] : ""].filter(Boolean).join(" · ");
+  const said = [now ? `${act.character} ${now.name.toLowerCase().replace(/ (chỗ ai|cho ai)$/, (x) => x.replace("ai", ""))}${act.target ? ` ${act.target}` : ""}`.replace(/\s+/g, " ") : "", NAMES.emotion[line.emotion], line.camera ? NAMES.camera[line.camera] : ""].filter(Boolean).join(" · ");
   const alone = people.length < 2;
   const box = h("details", { class: "tn-acting", open: ui.openActs.has(line), ontoggle: () => { if (box.open) ui.openActs.add(line); else ui.openActs.delete(line); } }, h("summary", {}, `🎬 Diễn xuất: ${said}`),
     h("div", { class: "row wrap" },
@@ -477,8 +477,13 @@ function drawSoon() { // đang gõ ở bước 1: chỉ cập nhật các bướ
 }
 
 const TABS = [["projects", "Video của tôi"], ["cast", "Nhân vật"], ["acts", "Hành động"], ["places", "Bối cảnh"]];
+async function openTab(id) {
+  tab = id;
+  if (id === "projects") [savedCast, library] = await Promise.all([listCast(), api("/v1/media").catch(() => library)]); // vừa thêm ở thư viện thì dùng được ngay
+  if (tab === id) draw();
+}
 function drawTabs() {
-  ui.tabs.replaceChildren(...TABS.map(([id, name]) => h("button", { class: id === tab ? "cv-chip on" : "cv-chip", "aria-pressed": String(id === tab), onclick: () => { tab = id; draw(); } }, name)));
+  ui.tabs.replaceChildren(...TABS.map(([id, name]) => h("button", { class: id === tab ? "cv-chip on" : "cv-chip", "aria-pressed": String(id === tab), onclick: () => openTab(id) }, name)));
 }
 
 function draw() {

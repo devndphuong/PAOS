@@ -53,6 +53,31 @@ def detect(text: str) -> str:
     return "en" if len(_ENGLISH.findall(text)) / words > 0.12 else "vi"  # noqa: PLR2004
 
 
+_LOWER = re.compile(r"\b[a-z]{3,}\b")
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]")
+# bảng mã chữ quốc gia: chữ Hán không có trong đó là chữ của nước khác lẫn vào
+_CHARSET = {"ja": "cp932", "zh": "gb2312"}
+
+
+def mixed(text: str, language: str) -> bool:
+    """Lẫn chữ của thứ tiếng khác, lỗi hay gặp ở mô hình nhỏ: chữ Hán giản thể trong câu Nhật, từ
+    tiếng Anh giữa câu Hàn. Tên riêng, nhãn hiệu (có chữ hoa) thì được."""
+    if language in ("vi", "en"):
+        return bool(_CJK.search(text))
+    if _LOWER.search(text):
+        return True
+    if language == "ko":
+        return bool(_HAN.search(text) or _KANA.search(text))
+    if _HANGUL.search(text):
+        return True
+    for char in _HAN.findall(text):
+        try:
+            char.encode(_CHARSET[language])
+        except UnicodeEncodeError:
+            return True
+    return language == "zh" and bool(_KANA.search(text))
+
+
 def fits(text: str, language: str, names: list[str]) -> bool:
     """Chữ này đúng là ngôn ngữ đích: có chữ của tiếng đó, không sót tiếng Việt (trừ tên riêng)."""
     if not any(c.isalnum() for c in text):  # chữ rỗng không phải là một bản dịch
@@ -61,7 +86,7 @@ def fits(text: str, language: str, names: list[str]) -> bool:
         text = text.replace(name, "")
     if language != "vi" and VIETNAMESE.search(text):
         return False
-    if language == "zh" and _KANA.search(text):
+    if mixed(text, language):
         return False
     if language in ("vi", "en"):
         return any(c.isalnum() for c in text)

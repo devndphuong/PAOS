@@ -26,7 +26,7 @@ from providers.local_toon.stage3d import make_stage
 _ROOT = Path(__file__).resolve().parents[2]
 _SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 _WORKERS = 3
-_ENGINE = "20"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
+_ENGINE = "21"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
 FPS = 30
 
 

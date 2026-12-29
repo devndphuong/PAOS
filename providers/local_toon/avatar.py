@@ -191,7 +191,11 @@ class Springs:
         if len(self.ball_node):
             spots = world[self.ball_node]
             centre = spots[:, :3, 3] + np.einsum("nij,nj->ni", spots[:, :3, :3], self.ball_at)
-            for j in range(len(centre)):
+            # xét mọi khối cùng lúc; phần lớn khung hình không lọn nào chạm vào đâu
+            apart = tip[:, None] - centre[None]
+            limit = self.radius[ids][:, None] + self.ball_r[None]
+            touch = self.hit[ids] & (np.einsum("nmk,nmk->nm", apart, apart) < limit * limit)
+            for j in np.flatnonzero(touch.any(0)):
                 gap = tip - centre[j]
                 far = np.linalg.norm(gap, axis=1)
                 need = self.radius[ids] + self.ball_r[j]
@@ -251,6 +255,7 @@ class Avatar:
         )
         self.hip_y, self.ankle_y = float(hip[1]), float(ankle[1])
         self.droop = 0.0  # mí mắt sụp
+        self.hair_only = False  # tóc ghép: chỉ cần thân trên và đầu để tóc đung đưa
         self.fit: Any = None
         self.stoop = 0.0  # lưng còng của người lớn tuổi
         self.state = State(x=x)
@@ -327,6 +332,9 @@ class Avatar:
         eyes = rot("y", 0.10 * look) @ rot("x", 0.05 * max(0.0, drop))
         self._set("leftEye", eyes)
         self._set("rightEye", eyes)
+        if self.hair_only:
+            self._solve(dt)
+            return
         self._legs(now)
         near = "left" if pose.facing > 0 else "right"
         self.near = near

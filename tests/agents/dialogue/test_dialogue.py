@@ -326,6 +326,19 @@ def test_language_of_the_input_and_of_the_output() -> None:
     assert language.fits("君に会いたい", "ja", [])
 
 
+@pytest.mark.parametrize(
+    ("text", "code", "ok"),
+    [
+        ("나는 이 밥盒을 선물했어요.", "ko", False), ("너무 잘 behaves.", "ko", False),
+        ("iPhone을 샀어요.", "ko", True), ("とても优秀ですね", "ja", False),
+        ("とても優秀ですね", "ja", True), ("我回來了，坐下吧", "zh", False),
+        ("我回来了，坐下吧", "zh", True), ("I like 寿司", "en", False),
+    ],
+)  # fmt: skip
+def test_mixed_scripts_are_not_a_translation(text: str, code: str, ok: bool) -> None:
+    assert language.fits(text, code, []) is ok
+
+
 @pytest.mark.parametrize("code", ["vi", "en", "ja", "ko", "zh"])
 def test_each_language_has_enough_different_voices(code: str) -> None:
     people = [
@@ -340,3 +353,18 @@ def test_each_language_has_enough_different_voices(code: str) -> None:
 def test_numbers_are_not_cut_and_east_asian_sentences_are() -> None:
     assert parse.sentences("Giá 1.200 đồng. Rẻ 3.5 lần!") == ["Giá 1.200 đồng.", "Rẻ 3.5 lần!"]
     assert parse.sentences("そうだね。行こう！") == ["そうだね。", "行こう！"]
+
+
+async def test_previewing_one_line_keeps_its_action_and_partner() -> None:
+    ctx = _Ctx()
+    project: dict[str, Any] = {"text": _TEXT, "settings": {}}
+    script = await _step(ctx, "write", project)
+    hug = {"character": "Minh", "action": "hug", "target": "Lan", "prop": ""}
+    script["lines"][3]["act"] = hug
+    project |= {"script": script, "confirmed": fingerprint(script), "settings": {"only": 4}}
+    await _step(ctx, "make", project)
+    lines = ctx.toon["lines"]
+    assert len(lines) == 1
+    assert lines[0]["act"]["action"] == "hug"
+    assert lines[0]["act"]["target"] == lines[0]["to"] == "Lan"
+    assert "action" in {s["kind"] for s in ctx.toon["shots"]}

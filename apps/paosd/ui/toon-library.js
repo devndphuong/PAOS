@@ -26,15 +26,23 @@ export const labelled = (label, control) => h("label", { class: "fld" }, h("span
 
 // Ảnh chân dung vẽ bằng đúng bộ dựng của video; máy chủ nhớ lại nên lần sau hiện ngay.
 const faces = new Map();
-export function portrait(person, size = "") {
-  const img = h("img", { class: `tn-face ${size}`, alt: `Ngoại hình ${person.name ?? "nhân vật"}` });
-  const body = JSON.stringify({ gender: person.gender, age: person.age, look: person.look });
+function drawFace(body) {
   if (!faces.has(body)) {
     faces.set(body, fetch("/v1/toon/portrait", { method: "POST", headers: { "content-type": "application/json" }, body })
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error("chưa vẽ được")))).then((b) => URL.createObjectURL(b)));
   }
-  faces.get(body).then((url) => { img.src = url; }).catch(() => { faces.delete(body); img.alt = "Chưa vẽ được ảnh xem trước"; });
-  return img;
+  return faces.get(body);
+}
+export function portrait(person, size = "") {
+  const box = h("div", { class: `tn-face ${size}` }, h("span", {}, "Đang vẽ…"));
+  const body = JSON.stringify({ gender: person.gender, age: person.age, look: person.look });
+  // đổi liên tiếp mấy lựa chọn thì chỉ vẽ bản cuối: ảnh cũ đã bị gỡ khỏi trang trước khi tới lượt
+  setTimeout(() => {
+    if (!box.isConnected && !faces.has(body)) return;
+    drawFace(body).then((url) => box.replaceChildren(h("img", { src: url, alt: `Ngoại hình ${person.name || "nhân vật"}` })))
+      .catch(() => { faces.delete(body); box.replaceChildren(h("span", {}, "Chưa vẽ được")); });
+  }, faces.has(body) ? 0 : 400);
+  return box;
 }
 
 // Bảng chỉnh ngoại hình dùng chung cho thư viện và cho nhân vật của một video.

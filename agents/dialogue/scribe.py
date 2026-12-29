@@ -184,7 +184,6 @@ class Scribe:
             writer.apply_lines(lines, {}, "", [])
             return
         names = [c["name"] for c in script["characters"]]
-        schema = writer.lines_schema(bool(target), acting)
         size = writer.LINES_PER_CALL if self._outside() else 8
         for start in range(0, len(lines), size):
             batch = lines[start : start + size]
@@ -192,15 +191,18 @@ class Scribe:
                 10.0 + 80.0 * start / len(lines),
                 f"Đang {'dịch' if target else 'biên tập'} lời {start + 1}/{len(lines)}",
             )
+            # dịch vụ ngoài làm một lượt; mô hình trên máy xét cảm xúc và dịch thành hai việc riêng
+            goal = target if self._outside() else ""
+            schema = writer.lines_schema(bool(goal), acting)
             missing = batch
-            if target and not self._outside():
-                missing = await self._one_by_one(batch, script, target, names)
-            for _attempt in range(3 if self._outside() or not target else 0):
-                ask = writer.lines_prompt(missing, script, target, self.theme)
+            for _attempt in range(3 if acting or goal else 0):
+                ask = writer.lines_prompt(missing, script, goal, self.theme)
                 data = await self._ask(ask, schema, 130 * len(missing) + 200, writer.SYSTEM)
-                missing = writer.apply_lines(missing, data, target, names)
-                if not missing:
+                missing = writer.apply_lines(missing, data, goal, names)
+                if not missing or (goal and not self._outside()):
                     break
+            if target and not self._outside():
+                missing = await self._one_by_one(missing if goal else batch, script, target, names)
             if missing:
                 raise AgentError(
                     ErrorCode.QUALITY_BELOW_THRESHOLD,

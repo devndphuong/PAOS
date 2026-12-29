@@ -351,11 +351,12 @@ a.card:hover { border-color: var(--accent); }
 .tn-act img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; }
 .tn-act figcaption { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; }
 .tn-act small { color: var(--dim); }
-.tn-face { width: 104px; aspect-ratio: 32 / 38; object-fit: cover; border-radius: 12px; background: linear-gradient(170deg, #b9ccd8, #8fa9bb); }
+.tn-face { display: grid; place-items: center; width: 104px; aspect-ratio: 32 / 38; overflow: hidden; border-radius: 12px; background: linear-gradient(170deg, #b9ccd8, #8fa9bb); color: #24323c; font-size: 13px; }
+.tn-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tn-face.big { width: 240px; }
 .tn-person { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; }
-.tn-studio { display: grid; grid-template-columns: 250px 1fr; gap: 18px; align-items: start; }
-.tn-castrow { display: grid; grid-template-columns: auto 1fr; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.tn-studio { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; align-items: start; }
+.tn-castrow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
 .tn-castrow .tn-voice { border: 0; padding: 0; }
 .tn-acting { margin-top: 6px; }
 .tn-acting summary { cursor: pointer; color: var(--dim); font-size: 14px; }

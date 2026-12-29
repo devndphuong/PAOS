@@ -971,7 +971,7 @@ trên 4 GB VRAM.
 
 **Bối cảnh.** Người dùng muốn phụ đề học tiếng: chữ Nhật có furigana ở trên và romaji ở dưới, chữ Trung và
 Hàn có cách đọc ở dưới; có kiểu hiện toàn bộ lời thoại cạnh hình, chỉ gồm ngôn ngữ đã chọn và tiếng Việt;
-thêm phong cách hoạt hình vẽ tay. Cùng lúc có đề án nâng cấp thành AI Animation Studio, đang tạm dừng.
+thêm phong cách hoạt hình vẽ tay. Cùng lúc có đề án nâng cấp thành AI Animation Studio.
 
 **Quyết định.**
 - Cách đọc tra trên máy (`providers/local_voice/readings.py`): Janome (Apache-2.0) cho tiếng Nhật, pypinyin
@@ -986,9 +986,30 @@ thêm phong cách hoạt hình vẽ tay. Cùng lúc có đề án nâng cấp th
 - Kiểm định bản dịch bằng mã (`audit.py`): số liệu, tên riêng, độ dài, so qua bản dịch ngược.
 - Bản dịch rỗng không còn được coi là hợp lệ (trước đây lọt với tiếng Nhật, Trung, Hàn).
 
-**Giới hạn.** Mô hình 3B trên máy viết hội thoại được nhưng dịch và viết truyện dài còn yếu. Bản Ollama hiện
+**Hoàn tất đề án (cùng ngày).**
+- Storyboard ở bước 5: mỗi lời chọn được hành động, đồ vật, cảm xúc, cử chỉ, góc máy, bối cảnh, và "Xem thử
+  lời này" (khoảng 10 giây). Hành động nằm trong phần phải xác nhận.
+- Thư viện nhân vật, hành động, bối cảnh: dùng lại giữa các video. Tiến độ dựng đếm từng cảnh quay thật.
+- Cảnh quay lỗi được dựng lại riêng; vẫn lỗi thì bỏ hành động ở cảnh đó và báo, không hỏng cả video.
+- Bộ kiểm bản dịch loại câu lẫn chữ của thứ tiếng khác (`language.mixed`).
+
+**Đo trước và sau** (cùng kịch bản 6 câu, 3D 1080p, máy người dùng; "trước" là `49372cf`):
+
+| Việc | Trước | Sau |
+|---|---|---|
+| Riêng khâu dựng, video cùng dài 20,8 giây (3 lượt xen kẽ) | 29,9 giây | 30,4 giây |
+| Cả dây chuyền, kho đệm trống (2 lượt) | 53 và 75 giây | 61 và 78 giây |
+| Dựng lại y nguyên | 2,6 giây | 2,8 giây |
+| VRAM cao nhất | 3977 MB | 3977 MB |
+
+Bản sau có hành động nên video dài hơn khoảng 2 giây. Thời gian vẽ nền dao động 26–56 giây tùy lúc máy bận.
+
+**Đối chiếu công nghệ đề án nêu.** Giữ công nghệ đang chạy vì đã đủ và chưa có bằng chứng thay thế tốt hơn:
+Blender, OpenToonz, Krita, Rive, Rhubarb, MoviePy không được thêm. NLLB-200 bị loại vì giấy phép cấm
+thương mại.
+
+**Giới hạn.** Mô hình 3B trên máy viết hội thoại được nhưng dịch sai nhiều: chưa dùng được cho video thật. Bản Ollama hiện
 cài bị sập khi dùng CUDA trên GTX 1050 nên chạy CPU; thử với Vulkan thì đạt 20,7 từ/giây trên GPU, chưa đổi
-cấu hình máy người dùng. Từ điển có thể đọc sai chữ Hán nhiều âm. Thư viện nhân vật, hành động, bối cảnh trên
-giao diện đã có nhưng mới kiểm tra ở mức mở trang.
+cấu hình máy người dùng. Từ điển có thể đọc sai chữ Hán nhiều âm.
 
 **Cài đặt.** Chạy lại `python -m providers.local_voice.polyglot` để có từ điển tiếng Nhật (20 MB).

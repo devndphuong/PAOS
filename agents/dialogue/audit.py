@@ -9,6 +9,8 @@ import re
 import unicodedata
 from typing import Any
 
+from agents.dialogue.language import mixed
+
 _DIGITS = {
     "không": 0, "một": 1, "mốt": 1, "hai": 2, "ba": 3, "bốn": 4, "tư": 4, "năm": 5, "lăm": 5,
     "nhăm": 5, "sáu": 6, "bảy": 7, "bẩy": 7, "tám": 8, "chín": 9,
@@ -94,6 +96,8 @@ def check(line: dict[str, Any], names: list[str]) -> list[str]:
     original, back = str(line.get("original") or ""), str(line.get("back") or "")
     if not back:
         return []
+    if mixed(back, "vi"):
+        return ["Bản dịch ngược lẫn chữ nước ngoài: máy dịch không chắc câu này, hãy dịch lại"]
     out = []
     lost = values(original) - values(back)
     # số có thể được đọc thành chữ trong bản dịch ngược theo cách khác; còn chữ số thì tính là đủ
