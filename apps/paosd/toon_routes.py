@@ -21,6 +21,7 @@ from providers import media_common as mc
 from providers.chatgpt import codex
 from providers.local_illustrate.adapter import LocalIllustrateAdapter
 from providers.local_toon import cast3d
+from providers.local_translate import engine as translator
 from providers.local_voice import install as vietnamese
 from providers.local_voice import polyglot
 from providers.local_voice.adapter import LocalVoiceAdapter
@@ -78,6 +79,7 @@ def register_toon_routes(app: FastAPI) -> None:
                 "voice_other": not off and polyglot.installed(root),
                 "cast3d": not off and cast3d.ready(),
                 "art": (await LocalIllustrateAdapter().health()).healthy,
+                "translator": not off and translator.installed() is not None,
                 "chatgpt": not off and await asyncio.to_thread(codex.signed_in),
             },
         }  # fmt: skip

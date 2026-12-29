@@ -7,7 +7,16 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from agents.dialogue import actions, audit, casting, director, parse, scriptwriter, writer
+from agents.dialogue import (
+    actions,
+    casting,
+    director,
+    interpreter,
+    parse,
+    scriptwriter,
+    terms,
+    writer,
+)
 from agents.dialogue.forms import DEFAULT_FORM, FORMS, form_of
 from agents.dialogue.language import LANGUAGES, detect, fits
 from agents.dialogue.themes import DEFAULT_STYLE, theme_of
@@ -44,9 +53,11 @@ class Scribe:
         progress: Progress,
         outside: Callable[[], bool],
         settings: dict[str, Any],
+        translate: interpreter.Translate | None = None,
     ) -> None:
         self._ask, self._progress, self._outside = ask, progress, outside
         self._settings = settings
+        self._translate = translate
         self.notes: list[str] = []
         self._written = "vi"
         key = str(settings.get("form") or DEFAULT_FORM)
@@ -100,8 +111,11 @@ class Scribe:
             if line.get("spoken"):
                 line["history"] = [*(line.get("history") or []), line["spoken"]][-_KEEP:]
             line["spoken"] = line["back"] = ""
+            line["seen"] = False
         if stale:
-            await self._fill({**script, "lines": stale}, target, acting=False)
+            await self._fill(
+                {**script, "lines": stale, "all_lines": script["lines"]}, target, acting=False
+            )
         for line in stale:
             line["subtitle"] = line["spoken"]
         return script
@@ -202,7 +216,10 @@ class Scribe:
                 if not missing or (goal and not self._outside()):
                     break
             if target and not self._outside():
-                missing = await self._one_by_one(missing if goal else batch, script, target, names)
+                waiting = missing if goal else batch
+                if self._translate:  # máy dịch chuyên dụng; không có thì nhờ mô hình viết dịch tạm
+                    waiting = await self._interpret(self._translate, waiting, script, target, names)
+                missing = await self._one_by_one(waiting, script, target, names)
             if missing:
                 raise AgentError(
                     ErrorCode.QUALITY_BELOW_THRESHOLD,
@@ -218,11 +235,46 @@ class Scribe:
                 )
                 writer.apply_fixes(batch, fixes, target, names)
         if target:
-            wrong = audit.review(lines, names)
+            source = str(script.get("script_language") or self._written)
+            wrong = 0
+            for line in lines:
+                line["check"] = interpreter.inspect(line, source, target, names)
+                wrong += bool(line["check"])
             if wrong and len(lines) == len(script["lines"]):
-                self.notes.append(f"{wrong} lời có số liệu, tên hoặc độ dài cần bạn soát lại")
+                self.notes.append(f"{wrong} lời máy không chắc đã dịch đúng, cần bạn xem lại")
         if acting and not self._outside():
             writer.second_guess(lines)
+
+    async def _interpret(
+        self,
+        translate: interpreter.Translate,
+        batch: list[dict[str, Any]],
+        script: dict[str, Any],
+        target: str,
+        names: list[str],
+    ) -> list[dict[str, Any]]:
+        """Máy dịch trên máy, từng lời một; trả những lời nó không dịch được."""
+        source = str(script.get("script_language") or self._written)
+        worker = interpreter.Interpreter(translate, source, target, names)
+        every = script.get("all_lines") or script["lines"]
+        left = []
+        for i, line in enumerate(batch):
+            await self._progress(
+                10.0 + 80.0 * line["n"] / max(len(every), line["n"]),
+                f"Đang dịch và kiểm lời {line['n']}/{len(every)}",
+            )
+            before = [x for x in every if x["n"] < line["n"]]
+            try:
+                if not await worker.line(line, script, before):
+                    left.append(line)
+            except Exception as exc:  # chưa cài hoặc hỏng: phần còn lại dịch bằng mô hình viết
+                self._translate = None
+                reason = getattr(exc, "message", "") or str(exc)
+                self.notes.append(
+                    f"{reason}. Bản dịch này do mô hình viết làm nên có thể sai nhiều, hãy đọc kỹ"
+                )
+                return left + batch[i:]
+        return left
 
     async def _one_by_one(
         self, batch: list[dict[str, Any]], script: dict[str, Any], target: str, names: list[str]
@@ -249,15 +301,10 @@ class Scribe:
 
     async def _translate_cards(self, script: dict[str, Any]) -> None:
         found = [script["title"], *scriptwriter.card_strings(script)]
-        rows = "\n".join(f"{i}. {x}" for i, x in enumerate(found))
-        name = LANGUAGES[self.language].name
-        data = await self._ask(
-            f"Dịch từng mục ngắn sang {name}, thật gọn để in lên hình, đúng số i. Tiền 'đồng' viết "
-            f"là VND, không giữ chữ tiếng Việt có dấu:\n{rows}",
-            scriptwriter.CARD_SCHEMA,
-            40 * len(found) + 100,
-            writer.SYSTEM,
-        )
+        if self._translate and not self._outside():
+            data = await self._interpret_cards(self._translate, found)
+        else:
+            data = await self._ask_cards(found)
         table = {}
         for row in writer._rows(data, "items"):
             i, text = row.get("i"), " ".join(str(row.get("text") or "").split())
@@ -275,6 +322,32 @@ class Scribe:
             ]
             self.notes.append(f"Bỏ {before - len(script['cards'])} bảng minh họa chưa dịch được")
         scriptwriter.put_strings(script, table)
+
+    async def _ask_cards(self, found: list[str]) -> dict[str, Any]:
+        rows = "\n".join(f"{i}. {x}" for i, x in enumerate(found))
+        name = LANGUAGES[self.language].name
+        return await self._ask(
+            f"Dịch từng mục ngắn sang {name}, thật gọn để in lên hình, đúng số i. Tiền 'đồng' viết "
+            f"là VND, không giữ chữ tiếng Việt có dấu:\n{rows}",
+            scriptwriter.CARD_SCHEMA,
+            40 * len(found) + 100,
+            writer.SYSTEM,
+        )
+
+    async def _interpret_cards(
+        self, translate: interpreter.Translate, found: list[str]
+    ) -> dict[str, Any]:
+        rows = []
+        for i, text in enumerate(found):
+            fixed = terms.fixed(text, self.language) if self._written == "vi" else []
+            ask = {
+                "text": terms.plain(text),
+                "source": self._written,
+                "target": self.language,
+                "terms": [{"from": a, "to": b} for a, b in fixed],
+            }
+            rows.append({"i": i, "text": await translate(ask) if text.strip() else ""})
+        return {"items": rows}
 
     def energy(self) -> float:
         return theme_of(self.theme).energy * self.form.energy

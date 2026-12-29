@@ -83,7 +83,9 @@ class DialogueAgent:
         script = copy.deepcopy(self._project.get("script") or {})
         if self._mode == "make":
             return ExecResult(data=await self._make(self._approved(script)))
-        scribe = Scribe(self._ask, self._ctx.progress, lambda: self._outside, self._settings)
+        scribe = Scribe(
+            self._ask, self._ctx.progress, lambda: self._outside, self._settings, self._translate
+        )
         if self._mode == "translate" and script.get("lines"):
             scribe.notes += script.get("notes") or []  # cảnh báo cũ vẫn còn giá trị
             script = await scribe.retranslate(script)
@@ -149,6 +151,9 @@ class DialogueAgent:
                 reason = getattr(exc, "message", "") or str(exc)
                 self._notes.append(f"Chuyển sang mô hình trên máy: {reason}")
         return writer.loads((await self._ctx.call("text.generate@1", payload))["text"])
+
+    async def _translate(self, payload: dict[str, Any]) -> str:
+        return str((await self._ctx.call("text.translate@1", payload))["text"])
 
     async def _save(self, script: dict[str, Any]) -> None:
         self._artifacts.append(

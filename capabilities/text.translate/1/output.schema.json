@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/text.translate/1/output.schema.json",
+  "title": "text.translate@1 output",
+  "description": "ADR-0055.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text"],
+  "properties": {
+    "text": { "type": "string" },
+    "meta": { "type": "object" }
+  }
+}

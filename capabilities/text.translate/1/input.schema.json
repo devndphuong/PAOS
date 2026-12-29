@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/text.translate/1/input.schema.json",
+  "title": "text.translate@1 input",
+  "description": "ADR-0055 — dịch một câu, có bối cảnh và thuật ngữ bắt buộc.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text", "target"],
+  "properties": {
+    "text": { "type": "string", "minLength": 1 },
+    "source": { "enum": ["vi", "en", "ja", "ko", "zh"] },
+    "target": { "enum": ["vi", "en", "ja", "ko", "zh"] },
+    "background": { "type": "string", "description": "Ai nói với ai, các lời trước; không dịch phần này" },
+    "terms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to"],
+        "properties": { "from": { "type": "string" }, "to": { "type": "string" } }
+      }
+    },
+    "quick": { "type": "boolean", "description": "Dùng mô hình nhẹ, cho việc dịch ngược để kiểm" },
+    "variant": { "type": "integer", "minimum": 0, "description": "0 là bản chắc nhất; số khác cho cách dịch khác" }
+  }
+}

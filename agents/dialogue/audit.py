@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from difflib import SequenceMatcher
 from typing import Any
 
 from agents.dialogue.language import mixed
@@ -19,9 +20,11 @@ _SCALES = {"nghìn": 1e3, "ngàn": 1e3, "triệu": 1e6, "tỷ": 1e9, "tỉ": 1e9
 _SMALL = {"linh", "lẻ"}
 _FIGURE = re.compile(r"\d+(?:[.,]\d+)*")
 _SHORT, _LONG = 0.4, 2.6
+_ALIKE = 0.6
+DOUBTFUL = 0.4  # dưới mức này nghĩa thường đã lệch
 
 
-def _figure(raw: str) -> float:
+def figure(raw: str) -> float:
     """1.200 là một nghìn hai; 3,5 là ba rưỡi."""
     if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", raw):
         return float(re.sub(r"[.,]", "", raw))
@@ -57,7 +60,7 @@ def _read(words: list[str], start: int) -> tuple[float, int, bool]:
         if _FIGURE.fullmatch(word):
             if i > start:
                 break
-            group, plain = _figure(word), True
+            group, plain = figure(word), True
         elif word in _DIGITS and not plain:
             if last >= 0:  # "hai ba" là hai số rời nhau
                 break
@@ -91,6 +94,44 @@ def _show(value: float) -> str:
     )
 
 
+# từ đệm, xưng hô: đổi qua thứ tiếng khác rồi về thì khác đi là chuyện thường, không tính
+_EMPTY = frozenset(
+    "ạ à ơi á ấy ừ ừm vâng dạ này kia đó đấy đây thế vậy nhé nha nhỉ mà thì là và với của cho có "
+    "được bị rồi đã đang sẽ cũng vẫn chỉ mới lại ra vào lên xuống đi nào gì sao ai nếu vì nên để "
+    "những các một cái con chiếc người tôi tớ tao mình ta chúng bạn cậu mày anh chị em cháu ông bà "
+    "bác cô chú dì bố mẹ ba má thầy nó họ hắn rất quá lắm thật hãy đừng không chưa phải trời ôi "
+    "như từ ở trong trên khi lúc nữa hơn còn xin giúp thôi ngay "
+    "luôn cứ việc điều chuyện hả hở".split()
+)  # fmt: skip
+
+_COUNTING = frozenset({*_DIGITS, *_SCALES, *_SMALL, "mười", "mươi", "trăm"})  # đã có phép so số
+
+
+def meaning(original: str, back: str) -> tuple[float, list[str]]:
+    """(phần từ mang nghĩa còn nguyên sau khi dịch đi dịch lại, những từ không thấy lại)."""
+    words = [w for w in re.findall(r"[^\W\d_]+", original.lower())]
+    words = [w for w in words if w not in _EMPTY and w not in _COUNTING]
+    words = list(dict.fromkeys(words))
+    kept = set(re.findall(r"[^\W\d_]+", back.lower()))
+    lost = [w for w in words if w not in kept]
+    if len(words) < 2:  # noqa: PLR2004 — một từ thì đổi sang từ đồng nghĩa là chuyện thường
+        return 1.0, []
+    return 1 - len(lost) / len(words), lost
+
+
+def _named(name: str, text: str) -> bool:
+    """Câu gốc có gọi đúng tên này, không phải chữ na ná ("mình" không phải là Minh)."""
+    return bool(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text))
+
+
+def _heard(name: str, text: str) -> bool:
+    """Tên qua một thứ tiếng khác rồi về có thể lệch vài chữ: Minh -> Min."""
+    bare, words = _bare(name), _bare(text).split()
+    size = len(bare.split())
+    runs = (" ".join(words[i : i + size]).strip(".,!?…:;\"'“”") for i in range(len(words)))
+    return any(SequenceMatcher(None, bare, r).ratio() >= _ALIKE for r in runs)
+
+
 def check(line: dict[str, Any], names: list[str]) -> list[str]:
     """Những điều cần người dùng nhìn lại ở một lời đã dịch."""
     original, back = str(line.get("original") or ""), str(line.get("back") or "")
@@ -109,7 +150,7 @@ def check(line: dict[str, Any], names: list[str]) -> list[str]:
         out.append(
             f"Bản dịch có số {', '.join(_show(v) for v in sorted(extra))} mà câu gốc không có"
         )
-    gone = [n for n in names if _bare(n) in _bare(original) and _bare(n) not in _bare(back)]
+    gone = [n for n in names if _named(n, original) and not _heard(n, back)]
     if gone:
         out.append(f"Không thấy tên {', '.join(gone)} trong bản dịch")
     size = len(back.split()) / max(1, len(original.split()))
@@ -117,11 +158,7 @@ def check(line: dict[str, Any], names: list[str]) -> list[str]:
         out.append("Bản dịch ngắn bất thường, có thể thiếu ý")
     elif len(original.split()) > 4 and size > _LONG:  # noqa: PLR2004
         out.append("Bản dịch dài bất thường, có thể thêm ý")
+    kept, lost = meaning(original, back)
+    if kept < DOUBTFUL and not out:
+        out.append(f"Nghĩa có thể đã lệch: không thấy lại “{', '.join(lost[:4])}”")
     return out
-
-
-def review(lines: list[dict[str, Any]], names: list[str]) -> int:
-    """Gắn `check` cho từng lời, trả số lời có điều cần soát."""
-    for line in lines:
-        line["check"] = check(line, names)
-    return sum(bool(x["check"]) for x in lines)
