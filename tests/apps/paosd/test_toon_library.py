@@ -36,3 +36,10 @@ def test_bad_ids_and_bodies_are_refused(web: TestClient) -> None:
     assert web.put("/v1/toon/cast/nv-abc-123", json={**_ONE, "age": "già"}).status_code == 422
     assert web.get("/v1/toon/progress/..%5Cx").status_code in (400, 404)
     assert web.get("/v1/toon/models/khong-co.png").status_code == 404
+
+
+def test_a_pasted_translation_can_be_checked_before_use(web: TestClient) -> None:
+    body = {"text": "An: Xin chào", "translation": "こんにちは", "language": "ja"}
+    found = web.post("/v1/toon/bilingual", json=body).json()
+    assert (found["ready"], found["done"]) == (True, 1)
+    assert web.post("/v1/toon/bilingual", json={**body, "language": "vi"}).status_code == 422

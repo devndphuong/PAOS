@@ -246,7 +246,8 @@ class Stage3D(Stage):
         self._people(scene, view, self._light(place), t)
         seen = self.show.at(t)
         if seen:
-            self.show.bubble(self.c, seen[0], seen[2], (self.w, self.h))
+            heads = self._heads(scene, view)
+            self.show.bubble(self.c, seen[0], seen[2], (self.w, self.h), heads)
         self._finish(shot, t)
 
     def _reaches(  # noqa: PLR0911 — mỗi loại tiếp xúc một cách với tay
@@ -387,6 +388,17 @@ class Stage3D(Stage):
         self._gr.resetContext()
         for texture, blur in textures:
             self._lay(texture, blur)
+
+    def _heads(self, scene: dict[str, Any], view: dict[str, Any]) -> list[float]:
+        """Chỗ đứng theo chiều ngang của khung (điểm ảnh) của những người đang được quay."""
+        look, lens, *_ = camera(view["target"], view["yaw"], 0.03, view["tall"], self.w / self.h)
+        out = []
+        for name, body in scene["bodies"].items():
+            alone = view["kind"] in ("medium", "close", "react", "board", "over")
+            if body.state.present and (not alone or name in view["focus"][:1]):
+                p = lens @ (look @ np.array([body.state.x, 1.4, 0.0, 1.0]))
+                out.append((float(p[0] / p[3]) + 1) / 2 * self.w)
+        return out
 
     def _lay(self, texture: Any, blur: float) -> None:
         info = skia.GrGLTextureInfo(_GL_TEXTURE_2D, texture.glo, _GL_RGBA8)

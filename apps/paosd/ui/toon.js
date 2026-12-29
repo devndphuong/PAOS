@@ -25,7 +25,8 @@ let options = null;
 let library = [];
 let savedCast = [];
 let tab = "projects";
-let running = null;
+let running = null; // việc đang chạy của dự án đang mở
+const runs = new Map(); // mọi việc đang theo dõi, theo mã dự án: rời dự án thì vẫn theo dõi và lưu đúng chỗ
 let saveTimer = null;
 const ui = {};
 
@@ -37,15 +38,16 @@ const fresh = () => ({
 
 // Phải giống hệt `fingerprint` ở agents/dialogue/agent.py: đây là thứ người dùng đã đồng ý.
 const fingerprint = (script) => ({ language: script.language || "vi", lines: (script.lines ?? []).map((x) => [x.speaker, x.original, x.spoken, x.act ? [x.act.character, x.act.action, x.act.target ?? "", x.act.prop ?? ""] : null, ...(x.thing ? [[x.thing.key ?? "", x.thing.picture ?? "", x.thing.place ?? ""]] : [])]) });
-const basis = () => { const s = project.settings; return JSON.stringify([project.text.trim(), s.form, s.language, s.form === "conversation" ? 0 : s.length, s.theme]); };
+const own = (s = project.settings) => Boolean(s.given) && s.form === "conversation" && s.language !== "vi"; // dùng bản dịch của người dùng
+const basis = () => { const s = project.settings; return JSON.stringify([project.text.trim(), s.form, s.language, s.form === "conversation" ? 0 : s.length, s.theme, ...(own() ? [s.translation ?? ""] : [])]); };
 const written = () => (project.script.lines ?? []).length > 0;
 const outdated = () => written() && project.settings.basis !== basis();
 const confirmed = () => written() && !outdated() && JSON.stringify(project.confirmed) === JSON.stringify(fingerprint(project.script));
 // Mỗi khung hình một kiểu phụ đề riêng; dự án cũ chỉ có một khung thì lấy lựa chọn cũ làm khung đó.
 const FRAMES = ["9:16", "16:9", "1:1"];
 const FRAME_NAMES = { "9:16": "Dọc 9:16 · TikTok, Reels, Shorts", "16:9": "Ngang 16:9 · YouTube", "1:1": "Vuông 1:1 · Facebook, Instagram" };
-function frames() {
-  const s = project.settings;
+function frames(mine = project) {
+  const s = mine.settings;
   s.frames ??= Object.fromEntries(FRAMES.map((a) => [a, a === s.aspect
     ? { on: true, subtitles: s.subtitles, captions: { ...s.captions } }
     : { on: false, subtitles: s.subtitles === "none" ? "yes" : s.subtitles, captions: { ...s.captions, look: a === "9:16" ? "full" : "karaoke" } }]));
@@ -57,14 +59,15 @@ const stale = () => (project.script.lines ?? []).filter((x) => x.stale).length;
 const lang = (id) => options.languages.find((x) => x.id === id) ?? { name: id, native: id };
 const formOf = () => options.forms.find((x) => x.id === project.settings.form) ?? options.forms[0];
 
-async function save() {
-  clearTimeout(saveTimer);
-  if (!project || (!project.text.trim() && !written())) return;
-  project.title = project.script.title || project.text.trim().split("\n")[0].slice(0, 60);
-  await api(`/v1/toons/${project.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(project) })
+async function save(mine = project) {
+  if (mine === project) clearTimeout(saveTimer);
+  const has = (mine?.script.lines ?? []).length > 0;
+  if (!mine || (!mine.text.trim() && !has)) return;
+  mine.title = mine.script.title || mine.text.trim().split("\n")[0].slice(0, 60);
+  await api(`/v1/toons/${mine.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(mine) })
     .catch((e) => toast(`Chưa lưu được: ${e.message}`, "err"));
 }
-const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 700); };
+const saveSoon = () => { clearTimeout(saveTimer); const mine = project; saveTimer = setTimeout(() => save(mine), 700); };
 
 const chips = (list, value, onpick) => h("div", { class: "row wrap" }, ...list.map(([v, label]) => h("button", { class: v === value ? "cv-chip on" : "cv-chip", "aria-pressed": String(v === value), onclick: () => onpick(v) }, label)));
 const setSetting = (key, value) => { project.settings[key] = value; saveSoon(); draw(); };
@@ -95,93 +98,114 @@ async function startStep(step, only = 0) {
   const job = await postJson("/v1/jobs", { intent: "toon.make", name: `${names[step]} · ${(project.script.title || project.text).slice(0, 40)}`, spec: { toon: { mode: ["draft", "peek"].includes(step) ? "make" : step, project: sent } } });
   project.jobs = { [step]: job.pid };
   if (step === "write") project.settings.pending = basis(); // chữ có thể đổi trong lúc máy viết
-  if (["make", "draft"].includes(step)) project.export = { ...project.export, wanted: chosen(), outputs: {} };
+  if (["make", "draft"].includes(step)) project.export = { ...project.export, wanted: chosen() }; // video cũ còn đó tới khi có bản mới
   await save();
-  return follow(step, job.pid, project.id, only);
+  return follow(step, job.pid, project, only);
 }
 
-async function follow(step, pid, projectId, only = 0) {
-  const run = { step, pid, only, started: Date.now(), percent: 0, shots: null };
-  running = run;
-  draw();
+// Theo dõi một việc tới khi xong rồi cất kết quả vào ĐÚNG dự án của nó (`mine`), dù bạn đang mở dự án khác.
+async function follow(step, pid, mine, only = 0) {
+  if (runs.has(mine.id)) return false;
+  const run = { step, pid, only, mine, started: Date.now(), percent: 0, shots: null };
+  runs.set(mine.id, run);
+  const here = () => project === mine;
+  if (here()) draw();
   let detail = null;
-  for (;;) {
+  let lost = 0;
+  while (!detail) {
     await new Promise((r) => setTimeout(r, 1500));
-    if (running !== run || project?.id !== projectId) return false;
-    const p = await api(`/v1/processes/${pid}`).catch(() => null);
-    if (!p) continue;
+    let p = null;
+    try { p = await api(`/v1/processes/${pid}`); lost = 0; } catch (e) {
+      if (String(e.message).startsWith("404") && ++lost >= 3) { detail = { state: "GONE", files: [] }; } // việc đã bị xóa ở màn Công việc
+      continue;
+    }
     run.percent = Math.round(p.progress ?? 0);
     if (run.percent >= 55 && p.process_id) run.shots = await api(`/v1/toon/progress/${p.process_id}`).catch(() => null);
-    if (["make", "draft"].includes(step) && run.percent >= 55) await showFinished(step, pid);
-    showProgress();
-    if (!DONE.includes(p.state)) continue;
-    detail = await api(`/v1/processes/${pid}/detail`);
-    detail.state = p.state;
-    break;
+    if (["make", "draft"].includes(step) && run.percent >= 55) await showFinished(run);
+    if (here()) showProgress();
+    if (DONE.includes(p.state)) detail = { ...(await api(`/v1/processes/${pid}/detail`).catch(() => ({ files: [] }))), state: p.state };
   }
-  try { await harvest(step, detail); } catch (e) { toast(e.message, "err"); }
-  delete project.jobs[step];
-  running = null;
-  await save();
+  try { await harvest(run, detail); } catch (e) { toast(e.message, "err"); }
+  delete mine.jobs[step];
+  runs.delete(mine.id);
+  await save(mine);
   const seconds = Math.round((Date.now() - run.started) / 1000);
   const ok = detail.state === "SUCCEEDED";
-  ui.message = ok ? `Xong sau ${seconds} giây.` : detail.state === "CANCELLED" ? "Đã hủy. Phần làm xong vẫn được giữ."
+  const told = ok ? `Xong sau ${seconds} giây.` : detail.state === "CANCELLED" ? "Đã hủy. Phần làm xong vẫn được giữ."
+    : detail.state === "GONE" ? "Việc này đã bị xóa nên không lấy được kết quả. Hãy bấm làm lại."
     : `Không làm được: ${[detail.error?.message ?? detail.state, detail.error?.hint].filter(Boolean).join(". ")}`;
+  if (!here()) { if (step !== "peek") toast(`${mine.title}: ${told}`, ok ? undefined : "err"); if (!project) draw(); return ok; }
+  ui.message = told;
   draw();
-  document.getElementById(ok && step === "write" ? "tn-5" : ok && !["translate", "peek"].includes(step) ? "tn-8" : "tn-none")?.scrollIntoView({ behavior: "smooth" });
+  const goal = ok && step === "write" ? "tn-5" : ok && !["translate", "peek"].includes(step) ? "tn-8" : "";
+  if (goal) document.getElementById(goal)?.scrollIntoView({ behavior: "smooth" });
   return ok;
 }
 
 // Video của từng khung hình trong các tệp một lần tạo đã lưu.
-function finished(step, files) {
+function finished(run, files) {
   const found = {};
   for (const f of files) {
     const [, size, kind] = baseName(f.path).match(/^hoat-hinh-(\d+x\d+)\.(mp4|srt)$/) ?? [];
-    if (size) (found[size.replace("x", ":")] ??= { draft: step === "draft" })[kind === "mp4" ? "video" : "subtitle"] = f.artifact_id;
+    if (size) (found[size.replace("x", ":")] ??= { draft: run.step === "draft", pid: run.pid })[kind === "mp4" ? "video" : "subtitle"] = f.artifact_id;
   }
   return Object.fromEntries(Object.entries(found).filter(([, x]) => x.video));
 }
 // Khung nào xong thì hiện ngay khung đó, không đợi các khung còn lại.
-async function showFinished(step, pid) {
-  const detail = await api(`/v1/processes/${pid}/detail`).catch(() => null);
-  const have = project.export.outputs ?? {};
-  const fresh = Object.entries(finished(step, detail?.files ?? [])).filter(([a, x]) => have[a]?.video !== x.video);
+async function showFinished(run) {
+  const detail = await api(`/v1/processes/${run.pid}/detail`).catch(() => null);
+  const have = results(run.mine);
+  const fresh = Object.entries(finished(run, detail?.files ?? [])).filter(([a, x]) => have[a]?.video !== x.video);
   if (!fresh.length) return;
-  project.export.outputs = { ...have, ...Object.fromEntries(fresh) };
-  project.export.video ||= fresh[0][1].video;
-  await save();
-  for (const [a] of fresh) { ui.results?.[a]?.replaceWith(resultCard(a)); toast(`Xong khung ${FRAME_NAMES[a]}`); }
+  run.mine.export.outputs = { ...have, ...Object.fromEntries(fresh) };
+  run.mine.export.video = fresh[0][1].video;
+  await save(run.mine);
+  for (const [a] of fresh) {
+    if (project === run.mine) ui.results?.[a]?.replaceWith(resultCard(a));
+    toast(`${run.mine.title}: xong khung ${FRAME_NAMES[a]}`);
+  }
 }
 
-async function harvest(step, detail) {
-  if (detail.state !== "SUCCEEDED") return;
+async function harvest(run, detail) {
+  const { step, mine } = run;
   const files = detail.files ?? [];
-  if (step === "write" || step === "translate") {
-    const plan = files.find((f) => baseName(f.path).startsWith("kich-ban"));
-    if (!plan) throw new Error("Không thấy kịch bản vừa viết");
-    project.script = await (await fetch(artifactUrl(plan.artifact_id))).json();
-    project.confirmed = {};
-    if (step === "write") {
-      project.settings.basis = project.settings.pending;
-      project.export = {};
-      if (["ja", "zh", "ko"].includes(project.script.language) && project.script.translated) for (const f of Object.values(frames())) if (f.subtitles === "yes") f.subtitles = "both";
-    }
+  if (["make", "draft"].includes(step)) { // hủy hay lỗi giữa chừng thì những khung đã xong vẫn được giữ
+    const made = finished(run, files);
+    if (!Object.keys(made).length) return;
+    const images = files.filter((f) => baseName(f.path).startsWith("canh-")).map((f) => f.artifact_id);
+    mine.export = { ...mine.export, images, video: Object.values(made)[0].video, outputs: { ...results(mine), ...made } };
     return;
   }
-  const video = files.find((f) => f.mime === "video/mp4");
-  if (step === "peek") { ui.peek = video ? { n: running?.only, video: video.artifact_id } : null; return; }
-  const images = files.filter((f) => baseName(f.path).startsWith("canh-")).map((f) => f.artifact_id);
-  if (video) project.export = { ...project.export, images, video: video.artifact_id, outputs: finished(step, files) };
+  if (detail.state !== "SUCCEEDED") return;
+  if (step === "peek") {
+    const video = files.find((f) => f.mime === "video/mp4");
+    if (project === mine) ui.peek = video ? { n: run.only, video: video.artifact_id } : null;
+    return;
+  }
+  const plan = files.find((f) => baseName(f.path).startsWith("kich-ban"));
+  if (!plan) throw new Error("Không thấy kịch bản vừa viết");
+  mine.script = await (await fetch(artifactUrl(plan.artifact_id))).json();
+  mine.confirmed = {};
+  if (step !== "write") return;
+  mine.settings.basis = mine.settings.pending;
+  mine.export = {};
+  if (["ja", "zh", "ko"].includes(mine.script.language) && mine.script.translated) for (const f of Object.values(frames(mine))) if (f.subtitles === "yes") f.subtitles = "both";
+}
+// Video đã có của từng khung; dự án làm từ bản cũ chỉ lưu một video.
+function results(mine = project) {
+  const out = mine.export;
+  if (out.video && !out.outputs) out.outputs = { [mine.settings.aspect]: { video: out.video, subtitle: out.subtitle, draft: out.draft } };
+  return out.outputs ?? {};
 }
 
-const launch = (step, only = 0) => { ui.message = ""; startStep(step, only).catch((e) => { toast(e.message, "err"); running = null; draw(); }); };
+const launch = (step, only = 0) => { ui.message = ""; startStep(step, only).catch((e) => { toast(e.message, "err"); draw(); }); };
 async function cancel() {
   if (running) await postJson(`/v1/processes/${running.pid}/cancel`, {}).catch((e) => toast(e.message, "err"));
 }
 function write() {
   if (running) return;
   if (!project.text.trim()) { toast("Nhập nội dung ở bước 1 trước", "err"); return; }
-  if (!project.settings.engine) { toast("Chọn ai viết và dịch ở bước 3 trước", "err"); return; }
+  if (!own() && !project.settings.engine) { toast("Chọn ai viết và dịch ở bước 3 trước", "err"); return; }
   const edited = written() && project.script.lines.some((x) => x.edited);
   if (edited && !confirm("Viết lại sẽ thay kịch bản bạn đã sửa. Vẫn viết lại?")) return;
   launch("write");
@@ -194,7 +218,7 @@ function showProgress() {
   let text = ["make", "draft", "peek"].includes(running.step) ? PHASES.find(([at]) => running.percent >= at)[1] : "";
   let percent = running.percent;
   const all = project.export.wanted?.length ?? 1;
-  const made = Object.keys(project.export.outputs ?? {}).length;
+  const made = Object.values(results()).filter((x) => x.pid === running.pid).length;
   if (running.shots?.total) { // giai đoạn dựng: đếm từng cảnh quay thật
     const { done, total, seconds } = running.shots;
     percent = Math.round(55 + 45 * ((Math.min(made, all - 1) + done / total) / all));
@@ -246,24 +270,69 @@ function languageStep() {
   return step(3, "Ngôn ngữ của video", true,
     chips(options.languages.map((x) => [x.id, x.id === "vi" ? x.native : `${x.native} · ${x.name}`]), s.language, (v) => setSetting("language", v)),
     s.language !== "vi" && !options.ready.voice_other ? h("p", { class: "rv-flag" }, "Chưa cài giọng cho ngôn ngữ này. Chạy: python -m providers.local_voice.polyglot") : "",
+    s.language === "vi" ? "" : talk ? translationBox()
+      : h("div", { class: "row wrap" }, h("button", { class: "btn", onclick: () => { s.form = "conversation"; s.given = true; ui.pairs = null; saveSoon(); draw(); checkTranslation(); } }, "📋 Tôi đã có bản dịch"), h("span", { class: "hint" }, "Chuyển sang hình thức Hội thoại để giữ đúng từng câu của bạn.")),
     h("div", { class: "row wrap" },
       talk ? "" : labelled("Độ dài", select(options.lengths.map((x) => [String(x), LENGTH_NAMES[x] ?? `${x} giây`]), String(s.length), (v) => setSetting("length", Number(v)))),
       labelled("Không khí", select([["", "Theo hình thức"], ...options.themes.map((t) => [t.id, t.name])], s.theme, (v) => setSetting("theme", v))),
-      labelled("Ai viết và dịch", select([...(s.engine ? [] : [["", "Bạn chọn…"]]), ["local", "AI trên máy (chữ không rời máy, không hết lượt)"], ["chatgpt", "ChatGPT miễn phí (có hạn mức)"]], s.engine, (v) => { localStorage.setItem("paos-toon-engine", v); setSetting("engine", v); })),
-      s.engine === "local" && s.language !== "vi" ? labelled("Cách dịch", select([["fast", "Nhanh (khoảng 2 giây mỗi lời)"], ["careful", "Kỹ (khoảng 20 giây mỗi lời, đúng hơn)"]], s.care ?? "fast", (v) => setSetting("care", v))) : ""),
-    s.engine === "chatgpt"
+      own() ? "" : labelled("Ai viết và dịch", select([...(s.engine ? [] : [["", "Bạn chọn…"]]), ["local", "AI trên máy (chữ không rời máy, không hết lượt)"], ["chatgpt", "ChatGPT miễn phí (có hạn mức)"]], s.engine, (v) => { localStorage.setItem("paos-toon-engine", v); setSetting("engine", v); })),
+      !own() && s.engine === "local" && s.language !== "vi" ? labelled("Cách dịch", select([["fast", "Nhanh (khoảng 2 giây mỗi lời)"], ["careful", "Kỹ (khoảng 20 giây mỗi lời, đúng hơn)"]], s.care ?? "fast", (v) => setSetting("care", v))) : ""),
+    own() ? "" : s.engine === "chatgpt"
       ? (options.ready.chatgpt ? h("p", { class: "hint" }, "Nội dung ở bước 1 sẽ được gửi tới OpenAI qua tài khoản ChatGPT của bạn.") : h("p", { class: "rv-flag" }, "Chưa đăng nhập ChatGPT. ", h("a", { href: "#settings" }, "Mở Cài đặt để đăng nhập"), ", hoặc chọn mô hình trên máy."))
       : !s.engine ? h("p", { class: "rv-flag" }, "Chọn một trong hai. AI trên máy không gửi gì đi và không hết lượt nhưng chậm hơn; ChatGPT thì nội dung được gửi tới OpenAI và có hạn mức.")
       : s.language !== "vi" && !options.ready.translator ? h("p", { class: "rv-flag" }, "Chưa cài máy dịch nên bản dịch sẽ sai nhiều. Chạy: python -m providers.local_translate.install")
       : h("p", { class: "hint" }, "Lời thoại được dịch bằng Hy-MT3 ngay trên máy. Cách nhanh hợp để làm nháp; cách kỹ đúng hơn cho video thật. Câu nào máy không chắc sẽ có dấu ⚠ ở bước 5."));
 }
 
+// Người dùng đã có câu dịch thì không dịch nữa: ghép từng lời, thiếu lời nào nói rõ lời đó.
+function translationBox() {
+  const s = project.settings;
+  const name = lang(s.language).name;
+  const pick = (v) => { s.given = v; ui.pairs = null; saveSoon(); draw(); if (v) checkTranslation(); };
+  const box = h("div", { class: "tn-given" }, h("strong", {}, `Bản dịch tiếng ${name}`),
+    chips([[false, "🤖 Để máy dịch"], [true, "📋 Tôi đã có bản dịch"]], Boolean(s.given), pick));
+  if (!s.given) {
+    box.append(h("div", { class: "row wrap" }, h("button", { class: "btn", onclick: checkTranslation }, "🔍 Kiểm tra nội dung đã có câu dịch chưa"), found()));
+    return box;
+  }
+  const text = area(s.translation, (v) => { s.translation = v; ui.pairs = null; saveSoon(); drawSoon(); clearTimeout(ui.pairTimer); ui.pairTimer = setTimeout(checkTranslation, 900); }, 7,
+    `Dán bản dịch tiếng ${name} vào đây, mỗi lời một dòng, cùng thứ tự với nội dung ở bước 1.\nNếu ở bước 1 đã có cả hai thứ tiếng thì để trống ô này.`);
+  box.append(labelled(`Dán câu tiếng ${name} vào đây`, text),
+    h("p", { class: "hint" }, "Dán kiểu nào cũng được: riêng ở ô này, hoặc ngay ở bước 1 (xen kẽ từng dòng, hay chung một dòng cách nhau bằng dấu / | – hoặc ngoặc). Câu của bạn được giữ nguyên từng chữ."),
+    h("div", { class: "row wrap" }, h("button", { class: "btn", onclick: checkTranslation }, "🔍 Kiểm tra bản dịch"), found()));
+  return box;
+}
+function found() {
+  return (ui.found = h("div", { class: "tn-found", role: "status" }, ...foundView()));
+}
+function foundView() {
+  const r = ui.pairs;
+  if (!r) return [];
+  const s = project.settings;
+  const out = [h("p", { class: r.ready ? "tn-ok" : "rv-flag" }, `${r.ready ? "✅" : r.done ? "⚠" : "ℹ"} ${r.reason}${r.done ? ` Ghép được ${r.done}/${r.lines.length} lời.` : ""}`)];
+  if (!r.done) { if (!s.given) out.push(h("p", { class: "hint" }, "Nội dung chưa có câu dịch: cứ để máy dịch, hoặc chọn “Tôi đã có bản dịch” rồi dán vào.")); return out; }
+  if (!s.given) out.push(h("button", { class: "btn primary", onclick: () => { s.given = true; saveSoon(); draw(); } }, "Dùng bản dịch này, không dịch lại"));
+  if (r.missing.length) out.push(h("p", { class: "hint" }, `Lời chưa có câu dịch: ${r.missing.slice(0, 12).join(", ")}${r.missing.length > 12 ? "…" : ""}. Bạn điền ở bước 5, hoặc bấm “Dịch lại” ở đó để máy dịch riêng những lời này.`));
+  out.push(h("details", { open: !r.ready }, h("summary", {}, "Xem máy ghép từng lời thế nào"), h("table", { class: "tn-pairs" },
+    ...r.lines.map((x, i) => h("tr", { class: x.spoken ? "" : "bad" }, h("td", {}, String(i + 1)), h("td", {}, x.speaker), h("td", {}, x.original || "—"), h("td", {}, x.spoken || "(chưa có)"))))));
+  return out;
+}
+async function checkTranslation() {
+  const mine = project;
+  if (!mine?.text.trim()) { toast("Nhập nội dung ở bước 1 trước", "err"); return; }
+  const s = mine.settings;
+  const r = await postJson("/v1/toon/bilingual", { text: mine.text, translation: s.given ? s.translation ?? "" : "", language: s.language }).catch((e) => { toast(e.message, "err"); return null; });
+  if (!r || project !== mine) return;
+  ui.pairs = r;
+  ui.found?.replaceChildren(...foundView());
+}
+
 function writeStep() {
   const s = project.settings;
   const ready = project.text.trim().length > 0;
-  return step(4, "AI viết và dịch", ready,
-    h("div", { class: "row wrap" }, h("button", { class: "btn primary cv-go", disabled: Boolean(running) || !ready, onclick: write }, written() ? "🔁 Viết lại" : s.language === "vi" ? "✍️ Viết kịch bản" : `✍️ Viết và dịch sang tiếng ${lang(s.language).name}`),
-      h("span", { class: "hint" }, "Chưa vẽ hay dựng gì. Bạn xem và sửa ở bước 5 trước.")),
+  return step(4, own() ? "Ghép kịch bản" : "AI viết và dịch", ready,
+    h("div", { class: "row wrap" }, h("button", { class: "btn primary cv-go", disabled: Boolean(running) || !ready, onclick: write }, own() ? (written() ? "🔁 Ghép lại từ bản dịch của tôi" : "📋 Dùng bản dịch của tôi") : written() ? "🔁 Viết lại" : s.language === "vi" ? "✍️ Viết kịch bản" : `✍️ Viết và dịch sang tiếng ${lang(s.language).name}`),
+      h("span", { class: "hint" }, own() ? "Không dịch, không sửa chữ nào của bạn. Chỉ mất vài giây." : "Chưa vẽ hay dựng gì. Bạn xem và sửa ở bước 5 trước.")),
     progressBar("write"),
     outdated() && !running ? h("p", { class: "rv-flag" }, "Bạn đã đổi nội dung hoặc lựa chọn ở trên: kịch bản bên dưới là bản cũ, hãy viết lại.") : "");
 }
@@ -295,6 +364,13 @@ function lineRow(line, i) {
 }
 
 // Vật được nhắc tới trong lời này: hiện trong tay ai hoặc ở đằng xa, kèm cảnh cận và tên gọi.
+// Danh sách dài lặp ở mỗi lời: chỉ dựng đủ khi người dùng sắp mở, trang có trăm lời vẫn nhẹ.
+function lazySelect(list, value, onchange) {
+  const el = select(list.filter(([v]) => v === value), value, onchange);
+  const fill = () => { if (el.options.length < list.length) { el.replaceChildren(...list.map(([v, t]) => h("option", { value: v }, t))); el.value = value; } };
+  for (const e of ["pointerdown", "focus", "keydown"]) el.addEventListener(e, fill);
+  return el;
+}
 const THING_PLACES = [["near", "Trong tay người nói"], ["there", "Ở chỗ người nghe"], ["far", "Ở đằng xa, người nói chỉ tay"], ["said", "Chỉ hiện cận cảnh"]];
 function thingRow(line) {
   const now = line.thing;
@@ -302,8 +378,9 @@ function thingRow(line) {
   const other = project.script.characters.find((c) => c.name !== line.speaker && !c.offscreen)?.name ?? "";
   const put = (base, place) => ({ ...base, place, holder: place === "near" ? line.speaker : place === "there" ? other : "", new: true, point: place === "there" || place === "far" });
   const photos = library.filter((m) => m.kind === "photo");
-  const pick = select([["", "Không có vật nào"], ...options.library.things.map((t) => [t.id, t.name]), ...photos.map((m) => [`@${m.name}`, `Ảnh: ${m.name.slice(0, 30)}`])], now ? now.key || `@${now.picture}` : "",
-    (v) => set(!v ? null : put(v.startsWith("@") ? { key: "", picture: v.slice(1), name: "" } : { key: v, picture: "" }, now?.place ?? "near")));
+  const all = [["", "Không có vật nào"], ...options.library.things.map((t) => [t.id, t.name]), ...photos.map((m) => [`@${m.name}`, `Ảnh: ${m.name.slice(0, 30)}`])];
+  const current = now ? now.key || `@${now.picture}` : "";
+  const pick = lazySelect(all, current, (v) => set(!v ? null : put(v.startsWith("@") ? { key: "", picture: v.slice(1), name: "" } : { key: v, picture: "" }, now?.place ?? "near")));
   const image = now ? h("img", { class: "tn-thing", src: now.key ? `/v1/toon/things/${now.key}.png` : `/v1/media/${encodeURIComponent(now.picture)}/raw`, alt: "" }) : "";
   const title = now && !now.key ? h("input", { type: "text", placeholder: "Tên gọi hiện dưới ảnh", oninput: (e) => { now.name = e.target.value; line.thing_set = true; saveSoon(); } }) : "";
   if (title) title.value = now.name ?? "";
@@ -398,13 +475,13 @@ function cardRow(card, i) {
 }
 
 function drawGate() {
-  if (!ui.gate) return;
+  if (!ui.gate || !written()) return; // ô xác nhận có thể còn sót từ dự án vừa mở trước đó
   const waiting = stale();
   const ok = confirmed();
   const doubtful = project.script.lines.filter((x) => (x.check ?? []).length && !x.seen).length;
   ui.gate.replaceChildren(
     waiting ? h("button", { class: "btn", disabled: Boolean(running), onclick: () => launch("translate") }, `🔁 Dịch lại câu đã sửa (${waiting})`) : "",
-    h("button", { class: ok ? "btn cv-go" : "btn primary cv-go", disabled: Boolean(running) || ok || waiting > 0 || doubtful > 0 || outdated(), onclick: () => { project.confirmed = fingerprint(project.script); saveSoon(); draw(); document.getElementById("tn-6")?.scrollIntoView({ behavior: "smooth" }); } }, ok ? "✓ Đã xác nhận" : "✅ Tôi đã đọc, xác nhận kịch bản"),
+    h("button", { class: ok ? "btn cv-go" : "btn primary cv-go", disabled: Boolean(running) || ok || waiting > 0 || doubtful > 0 || outdated(), onclick: () => { project.confirmed = fingerprint(project.script); ui.unfold = true; saveSoon(); draw(); document.getElementById("tn-6")?.scrollIntoView({ behavior: "smooth" }); } }, ok ? "✓ Đã xác nhận" : "✅ Tôi đã đọc, xác nhận kịch bản"),
     h("span", { class: "hint" }, ok ? "Sửa chữ hay hành động nào thì phải xác nhận lại." : waiting ? "Dịch lại câu đã sửa rồi mới xác nhận được." : doubtful ? `Còn ${doubtful} lời máy không chắc (dấu ⚠): xem từng lời, bấm “Tôi đã xem” hoặc sửa lại.` : "Video chỉ được tạo sau khi bạn xác nhận."));
   for (const b of page?.querySelectorAll("[data-make]") ?? []) b.disabled = Boolean(running) || !ok;
 }
@@ -415,11 +492,12 @@ function reviewStep() {
   ui.gate = h("div", { class: "row wrap tn-gate" });
   const found = script.source_language && script.source_language !== "vi" ? ` · nội dung gốc: ${lang(script.source_language).name}` : "";
   return step(5, "Kiểm tra và xác nhận", true,
-    h("p", {}, h("strong", {}, script.title || "Chưa có tên"), script.title_translated && script.translated ? ` · ${script.title_translated}` : "", h("span", { class: "hint" }, ` · ${script.lines.length} lời · ${script.engine === "chatgpt" ? "ChatGPT viết" : "mô hình trên máy viết"}${found}`)),
+    h("p", {}, h("strong", {}, script.title || "Chưa có tên"), script.title_translated && script.translated ? ` · ${script.title_translated}` : "", h("span", { class: "hint" }, ` · ${script.lines.length} lời · ${script.given ? "bản dịch của bạn" : script.engine === "chatgpt" ? "ChatGPT viết" : "mô hình trên máy viết"}${found}`)),
     ...(script.notes ?? []).map((n) => h("p", { class: "rv-flag" }, n)),
-    script.translated ? h("p", { class: "hint" }, "“Dịch ngược” là nghĩa tiếng Việt của đúng câu sẽ được đọc, để bạn kiểm được cả khi không biết thứ tiếng đó.") : "",
+    script.translated && !script.given ? h("p", { class: "hint" }, "“Dịch ngược” là nghĩa tiếng Việt của đúng câu sẽ được đọc, để bạn kiểm được cả khi không biết thứ tiếng đó.") : "",
     namesBox(),
-    h("div", { class: "tn-lines" }, ...script.lines.map(lineRow)),
+    confirmed() && !ui.unfold ? h("div", { class: "row wrap" }, h("p", { class: "hint" }, `${script.lines.length} lời đã xác nhận.`), h("button", { class: "btn", onclick: () => { ui.unfold = true; draw(); } }, "Xem và sửa từng lời"))
+      : h("div", { class: "tn-lines" }, ...script.lines.map(lineRow)),
     (script.cards ?? []).length ? h("details", { open: true }, h("summary", {}, `Bảng minh họa (${script.cards.length})`), ...script.cards.map(cardRow)) : "",
     h("details", {}, h("summary", {}, `Bối cảnh (${(script.places ?? []).length})`), ...(script.places ?? []).map(placeRow)),
     progressBar("translate"), ui.gate);
@@ -556,14 +634,19 @@ function makeStep() {
       h("button", { class: "btn primary cv-go", "data-make": "1", disabled: Boolean(running) || !ok || !count, onclick: () => launch("make") }, count > 1 ? `🎬 Tạo ${count} video` : "🎬 Tạo video"),
       h("button", { class: "btn", "data-make": "1", disabled: Boolean(running) || !ok || !count, onclick: () => launch("draft") }, "Xem nháp trước"),
       h("span", { class: "hint" }, !ok ? "Xác nhận kịch bản ở bước 5 trước." : !count ? "Chọn ít nhất một khung hình." : "Bản nháp nhỏ và ít khung hình hơn. Giọng, tranh đã làm được dùng lại cho bản chính.")),
-    progressBar("make", "draft"));
+    running && ["make", "draft"].includes(running.step) ? h("p", { class: "hint" }, "Tiến độ và video đã xong nằm ở phần Kết quả, đầu trang.") : "");
 }
 
+// Đã có video hay đang làm: kết quả nằm trên đầu, không phải cuộn qua cả kịch bản dài.
+const hasResults = () => Object.keys(results()).length > 0 || (running && ["make", "draft"].includes(running.step));
+
 function resultCard(aspect) {
-  const out = project.export.outputs?.[aspect];
+  const out = results()[aspect];
   const making = running && ["make", "draft"].includes(running.step);
+  const older = out && making && out.pid !== running.pid && project.export.wanted?.includes(aspect);
   const card = h("div", { class: "tn-result" }, h("strong", {}, FRAME_NAMES[aspect]),
     !out ? h("p", { class: "hint" }, making ? "Đang làm, xong sẽ hiện ở đây." : "Chưa dựng được khung này. Bấm Tạo video để thử lại.") : h("div", {},
+      older ? h("p", { class: "hint" }, "Bản trước. Bản mới đang được làm.") : "",
       out.draft ? h("p", { class: "rv-flag" }, "Đây là bản nháp.") : "",
       h("video", { src: artifactUrl(out.video), controls: true, playsinline: true, preload: "metadata", class: "rd-result" }),
       h("div", { class: "row wrap" },
@@ -576,10 +659,12 @@ function resultCard(aspect) {
 
 function resultStep() {
   const out = project.export;
-  if (out.video && !out.outputs) out.outputs = { [project.settings.aspect]: { video: out.video, subtitle: out.subtitle, draft: out.draft } }; // dự án làm từ bản cũ
-  const list = FRAMES.filter((a) => out.outputs?.[a] || out.wanted?.includes(a));
+const have = results();
+  const list = FRAMES.filter((a) => have[a] || out.wanted?.includes(a));
   if (!list.length) return step(8, "Kết quả", false, h("p", { class: "hint" }, "Video sẽ hiện ở đây."));
   return step(8, "Kết quả", true,
+    progressBar("make", "draft"),
+    !running && !confirmed() && written() ? h("p", { class: "hint" }, "Kịch bản đã đổi sau khi tạo video này. Muốn có bản mới thì xác nhận lại ở bước 5.") : "",
     h("div", { class: "tn-results" }, ...list.map(resultCard)),
     (out.images ?? []).length ? h("details", {}, h("summary", {}, "Giữ lại bối cảnh cho video sau"), h("div", { class: "tn-grid" }, ...out.images.map((id) => h("figure", { class: "tn-act" }, h("img", { src: artifactUrl(id), alt: "", loading: "lazy" }), h("figcaption", {}, h("button", { class: "btn", onclick: async () => {
       try { const blob = await (await fetch(artifactUrl(id))).blob(); const label = `${(project.script.places?.[0]?.name || project.title).replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 36)}-${id.slice(-4)}`; await api(`/v1/media/${encodeURIComponent(`canh-${label}.png`)}`, { method: "PUT", body: blob }); library = await api("/v1/media"); toast("Đã lưu vào thư viện bối cảnh"); } catch (e) { toast(e.message, "err"); }
@@ -587,7 +672,7 @@ function resultStep() {
 }
 
 function rail() {
-  const at = project.export.video ? 8 : confirmed() ? 7 : written() && !outdated() ? 5 : project.text.trim() ? 4 : 1;
+  const at = Object.keys(results()).length && !running ? 9 : hasResults() ? 8 : confirmed() ? 7 : written() && !outdated() ? 5 : project.text.trim() ? 4 : 1;
   return h("ol", { class: "tn-rail" }, ...STEPS.map((name, i) => h("li", { class: i + 1 < at ? "done" : i + 1 === at ? "now" : "" }, h("a", { href: `#tn-${i + 1}`, onclick: (e) => { e.preventDefault(); document.getElementById(`tn-${i + 1}`)?.scrollIntoView({ behavior: "smooth" }); } }, h("b", {}, String(i + 1)), h("span", {}, name)))));
 }
 
@@ -600,25 +685,49 @@ async function findThings() {
 }
 
 async function open(id) {
-  running = null;
   ui.message = "";
-  const base = fresh();
-  const data = await api(`/v1/toons/${id}`);
-  project = { ...base, ...data, settings: { ...base.settings, ...data.settings } };
-  await findThings();
-  const [name, pid] = Object.entries(project.jobs)[0] ?? [];
-  if (name) follow(name, pid, id); else draw();
+  ui.unfold = false;
+  ui.pairs = null;
+  if (runs.has(id)) project = runs.get(id).mine; // đang theo dõi: dùng đúng bản đang được cập nhật
+  else {
+    const base = fresh();
+    const data = await api(`/v1/toons/${id}`);
+    project = { ...base, ...data, settings: { ...base.settings, ...data.settings } };
+    await findThings();
+    resume(project);
+  }
+  draw();
+  if (Object.keys(results()).length) window.scrollTo(0, 0);
+}
+// Việc giao từ lần mở trước (đóng trình duyệt, tắt máy): theo dõi tiếp, xong rồi thì cất kết quả luôn.
+function resume(mine) {
+  const [name, pid] = Object.entries(mine.jobs ?? {})[0] ?? [];
+  if (name) follow(name, pid, mine);
 }
 
+const stateOf = (p) => { // trạng thái thật của một dự án trong danh sách
+  const run = runs.get(p.id);
+  if (run) return `⏳ ${STEP_NAMES[run.step].toLowerCase()} ${run.percent}%`;
+  return p.done ? "✅ đã có video" : p.lines ? "📝 đã có kịch bản, chưa tạo video" : "chưa viết kịch bản";
+};
 async function drawList() {
+  clearTimeout(ui.listTimer);
   const found = await api("/v1/toons").catch(() => []);
+  if (project || tab !== "projects") return;
+  for (const p of found) {
+    if (!Object.keys(p.jobs ?? {}).length || runs.has(p.id)) continue;
+    const base = fresh();
+    const data = await api(`/v1/toons/${p.id}`).catch(() => null);
+    if (data) resume({ ...base, ...data, settings: { ...base.settings, ...data.settings } });
+  }
   if (project) return;
   ui.body.replaceChildren(
-    h("div", { class: "row" }, h("button", { class: "btn primary cv-go", onclick: () => { project = fresh(); ui.message = ""; draw(); } }, "➕ Video mới")),
+    h("div", { class: "row" }, h("button", { class: "btn primary cv-go", onclick: () => { project = fresh(); ui.message = ""; ui.pairs = null; ui.unfold = false; draw(); } }, "➕ Video mới")),
     found.length ? h("div", { class: "panel" }, ...found.map((p) => h("div", { class: "row between tn-item" },
-      h("span", {}, `${ICONS[p.form] ?? "🎬"} `, h("strong", {}, p.title), h("span", { class: "hint" }, p.done ? " · đã có video" : "")),
-      h("span", {}, h("button", { class: "btn", onclick: () => open(p.id).catch((e) => toast(e.message, "err")) }, "Mở"), " ",
+      h("span", {}, `${ICONS[p.form] ?? "🎬"} `, h("strong", {}, p.title), h("span", { class: "hint" }, ` · ${stateOf(p)}`)),
+      h("span", {}, h("button", { class: "btn", onclick: () => open(p.id).catch((e) => toast(e.message, "err")) }, p.done ? "Xem" : "Mở"), " ",
         h("button", { class: "btn", onclick: async () => { if (confirm(`Xóa dự án “${p.title}”? Video đã dựng vẫn còn trong thư mục kết quả.`)) { await api(`/v1/toons/${p.id}`, { method: "DELETE" }); drawList(); } } }, "Xóa"))))) : h("p", { class: "empty" }, "Chưa có video nào. Bấm “Video mới” để bắt đầu."));
+  if (runs.size) ui.listTimer = setTimeout(() => { if (!project && tab === "projects") drawList(); }, 3000);
 }
 
 let pending = null;
@@ -643,6 +752,7 @@ function drawTabs() {
 
 function draw() {
   if (!page) return;
+  running = project ? runs.get(project.id) ?? null : null;
   drawTabs();
   if (project && tab === "projects") fillModels();
   ui.tabs.hidden = Boolean(project) && tab === "projects";
@@ -654,8 +764,8 @@ function draw() {
   if (!project) { ui.status.textContent = ""; drawList(); return; }
   const scroll = window.scrollY;
   ui.body.replaceChildren(
-    h("div", { class: "row" }, h("button", { class: "btn", onclick: async () => { await save(); project = null; running = null; draw(); } }, "← Danh sách video")),
-    rail(), contentStep(), formStep(), languageStep(), writeStep(), reviewStep(), lookStep(), makeStep(), resultStep());
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: async () => { await save(); project = null; draw(); } }, "← Danh sách video")),
+    rail(), ...(hasResults() ? [resultStep()] : []), contentStep(), formStep(), languageStep(), writeStep(), reviewStep(), lookStep(), makeStep(), ...(hasResults() ? [] : [resultStep()]));
   ui.status.textContent = ui.message ?? "";
   drawGate();
   window.scrollTo(0, scroll);
@@ -672,9 +782,18 @@ function build() {
     ui.tabs, ui.body, h("div", { class: "rv-status" }, ui.status));
 }
 
-export async function render(root) {
+export async function render(root, ctx = {}) {
   [options, library, savedCast] = await Promise.all([api("/v1/toon/options"), api("/v1/media"), listCast()]);
   page ??= build();
   root.replaceChildren(page);
-  if (!running) draw();
+  if (ctx.arg) { // mở thẳng một dự án từ màn Công việc: #toon/<mã>
+    history.replaceState(null, "", "#toon");
+    tab = "projects";
+    if (project?.id !== ctx.arg) {
+      await save();
+      project = null;
+      await open(ctx.arg).catch(() => toast("Dự án này đã bị xóa", "err"));
+    }
+  }
+  draw();
 }

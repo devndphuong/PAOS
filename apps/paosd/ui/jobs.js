@@ -35,7 +35,8 @@ export async function showJob(pid, onReuse) {
     h("table", {}, ...rows),
     h("div", { class: "row" },
       d.folder && d.files.length ? h("button", { class: "btn", onclick: () => postJson("/v1/open-folder", { target: "artifacts", artifact_id: d.files[d.files.length - 1].artifact_id }).catch((e) => toast(e.message, "err")) }, "📂 Mở thư mục") : h("span"),
-      h("button", { class: "btn primary", onclick: () => { close(); onReuse(d); } }, "↻ Sửa & chạy lại")));
+      d.toon ? h("a", { class: "btn primary", href: `#toon/${d.toon}`, onclick: close }, "🎭 Mở trong Hoạt hình kể chuyện")
+        : h("button", { class: "btn primary", onclick: () => { close(); onReuse(d); } }, "↻ Sửa & chạy lại")));
   document.body.append(dialog);
   dialog.showModal();
 }

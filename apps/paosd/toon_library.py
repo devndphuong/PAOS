@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from agents.dialogue import native, things, writer
+from agents.dialogue import bilingual, native, things, writer
 from agents.dialogue.actions import ACTS, PROPS
 from agents.dialogue.director import CAMERAS
 from providers import media_common as mc
@@ -67,6 +67,14 @@ class Line(BaseModel):
 
 class Spoken(BaseModel):
     lines: list[Line] = Field(max_length=200)
+
+
+class Bilingual(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=60_000)
+    translation: str = Field(default="", max_length=60_000)
+    language: str = Field(pattern="^(en|ja|ko|zh)$")
 
 
 class Names(BaseModel):
@@ -178,6 +186,11 @@ def _register_pictures(app: FastAPI) -> None:
             raise HTTPException(status_code=404, detail="Chưa có hình của vật này")
         data = await asyncio.to_thread(_thing_picture, key)
         return Response(data, media_type="image/png")
+
+    @app.post("/v1/toon/bilingual")
+    def check_translation(body: Bilingual) -> dict[str, Any]:
+        """Trong nội dung đã có bản dịch chưa, ghép được bao nhiêu lời, thiếu lời nào."""
+        return bilingual.pair(body.text, body.language, body.translation)
 
     @app.post("/v1/toon/names")
     def names(body: Names) -> dict[str, str]:

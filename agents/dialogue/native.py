@@ -138,3 +138,35 @@ def leftover(text: str, names: list[str]) -> list[str]:
     """Tên nhân vật vẫn còn viết bằng chữ Latin trong câu dịch."""
     words = [w for n in names for w in re.findall(rf"[{_LETTER}]+", n) if w.lower() not in _CALLED]
     return [w for w in dict.fromkeys(words) if apply(text, {w: "\0"}) != text]
+
+
+_WOMEN = frozenset(
+    "an chi dung hà hân hằng hạnh hiền hoa hồng hương huyền lan linh loan ly mai my nga ngân ngọc nhi "
+    "nhung phương quỳnh thảo thu thủy trâm trang uyên vân vy yến na yuki sakura hana hanako aoi yui rin "
+    "naomi emi mika miki ayumi mary anna lisa emma lucy alice".split()
+)
+
+
+def gender(name: str) -> str:
+    """Giới tính hay gặp của tên; tên lạ hoặc họ (Tanaka) thì rỗng."""
+    word = name.rsplit(maxsplit=1)[-1].lower() if name.split() else ""
+    if word in _WOMEN:
+        return "female"
+    return "male" if word in _EXACT and word not in _SURNAMES else ""
+
+
+_SURNAMES = frozenset(
+    entry.split()[0].lower()
+    for entry in re.split(r"[|\n]", _JAPANESE.partition("|Yuki")[0])
+    if entry.strip()
+)
+
+
+def genders(names: list[str]) -> dict[str, str]:
+    """Tên chưa rõ giới (Tanaka) thì lấy giới đang ít người hơn, cho dễ phân biệt."""
+    out = {n: gender(n) for n in names}
+    for name in names:
+        if not out[name]:
+            men, women = (list(out.values()).count(x) for x in ("male", "female"))
+            out[name] = "male" if men <= women else "female"
+    return out

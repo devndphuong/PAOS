@@ -6,6 +6,7 @@ người nói chỉ tay về phía đó. Hàm thuần theo thời gian như mọ
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import Any
 
 import skia
@@ -159,11 +160,28 @@ class Showing:
         soft = skia.Paint(Color=0xFF6B5D4A, AntiAlias=True)
         c.drawString(meaning, x - small.measureText(meaning) / 2, y + 130 * unit, small, soft)
 
-    def bubble(self, c: Any, thing: dict[str, Any], age: float, size: tuple[int, int]) -> None:
+    @staticmethod
+    def clear_spot(heads: list[float], w: float, r: float) -> float:
+        """Chỗ trống đủ rộng giữa các gương mặt, gần giữa khung nhất; chật thì chỗ rộng nhất."""
+        edges = [-r, *sorted(x for x in heads if 0 < x < w), w + r]
+        gaps = [(b - a, (a + b) / 2) for a, b in pairwise(edges)]
+        wide = [g for g in gaps if g[0] >= r * 3.4] or [max(gaps)]
+        x = min(wide, key=lambda g: abs(g[1] - w / 2))[1]
+        return min(max(x, r * 1.2), w - r * 1.2)
+
+    def bubble(
+        self,
+        c: Any,
+        thing: dict[str, Any],
+        age: float,
+        size: tuple[int, int],
+        heads: list[float],
+    ) -> None:
         """Phong cách 3D: vật hiện trong khung tròn phía trên vì hình phẳng không đứng cạnh được."""
         w, h = size
-        r = min(w, h) * 0.13 * (ease_back(min(1.0, age / 0.28)) if age < 0.28 else 1.0)
-        x, y = w * 0.5, r * 1.25
+        full = min(w, h) * 0.13
+        r = full * (ease_back(min(1.0, age / 0.28)) if age < 0.28 else 1.0)
+        x, y = self.clear_spot(heads, w, full), full * 1.25
         c.drawCircle(x, y, r, skia.Paint(Color=0xF2FFFFFF, AntiAlias=True))
         edge = skia.Paint(Color=0xFF221B1B, AntiAlias=True, Style=skia.Paint.kStroke_Style,
                           StrokeWidth=r * 0.035)  # fmt: skip

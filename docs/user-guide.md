@@ -146,6 +146,13 @@ flowchart LR
   F --> G[Video và file phụ đề]
 ```
 
+**Đã có bản dịch (ADR-0060)**: ở bước 3, chọn ngôn ngữ rồi bấm **📋 Tôi đã có bản dịch** và dán câu dịch vào ô bên dưới,
+mỗi lời một dòng, cùng thứ tự với bước 1. Nếu ở bước 1 đã có cả hai thứ tiếng thì để trống ô đó. **🔍 Kiểm tra bản dịch**
+cho biết ghép được bao nhiêu lời, thiếu lời nào. Máy không dịch và không sửa chữ nào của bạn.
+
+**Rời đi lúc máy đang làm**: cứ về danh sách, mở video khác hay tải lại trang. Danh sách hiện phần trăm, xong thì video
+nằm đúng dự án của nó, ở đầu trang.
+
 **Vật trong hình (ADR-0059)**: ở bước 5, dưới mỗi lời có ô "Vật trong hình". Máy tự nhận "đây là quyển sách", "kia là
 cái túi" và cho vật đó hiện trong tay người nói hoặc ở đằng xa, kèm cảnh cận có tên gọi. Bạn đổi được vật, chỗ đứng,
 hoặc bấm "＋ Ảnh của tôi" với món máy chưa có hình.

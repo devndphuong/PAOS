@@ -9,6 +9,7 @@ from typing import Any
 
 from agents.dialogue import (
     actions,
+    bilingual,
     casting,
     director,
     interpreter,
@@ -84,6 +85,8 @@ class Scribe:
             raise AgentError(
                 ErrorCode.INVALID_INPUT, "Chưa có nội dung", hint="Nhập nội dung trước đã"
             )
+        if self._settings.get("given") and self.language != "vi":
+            return self._from_given(text)
         found = detect(text)
         if self.form_key == DEFAULT_FORM:
             script, written = await self._from_dialogue(text, found), found
@@ -109,6 +112,64 @@ class Scribe:
             "form": self.form_key,
             "translated": bool(target),
         }
+
+    def _from_given(self, text: str) -> dict[str, Any]:
+        """Người dùng đã có bản dịch: ghép lời, chọn vai, giọng. Không gọi AI, không sửa chữ."""
+        found = bilingual.pair(text, self.language, str(self._settings.get("translation") or ""))
+        if not found["done"]:
+            raise AgentError(
+                ErrorCode.INVALID_INPUT,
+                found["reason"],
+                hint="Dán bản dịch vào ô ở bước 3, hoặc chọn để máy dịch",
+            )
+        lines = [
+            {"n": i, "speaker": x["speaker"], "original": x["original"] or x["spoken"], "note": ""}
+            for i, x in enumerate(found["lines"], 1)
+        ]
+        self._check_size(lines)
+        both = len(found["bare"]) < len(lines)
+        speakers = list(dict.fromkeys(x["speaker"] for x in lines if x["speaker"]))
+        people = [{"name": n, "gender": g} for n, g in native.genders(speakers).items()]
+        said = " ".join(x["original"] for x in lines)
+        data = {"characters": people, "places": bilingual.place_of(said), "title": ""}
+        script = {**writer.build_cast(lines, data, self.theme), "lines": lines, "cards": []}
+        writer.apply_lines(lines, {}, "", [])
+        writer.second_guess(lines)
+        for line, given in zip(lines, found["lines"], strict=True):
+            line |= {"spoken": given["spoken"], "translated": given["spoken"], "back": "",
+                     "subtitle": given["spoken"], "check": [], "act": None}  # fmt: skip
+            if not given["spoken"]:
+                line["stale"] = True  # bấm "Dịch lại" thì máy chỉ dịch đúng những lời này
+        script["title"] = " ".join(lines[0]["original"].split())[:60]
+        if both:
+            things.fill(lines)
+        casting.cast_voices(script["characters"], self.language, self.form)
+        if not found["ready"]:
+            self.notes.append(found["reason"])
+        return script | {
+            "source": text,
+            "source_language": "vi" if both else self.language,
+            "script_language": "vi" if both else self.language,
+            "language": self.language,
+            "form": self.form_key,
+            "translated": both,
+            "given": True,
+        }
+
+    @staticmethod
+    def _check_size(lines: list[dict[str, Any]]) -> None:
+        if len(lines) > parse.MAX_LINES:
+            raise AgentError(
+                ErrorCode.INVALID_INPUT,
+                f"Hội thoại có {len(lines)} lời, tối đa {parse.MAX_LINES}",
+                hint="Chia thành nhiều video",
+            )
+        if len({x["speaker"] for x in lines if x["speaker"]}) > writer.MAX_CAST:
+            raise AgentError(
+                ErrorCode.INVALID_INPUT,
+                f"Tối đa {writer.MAX_CAST} nhân vật trong một video",
+                hint="Bớt nhân vật hoặc chia thành nhiều video",
+            )
 
     async def retranslate(self, script: dict[str, Any]) -> dict[str, Any]:
         """Dịch lại đúng những lời người dùng vừa sửa bản gốc, không đụng lời khác."""
@@ -138,18 +199,7 @@ class Scribe:
             raise AgentError(
                 ErrorCode.INVALID_INPUT, "Chưa có hội thoại", hint="Nhập ít nhất một câu thoại"
             )
-        if len(lines) > parse.MAX_LINES:
-            raise AgentError(
-                ErrorCode.INVALID_INPUT,
-                f"Hội thoại có {len(lines)} lời, tối đa {parse.MAX_LINES}",
-                hint="Chia thành nhiều video",
-            )
-        if len({x["speaker"] for x in lines if x["speaker"]}) > writer.MAX_CAST:
-            raise AgentError(
-                ErrorCode.INVALID_INPUT,
-                f"Tối đa {writer.MAX_CAST} nhân vật trong một video",
-                hint="Bớt nhân vật hoặc chia thành nhiều video",
-            )
+        self._check_size(lines)
         await self._progress(2.0, "Đang hiểu hội thoại và lập hồ sơ nhân vật")
         if self._outside():
             data = await self._ask(

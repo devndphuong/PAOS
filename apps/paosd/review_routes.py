@@ -103,6 +103,10 @@ def _summary(data: dict[str, Any]) -> dict[str, Any]:
     }
     if "script" in data:
         out["form"] = (data.get("settings") or {}).get("form")
+        made = data.get("export") or {}
+        out["done"] = bool(made.get("video") or made.get("outputs"))
+        out["jobs"] = data.get("jobs") or {}
+        out["lines"] = len(data["script"].get("lines") or [])
     if "series" in data:
         out.update(volume=data.get("volume"), volume_title=data.get("volume_title", ""))
     return out

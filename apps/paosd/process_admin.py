@@ -90,14 +90,16 @@ class ProcessAdmin:
 
         spec_json, error_json = await self._store.read(_select)
         spec = json.loads(spec_json or "{}")
+        project = (spec.get("toon") or {}).get("project") or {}
         files = await self._files(row.process_id)
         dirs = self._job_dirs(row, files)
         return {
             "pid": row.pid,
             "name": row.name,
             "state": row.state,
-            "text": spec.get("text") or spec.get("topic") or "",
+            "text": spec.get("text") or spec.get("topic") or project.get("text") or "",
             "media": [Path(str(m)).name for m in spec.get("media") or []],
+            "toon": str(project.get("id") or ""),
             "folder": str(dirs[0]) if dirs else "",
             "error": json.loads(error_json) if error_json else None,
             "files": files,

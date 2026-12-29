@@ -1125,3 +1125,25 @@ người), không dùng để dạy được.
 **Đo.** Ví dụ 18 lời của người dùng: ba khung hình 49 giây xong trong 282 giây, khung đầu có sau 134 giây.
 
 **Giới hạn.** Vật ngoài 68 món thì phải đưa ảnh. Mỗi lời một vật. Chỉ tra được khi lời gốc là tiếng Việt.
+
+## ADR-0060 — Dùng bản dịch của người dùng, và kết quả luôn về đúng dự án
+
+**Bối cảnh.** Người dùng tạo video xong thì không thấy các bước hoàn thành, mở lại thì báo lỗi. Người dùng cũng hay
+có sẵn bản dịch mà không biết điền vào đâu, trong khi máy dịch 72 lời mất hơn 10 phút.
+
+**Nguyên nhân lỗi (đã tái hiện).** Phần theo dõi việc ghi kết quả vào dự án *đang mở*, không phải dự án của việc đó.
+Về danh sách hay mở video khác lúc máy đang làm thì kết quả bị mất hoặc báo "Cannot read properties of null". Thêm
+hai lỗi cùng loại: ô xác nhận còn sót từ dự án mở trước, và việc đã bị xóa thì chờ mãi.
+
+**Quyết định.**
+- Mỗi việc giữ tham chiếu tới dự án của nó; nhiều việc theo dõi cùng lúc; rời đi hay tải lại trang vẫn cất đúng chỗ.
+  Danh sách hiện trạng thái thật. Video cũ chỉ bị thay khi có bản mới.
+- Có video thì phần Kết quả nằm đầu trang, mọi bước xanh, các lời đã xác nhận được gấp lại.
+- Việc hoạt hình xem từ màn Công việc thì mở lại đúng dự án, thay cho "Sửa & chạy lại" vốn chỉ hợp với video thường.
+- Bước 3 có lựa chọn "Để máy dịch" hoặc "Tôi đã có bản dịch" (`agents/dialogue/bilingual.py`). Nhận bản dịch dán
+  riêng, xen kẽ từng dòng, hoặc chung một dòng. Mã ghép lời, không gọi AI, không sửa chữ nào. Thiếu hay thừa thì
+  nói rõ; lời thiếu phải điền, hoặc để máy dịch riêng lời đó, rồi mới xác nhận được.
+- Phong cách 3D: khung tròn hiện vật nằm ở khoảng trống giữa các gương mặt, không che người đứng giữa.
+
+**Giới hạn.** Bản dịch ghép theo thứ tự dòng, máy không kiểm nghĩa có khớp. Vai, giọng, bối cảnh do mã đoán từ tên và
+từ khóa, người dùng đổi ở bước 6. Chỉ dùng với hình thức Hội thoại.

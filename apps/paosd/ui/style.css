@@ -353,6 +353,14 @@ a.card:hover { border-color: var(--accent); }
 .tn-act small { color: var(--dim); }
 .tn-face { display: grid; place-items: center; width: 104px; aspect-ratio: 32 / 38; overflow: hidden; border-radius: 12px; background: linear-gradient(170deg, #b9ccd8, #8fa9bb); color: #24323c; font-size: 13px; }
 .tn-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tn-given { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.tn-given textarea { width: 100%; }
+.tn-found { flex-basis: 100%; }
+.tn-ok { color: #3fbf7f; font-weight: 600; }
+.tn-pairs { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 6px; }
+.tn-pairs td { padding: 5px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+.tn-pairs .bad td { color: #e0a030; }
+.tn-line { content-visibility: auto; contain-intrinsic-size: auto 260px; }
 .tn-frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; align-items: start; margin: 10px 0 14px; }
 .tn-frame { border: 2px solid var(--line); border-radius: 12px; padding: 12px; background: var(--surface); }
 .tn-frame.on { border-color: var(--accent); }

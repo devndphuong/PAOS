@@ -65,3 +65,10 @@ def test_a_progress_file_being_read_does_not_break_the_video(
 
     monkeypatch.setattr(Path, "replace", busy)
     produce._note("proc_x", done=1, total=2)
+
+
+def test_the_bubble_stays_off_every_face() -> None:
+    for heads in ([500.0, 960.0, 1500.0], [600.0, 1300.0], [960.0], []):
+        x = Showing.clear_spot(heads, 1920, 140)
+        assert all(abs(x - head) > 200 for head in heads)
+        assert 160 <= x <= 1760
