@@ -1059,6 +1059,31 @@ tuổi, giới và phụ kiện nhất, không trùng mặt khi còn mẫu; ngư
 **Giới hạn.** Mỗi người chỉ có góc chính diện và một bộ đồ. `sheet.py` ghi sẵn vị trí nét mặt của đúng bảng này;
 bảng khác phải đo lại. Kiểu 2D chưa có động tác ôm, thay bằng vỗ vai.
 
+## ADR-0057 — Viết và dịch trên máy nhanh hơn, chữ video dọc, vẽ lại thân nhân vật (2026-12-29)
+
+**Bối cảnh.** Người dùng thấy dịch rất chậm và muốn nhanh gấp 100 lần. Đo việc thật của họ: viết một truyện mất
+1.126 giây, vì mô hình phải viết lại cả bài ba lần. Họ cũng thấy chữ trên video dọc to, đậm và nhân vật thô.
+
+**Quyết định.**
+- Khuôn viết gọn cho mô hình trên máy (`quick.py`): mỗi phần của mạch là một ô bắt buộc nên không thể thiếu hay
+  sai thứ tự; ô "ai nói" chỉ nhận đúng tên đã chốt; ngoại hình, cử chỉ, ai lên hình do mã lo.
+- Viết truyện dùng Qwen3.5 4B nếu máy có; hội thoại có sẵn vẫn dùng bản 3B.
+- Dịch "Nhanh" (mặc định): bản 1.8B dịch cả đoạn 8 lời một lượt, dịch ngược một lượt; câu bị nghi mới dịch lại
+  riêng. "Kỹ": bản 7B từng lời. Nút "Dịch kỹ câu này" dùng bản 7B cho riêng một câu.
+- Video dọc: chữ nhỏ hơn khoảng 20%, nét thường thay nét đậm, cách đọc ngả xám. Video ngang gần như giữ nguyên.
+- Thân nhân vật vẽ sẵn vẽ lại (`drawn_body.py`): tay chân thon, bàn tay có ngón, vai liền áo, bóng vải mềm.
+
+**Đo trên máy người dùng, chỉ dùng CPU:**
+
+| Việc | Trước | Sau |
+|---|---|---|
+| Viết truyện tiếng Việt | 1.126 giây | 125 giây |
+| Hội thoại 6 lời, hiểu và dịch sang tiếng Hàn | 330 giây (dịch kỹ, có dùng card) | 103 giây (dịch nhanh) |
+| Viết lại khi không đổi gì | chưa đo | 0,9 giây |
+
+**Giới hạn.** Không đạt 100 lần cho nội dung mới: CPU này viết được khoảng 8–17 từ mỗi giây. Dịch nhanh kém dịch
+kỹ, nhất là xưng hô và câu nói lửng.
+
 ## ADR-0058 — Không đưa mô hình ngôn ngữ lên card bằng Vulkan nữa (2026-12-29)
 
 **Sự cố.** Máy người dùng (Dell G3, GTX 1050 4 GB, driver 552.12) sập màn hình xanh bốn lần trong ngày: 16:12,
@@ -1072,3 +1097,4 @@ minh được là an toàn. Chưa phân tích tệp dump nên chưa biết lỗi
 **Quyết định.** Gỡ hẳn: máy dịch chỉ chạy CPU và bị giấu card (`CUDA_VISIBLE_DEVICES=-1`, `--device none`, bỏ
 `GGML_BACKEND_PATH`); bộ nối Ollama lại chỉ lùi về CPU như trước ADR-0055. Có test canh. Khâu vẽ nền dùng CUDA
 qua PyTorch không đổi: nó chạy lâu nay không gây sập.
+Card dưới 6 GB thì PAOS cũng yêu cầu Ollama chạy CPU ngay từ đầu, không thử card rồi mới lùi.

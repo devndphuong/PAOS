@@ -150,9 +150,10 @@ flowchart LR
 mở "Đổi ngoại hình" để bấm chọn người khác trong 10 người. Đưa bảng nhân vật vào máy:
 `python -m providers.local_toon.sheet anh.png`.
 
-**Dịch trên máy (ADR-0055)**: chọn "AI trên máy" ở bước 3. Chữ không rời máy và không có hạn mức. Lời nào máy không
-chắc có dấu ⚠: đọc dòng "Dịch ngược", rồi bấm "Tôi đã xem, câu này đúng", sửa tay, hoặc "Dịch cách khác". Còn câu
-chưa xem thì chưa xác nhận được. Cài máy dịch: `python -m providers.local_translate.install`.
+**Dịch trên máy (ADR-0055, 0057)**: chọn "AI trên máy" ở bước 3. Chữ không rời máy và không có hạn mức. "Cách dịch"
+có *Nhanh* (hợp làm nháp) và *Kỹ* (đúng hơn, khoảng 20 giây mỗi lời). Lời nào máy không chắc có dấu ⚠: đọc dòng
+"Dịch ngược", rồi bấm "Tôi đã xem, câu này đúng", sửa tay, hoặc "Dịch kỹ câu này". Còn câu chưa xem thì chưa xác
+nhận được. Cài máy dịch: `python -m providers.local_translate.install`.
 
 **Thư viện** (các thẻ ở đầu màn hình): *Nhân vật* để tạo và lưu người dùng lại nhiều lần; *Hành động* để xem
 nhân vật làm được gì; *Bối cảnh* để giữ tranh nền hoặc thêm ảnh của bạn.
