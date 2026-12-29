@@ -415,12 +415,20 @@ _BODY = {
 }  # fmt: skip
 
 
+# cảm xúc mạnh thì câu chữ phải nói rõ; mô hình nhỏ hay gán bừa
+_STRONG = ("angry", "sad", "cry", "scared", "loving", "laugh")
+
+
 def second_guess(lines: list[dict[str, Any]]) -> None:
     """Mô hình nhỏ hay chọn 'happy' và 'talk' cho mọi câu: sửa ở chỗ câu chữ nói rõ điều khác."""
     last = ""
     for line in lines:
         low = f"{line['original'].lower()} "
         clear = guess(line)
+        if line["emotion"] in _STRONG and clear != line["emotion"]:
+            line["emotion"] = clear if clear != "neutral" else ("happy" if "!" in low else clear)
+        if line.get("act") and not actions.likely(line["act"], f"{low} {line.get('note') or ''}"):
+            line["act"] = None
         if clear in ("laugh", "cry", "sad", "angry", "worried") and line["emotion"] in (
             "happy",
             "neutral",

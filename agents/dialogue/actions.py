@@ -65,7 +65,25 @@ _ALIASES = {
     "dance": "jump", "climb": "walk_to", "drive": "walk_away", "eat": "hold", "drink": "hold",
     "read": "hold", "write": "hold", "knock": "open_door",
 }  # fmt: skip
+# lời nói có những chữ này thì hành động mới hợp lý; dùng để lọc lựa chọn của mô hình nhỏ
+_CUES = {
+    "walk_in": "vào|về rồi|đến rồi|tới rồi", "walk_to": "lại đây|đến gần|qua đây",
+    "walk_away": "đi đây|đi trước|tạm biệt|về đây|đi nhé", "run_in": "chạy|kịp|về rồi",
+    "run_to": "chạy|chờ|đợi", "run_away": "chạy|trốn", "step_back": "sợ|tránh|lùi",
+    "jump": "yeah|hoan hô|tuyệt|đậu rồi|thắng", "sit": "ngồi", "stand": "đứng", "lie": "nằm|ngủ",
+    "crouch": "cúi|nhặt|dưới đất", "hold": "này|đây|cầm", "pick_up": "nhặt|lấy|rơi",
+    "put_down": "đặt|để đây|để đó", "give": "tặng|cho|này|đưa|cầm lấy|gửi", "open_door": "mở cửa|cửa",
+    "close_door": "đóng cửa|cửa", "shake_hands": "bắt tay|hợp tác|rất vui được",
+    "hug": "ôm|thương|nhớ", "pat": "cố lên|không sao|giỏi|vất vả",
+}  # fmt: skip
 _FLAT_INSTEAD = {"lie": "sit", "hug": "pat"}
+
+
+def likely(raw: Any, said: str) -> bool:
+    """Lời nói (kèm chú thích diễn xuất) có gợi tới hành động này không."""
+    name = str((raw or {}).get("action") or "")
+    cue = _CUES.get(name)
+    return bool(cue and re.search(rf"(?<!\w)(?:{cue})(?!\w)", said.lower()))
 
 
 def _plain(text: str) -> str:

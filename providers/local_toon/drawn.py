@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import json
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import skia
@@ -68,19 +69,32 @@ MODELS: dict[str, Model] = {
 }  # fmt: skip
 
 
-@functools.cache
+@functools.lru_cache(maxsize=2)
+def _read(path: str, _changed: int) -> dict[str, Any]:
+    return dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
 def _marks() -> dict[str, Any]:
+    """Vị trí nét mặt; bảng vừa tách lại thì đọc bản mới, không phải khởi động lại."""
     path = sheet.folder() / "cast.json"
-    return dict(json.loads(path.read_text(encoding="utf-8"))) if path.is_file() else {}
+    return _read(str(path), path.stat().st_mtime_ns) if path.is_file() else {}
 
 
 def ready() -> bool:
     return set(MODELS) <= set(_marks())
 
 
-@functools.cache
+@functools.lru_cache(maxsize=64)
+def _load(path: str, _changed: int) -> Any:
+    return skia.Image.open(path).withDefaultMipmaps()
+
+
 def _picture(name: str) -> Any:
-    return skia.Image.open(str(sheet.folder() / f"{name}.png")).withDefaultMipmaps()
+    return _load(str(sheet.folder() / f"{name}.png"), _version())
+
+
+def _version() -> int:
+    return (sheet.folder() / "cast.json").stat().st_mtime_ns
 
 
 def choose(person: dict[str, Any], used: list[str]) -> str:

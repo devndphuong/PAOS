@@ -143,6 +143,8 @@ def check(line: dict[str, Any], names: list[str]) -> list[str]:
     lost = values(original) - values(back)
     # số có thể được đọc thành chữ trong bản dịch ngược theo cách khác; còn chữ số thì tính là đủ
     lost = {v for v in lost if _show(v) not in back and str(int(v)) not in re.sub(r"\D", " ", back)}
+    if re.search(r"chiều|tối|đêm", back):  # 17 giờ và 5 giờ chiều là một
+        lost = {v for v in lost if not (12 < v <= 24 and v - 12 in values(back))}  # noqa: PLR2004
     if lost:
         out.append(f"Số {', '.join(_show(v) for v in sorted(lost))} không thấy trong bản dịch")
     extra = values(back) - values(original)

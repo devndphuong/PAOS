@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agents.dialogue import audit, terms
+from agents.dialogue import audit, terms, writer
 from agents.dialogue.interpreter import Interpreter, background
 
 _MONEY = "Doanh thu 1.250 triệu đồng, tăng 12,5%"
@@ -115,3 +115,25 @@ def test_the_background_says_who_speaks_to_whom() -> None:
     text = background({"speaker": "Ken", "original": "Dạ"}, _SCRIPT, before)
     assert "bà ngoại của Ken" in text
     assert text.endswith("This is spoken by Ken to Bà.")
+
+
+def test_afternoon_hours_are_the_same_time() -> None:
+    line = {"original": "Em hứa sẽ nộp trước 17 giờ thứ Sáu."}
+    assert audit.check({**line, "back": "Tôi hứa sẽ nộp trước 5 giờ chiều thứ Sáu."}, []) == []
+    assert "17" in audit.check({**line, "back": "Tôi hứa sẽ nộp trước 6 giờ chiều."}, [])[0]
+
+
+def test_a_small_models_random_acting_is_toned_down() -> None:
+    def line(original: str, emotion: str, action: str) -> dict[str, Any]:
+        act = {"character": "Lan", "action": action, "target": "", "prop": ""}
+        return {"original": original, "emotion": emotion, "listener": "neutral",
+                "action": "talk", "act": act}  # fmt: skip
+
+    lines = [
+        line("Em hứa sẽ nộp trước thứ Sáu.", "angry", "sit"),
+        line("Mời anh ngồi ạ.", "happy", "sit"),
+        line("Tôi tức lắm rồi!", "angry", "stand"),
+    ]
+    writer.second_guess(lines)
+    assert [x["emotion"] for x in lines] == ["neutral", "happy", "angry"]
+    assert [bool(x["act"]) for x in lines] == [False, True, False]

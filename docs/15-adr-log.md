@@ -1013,3 +1013,49 @@ cài bị sập khi dùng CUDA trên GTX 1050 nên chạy CPU; thử với Vulka
 cấu hình máy người dùng. Từ điển có thể đọc sai chữ Hán nhiều âm.
 
 **Cài đặt.** Chạy lại `python -m providers.local_voice.polyglot` để có từ điển tiếng Nhật (20 MB).
+
+## ADR-0055 — Dịch trên máy bằng Hy-MT3, thay ChatGPT (2026-12-29)
+
+**Bối cảnh.** ChatGPT miễn phí hết lượt giữa chừng; mô hình 3B trên máy dịch sai nhiều. Người dùng muốn một AI
+khác, miễn phí, dịch đúng ngữ cảnh và ngữ pháp.
+
+**Đã chấm trên máy người dùng** (18 lời hội thoại có bẫy: xưng hô, thành ngữ, số tiền, thứ trong tuần):
+
+| Mô hình | Giấy phép | Kết quả |
+|---|---|---|
+| Qwen3.5 4B | Apache-2.0 | Loại: "thứ Sáu" thành thứ Bảy, sai số tiền, chép nhầm câu kế tiếp |
+| Hy-MT3 1.8B | Apache-2.0 | Khá, 40 từ/giây trên card; còn sai đồ vật, thành ngữ |
+| Hy-MT3 7B | Apache-2.0 | Tự nhiên, đúng vai vế; khoảng 5 từ/giây bằng CPU |
+
+**Quyết định.**
+- Capability mới `text.translate@1`, provider `local.hy-mt3`. Bản 7B dịch, bản 1.8B dịch ngược để kiểm.
+- Chạy thẳng `llama-server` đi kèm Ollama vì phải ép ngữ pháp: bản 7B hay bỏ byte cuối của chữ Hán.
+- Những thứ có đúng một đáp án thì mã làm, không giao cho AI: số tiền lớn, thứ trong tuần, món và đồ vật Việt
+  Nam là thuật ngữ bắt buộc; thành ngữ đổi thành câu nói thẳng trước khi dịch (`terms.py`).
+- Câu dịch bị đối chiếu số, ngày, tên, và phần từ mang nghĩa còn lại sau khi dịch ngược. Chưa đạt thì xin cách
+  dịch khác, tối đa 4 lần, giữ bản ít lỗi nhất. Câu còn nghi có dấu ⚠ và khóa nút xác nhận tới khi được xem.
+- Ollama trên GTX 1050 sập với CUDA: PAOS tự bật một Ollama riêng chạy Vulkan (`providers/ollama/gpu.py`),
+  không đổi cài đặt của người dùng.
+
+**Phương án bị loại.** AI làm giám khảo so nghĩa (Qwen3.5 4B bỏ lọt 6 trên 7 câu sai). Gemini API gói miễn phí
+(dùng nội dung để cải thiện sản phẩm, cần khóa API). Chia bản 7B lên card 4 GB (không nhanh hơn, card bị ngắt).
+
+**Giới hạn.** Không AI nào bảo đảm đúng 100%. Phép so nghĩa bắt được 5 trên 7 câu sai trong bộ thử nhỏ, nên vẫn
+cần người đọc lại câu dịch ngược. Lời đầu tiên có thể mất tới hai phút vì phải nạp mô hình. Viết truyện từ ý
+tưởng vẫn dùng mô hình 3B.
+
+**Cài đặt.** `python -m providers.local_translate.install` (6,5 GB; `--light` 1,35 GB).
+
+## ADR-0056 — Nhân vật vẽ sẵn từ bảng nhân vật của người dùng (2026-12-29)
+
+**Bối cảnh.** Người dùng đưa một ảnh 10 nhân vật và muốn nhân vật trong video có tạo hình đó.
+
+**Quyết định.** Phong cách mới `drawn`: đầu, tóc, gương mặt lấy từ chính ảnh; mắt, mày, miệng được tách ra để
+cử động; thân vẽ bằng nét cùng kiểu, đúng bộ đồ, có khớp nên đi, chạy, ngồi, đưa đồ được. Máy chọn người hợp
+tuổi, giới và phụ kiện nhất, không trùng mặt khi còn mẫu; người dùng đổi được ở bước 6.
+
+**Hình không nằm trong kho mã** vì kho công khai và ảnh là của người dùng: `sheet.py` tách ảnh vào
+`<ai>/avatars/drawn/`. Chưa có hình thì phong cách này không hiện.
+
+**Giới hạn.** Mỗi người chỉ có góc chính diện và một bộ đồ. `sheet.py` ghi sẵn vị trí nét mặt của đúng bảng này;
+bảng khác phải đo lại. Kiểu 2D chưa có động tác ôm, thay bằng vỗ vai.
