@@ -25,7 +25,7 @@ from providers.local_toon.stage3d import make_stage
 _ROOT = Path(__file__).resolve().parents[2]
 _SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 _WORKERS = 3
-_ENGINE = "7"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
+_ENGINE = "11"  # đổi khi mã vẽ đổi để cảnh cũ trong cache không bị dùng lại
 FPS = 30
 
 
@@ -53,7 +53,7 @@ def _delivered(ffmpeg: str, line: dict[str, Any], work: Path) -> Any:
     return audio.load_audio(ffmpeg, source)
 
 
-def score_line(line: dict[str, Any], samples: Any, rate: int) -> None:
+def score_line(line: dict[str, Any], samples: Any, rate: int, language: str = "vi") -> None:
     """Gắn khẩu hình, chỗ nhấn và mốc từng từ của phụ đề, tất cả đo từ chính tiếng của câu."""
     level = lipsync.envelope(samples, rate)
     length = len(samples) / rate
@@ -65,10 +65,13 @@ def score_line(line: dict[str, Any], samples: Any, rate: int) -> None:
     words: list[dict[str, Any]] = []
     chunks: list[list[dict[str, Any]]] = []
     at = 0.0
-    for text, seconds in zip(parts, cues, strict=True):
-        said = lipsync.words_on_voice(text, level, at, at + seconds * scale)
+    sounds = line.pop("sounds", None) or []
+    if len(sounds) != len(parts):
+        sounds = [None] * len(parts)
+    for text, seconds, spoken in zip(parts, cues, sounds, strict=True):
+        said = lipsync.words_on_voice(text, level, at, at + seconds * scale, language, spoken)
         words += said
-        chunks += lipsync.phrases(said)
+        chunks += lipsync.phrases(said, lipsync.LIMITS.get(language, 9))
         at += seconds * scale
     opening, wide = lipsync.mouth(level, words)
     stress = np.convolve(level, np.ones(13) / 13, "same")
@@ -78,7 +81,7 @@ def score_line(line: dict[str, Any], samples: Any, rate: int) -> None:
     line["chunks"] = chunks
 
 
-def _srt(lines: list[dict[str, Any]]) -> str:
+def _srt(lines: list[dict[str, Any]], second: bool = False) -> str:
     def stamp(sec: float) -> str:
         ms = max(0, round(sec * 1000))
         return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
@@ -87,7 +90,10 @@ def _srt(lines: list[dict[str, Any]]) -> str:
     for line in lines:
         for chunk in line["chunks"]:
             a, b = line["start"] + chunk[0]["start"], line["start"] + chunk[-1]["end"]
-            text = " ".join(w["w"] for w in chunk)
+            text = lipsync.joined(chunk)
+            if second and chunk is line["chunks"][0]:
+                b = line["end"] if len(line["chunks"]) == 1 else b
+                text += f"\n{line['original']}"
             rows.append(f"{len(rows) + 1}\n{stamp(a)} --> {stamp(b)}\n{text}\n")
     return "\n".join(rows)
 
@@ -110,11 +116,13 @@ def _key(job: dict[str, Any], shot: dict[str, Any]) -> str:
     until = min(scene["end"], shot["end"] + 0.5)
     lines = [x for x in job["lines"] if scene["start"] <= x["start"] < until]
     scene = {k: v for k, v in scene.items() if k != "end"}
+    cards = [c for c in job["cards"] if c["start"] < until and c["end"] > shot["start"]]
     place = next(p for p in job["places"] if p["id"] == scene["place"])
     raw = json.dumps(
         [
             _ENGINE, shot, scene, lines, place, job["characters"], job["style"], job["energy"],
-            job["width"], job["height"], job["fps"], job["subtitles"],
+            job["width"], job["height"], job["fps"], job["subtitles"], job["captions"],
+            job["language"], cards,
         ],
         sort_keys=True,
     )  # fmt: skip
@@ -188,16 +196,21 @@ def produce(payload: dict[str, Any]) -> dict[str, Any]:
         width, height = width // 2, height // 2
     work = mc.new_work_dir()
     lines = [dict(x) for x in payload["lines"]]
+    language = str(payload.get("language") or "vi")
+    captions = payload.get("captions") or {}
     voices = []
     for line in lines:
         sound = _delivered(ffmpeg, line, work)
-        score_line(line, sound, audio.SR)
+        score_line(line, sound, audio.SR, language)
         voices.append((line["start"], sound, float(line.get("gain") or 1)))
         line.pop("audio")  # đường dẫn không ảnh hưởng hình vẽ, không để nó làm hỏng cache
     job = {
         "style": payload.get("style") or "anime",
         "energy": payload.get("energy") or 1.0,
         "subtitles": payload.get("subtitles", True),
+        "captions": captions,
+        "language": language,
+        "cards": payload.get("cards") or [],
         "characters": payload["characters"],
         "places": payload["places"],
         "scenes": _with_people(payload["scenes"], lines, payload["characters"]),
@@ -220,7 +233,7 @@ def produce(payload: dict[str, Any]) -> dict[str, Any]:
         cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=900, check=True
     )
     srt = work / "hoat-hinh.srt"
-    srt.write_text(_srt(lines), encoding="utf-8")
+    srt.write_text(_srt(lines, bool(captions.get("second"))), encoding="utf-8")
     report = qc.check(ffmpeg, final, width=width, height=height, duration=total)
     if report["errors"]:
         raise RuntimeError("Video không qua kiểm tra: " + "; ".join(report["errors"]))
@@ -236,12 +249,13 @@ def _with_people(
     scenes: list[dict[str, Any]], lines: list[dict[str, Any]], cast: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """Ai có mặt ở cảnh nào, theo thứ tự cố định để không ai đổi chỗ giữa các cảnh."""
-    order = [p["name"] for p in cast]
+    order = [p["name"] for p in cast if not p.get("offscreen")]
     out = []
     for scene in scenes:
-        here = {x["speaker"] for x in lines if scene["start"] <= x["start"] < scene["end"]}
-        here |= {x.get("to") for x in lines if scene["start"] <= x["start"] < scene["end"]}
-        out.append({**scene, "people": [n for n in order if n in here] or order[:1]})
+        inside = [x for x in lines if scene["start"] <= x["start"] < scene["end"]]
+        here = {x["speaker"] for x in inside} | {x.get("to") for x in inside}
+        here |= {n for x in inside for n in x.get("shows") or []}
+        out.append({**scene, "people": [n for n in order if n in here]})
     return out
 
 

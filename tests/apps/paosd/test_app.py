@@ -671,7 +671,7 @@ async def test_ui_served_and_does_not_shadow_api(client: httpx.AsyncClient) -> N
 def test_ui_has_no_external_resources_and_no_innerhtml() -> None:
     """ADR-0017: offline (không CDN) và dữ liệu API không được chèn bằng innerHTML (XSS)."""
     ui = _REPO_ROOT / "apps" / "paosd" / "ui"
-    for path in ui.iterdir():
+    for path in (p for p in ui.rglob("*") if p.is_file() and p.suffix != ".jpg"):
         text = path.read_text(encoding="utf-8")
         assert "http://" not in text
         assert "https://" not in text

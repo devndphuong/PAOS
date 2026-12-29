@@ -10,8 +10,10 @@ from typing import Any
 import numpy as np
 import skia
 
-from providers.local_studio.gfx import Fonts, ease_in_out, load_rgb, to_skia
+from providers.local_studio.gfx import ease_in_out, load_rgb, to_skia
 from providers.local_toon.acting import Actor
+from providers.local_toon.boards import Boards
+from providers.local_toon.captions import Captions
 from providers.local_toon.looks import CLOTH, LOOKS, Look, lighter
 from providers.local_toon.rig import Rig
 
@@ -59,7 +61,6 @@ class Stage:
         self.w, self.h = int(job["width"]), int(job["height"])
         self.style = job["style"]
         self.look = LOOKS.get(self.style, LOOKS["anime"])
-        self.fonts = Fonts()
         self.job = job
         self.unit = min(self.w, self.h) / 1080
         self.colors = {p["name"]: CLOTH[p["look"]["outfit_color"]] for p in job["characters"]}
@@ -70,7 +71,10 @@ class Stage:
             else lighter(self.colors[p["name"]], 0.34)
             for p in job["characters"]
         }
-        self.rigs = {p["name"]: Rig(p, i, self.look) for i, p in enumerate(job["characters"])}
+        self.captions = Captions(job, self.tints)
+        self.boards = Boards(job)
+        seen = [p for p in job["characters"] if not p.get("offscreen")]
+        self.rigs = {p["name"]: Rig(p, i, self.look) for i, p in enumerate(seen)}
         self.scenes = [self._scene(s) for s in job["scenes"]]
         self.images: dict[tuple[str, int], Any] = {}
         self.paper = _paper(self.w, self.h) if self.style == "watercolor" else None
@@ -90,7 +94,7 @@ class Stage:
         return {**scene, "actors": actors}
 
     # --- máy quay ---------------------------------------------------------------------------
-    def camera(  # noqa: PLR0915
+    def camera(  # noqa: PLR0912, PLR0915
         self, shot: dict[str, Any], t: float
     ) -> tuple[float, float, float]:
         """(tâm x, tâm y (âm = lên), bề cao khung) tại giây t."""
@@ -116,12 +120,17 @@ class Stage:
             tall = _FRAME.get(kind, 640.0) * scale
             if ratio < 1:
                 tall = max(tall * 1.25, 330 * scale / ratio)
+            if kind == "board" and ratio < 1:  # bảng ở nửa trên, người ở nửa dưới
+                tall *= 1.35
             if wide:
                 tall = rig.top * 0.98
             cx = me.x + me.facing * tall * (0.1 if ratio > 1 else 0.03)
             if kind == "over" and len(focus) > 1:  # lấy cả vai người nghe
                 cx = me.x + (scene["actors"][focus[1]].x - me.x) * 0.34
             cy = -rig.face_height + tall * (0.06 if kind in ("close", "react") else 0.13)
+            if kind == "board":
+                cx = me.x + me.facing * tall * (0.24 * ratio if ratio >= 1 else 0.0)
+                cy -= tall * (0.0 if ratio >= 1 else 0.2)
             if kind in ("medium", "over") and len(focus) > 1:  # người cao hơn không bị cụt đầu
                 highest = max(self.rigs[n].top for n in focus)
                 cy = min(cy, max(-highest - 10 + tall / 2, cy - 110))
@@ -179,8 +188,44 @@ class Stage:
         if veil:  # nền nhạt đi để nhân vật nổi lên
             self.c.drawColor(veil)
 
+    def _view(self, shot: dict[str, Any], t: float, blur: float) -> None:
+        """Chỉ khung cảnh: máy quay lướt chậm trên tranh, bụi sáng bay cho cảnh có hơi thở."""
+        scene = self.scenes[shot["scene"]]
+        place = next(p for p in self.job["places"] if p["id"] == scene["place"])
+        image = self._backdrop(place, blur)
+        u = (t - shot["start"]) / max(0.1, shot["end"] - shot["start"])
+        zoom = {"push": 1.08 + 0.1 * u, "pull": 1.18 - 0.1 * u}.get(shot["move"], 1.14)
+        slide = {"pan": u - 0.5, "drift": 0.5 - u}.get(shot["move"], 0.0)
+        scale = max(self.w / image.width(), self.h / image.height()) * zoom
+        width, height = image.width() * scale, image.height() * scale
+        x = (self.w - width) * (0.5 + 0.85 * slide)
+        self.c.drawImageRect(
+            image, skia.Rect.MakeXYWH(x, (self.h - height) * 0.45, width, height), _SMOOTH
+        )
+        for i in range(26):
+            depth = 0.4 + 0.6 * ((i * 37) % 23) / 23
+            px = ((i * 0.618 + t * 0.012 * depth) % 1.0) * self.w
+            py = ((i * 0.377 - t * 0.02 * depth) % 1.0) * self.h
+            glow = 0.10 + 0.12 * (0.5 + 0.5 * math.sin(t * 1.3 + i))
+            mote = skia.Paint(Color=0xFFFFF3D6, AntiAlias=True, Alphaf=glow * depth)
+            mote.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 3 * self.unit))
+            self.c.drawCircle(px, py, (3 + 5 * depth) * self.unit, mote)
+
+    def _bare(self, shot: dict[str, Any], t: float) -> bool:
+        """Cảnh không có người: vẽ xong ở đây và trả True."""
+        scene = self.scenes[shot["scene"]]
+        if any(n in scene["actors"] for n in shot["focus"]) or (
+            shot["kind"] not in ("scenery", "board") and scene["actors"]
+        ):
+            return False
+        self._view(shot, t, 9.0 if shot["kind"] == "board" else 0.0)
+        self._finish(shot, t)
+        return True
+
     # --- một khung hình ---------------------------------------------------------------------
     def draw(self, shot: dict[str, Any], t: float) -> None:
+        if self._bare(shot, t):
+            return
         c = self.c
         cam = self.camera(shot, t)
         cx, cy, tall = cam
@@ -205,7 +250,7 @@ class Stage:
         speaker = shot["focus"][0] if shot["focus"] else ""
         for name in sorted(actors, key=lambda n: n == speaker):  # người nói đứng trước
             actor = actors[name]
-            alone = shot["kind"] in ("close", "react") and name != speaker
+            alone = shot["kind"] in ("close", "react", "board") and name != speaker
             if abs(actor.x - cx) < half and not alone:  # cận mặt chỉ có một người
                 self.rigs[name].draw(c, actor.pose(acted), actor.x)
         c.restore()
@@ -226,6 +271,12 @@ class Stage:
             self._halftone()
         if self.style == "cinematic":
             self._cinema()
+        if shot["kind"] == "board":
+            card = self.job["cards"][shot["card"]]
+            card = {**card, "start": min(card["start"], shot["start"] + 0.1)}
+            actors = self.scenes[shot["scene"]]["actors"]
+            me = next((actors[n] for n in shot["focus"] if n in actors), None)
+            self.boards.draw(c, card, t, float(me.facing) if me else 1.0, me is None)
         gone = 0.0
         if shot.get("transition") in ("fade", "open"):
             gone = 1 - (t - shot["start"]) / 0.45
@@ -234,7 +285,7 @@ class Stage:
         if gone > 0:
             c.drawColor((int(255 * min(1.0, gone)) << 24) | 0x0E0C12)
         if self.job.get("subtitles", True):
-            self._subtitles(t)
+            self.captions.draw(c, t, shot["kind"] == "board")
 
     def _halftone(self) -> None:
         if ("dots", 0) not in self.images:
@@ -271,42 +322,3 @@ class Stage:
             black = skia.Paint(Color=0xFF000000)
             self.c.drawRect(skia.Rect.MakeWH(self.w, bar), black)
             self.c.drawRect(skia.Rect.MakeLTRB(0, self.h - bar, self.w, self.h), black)
-
-    def _subtitles(self, t: float) -> None:
-        """Cụm chữ của câu đang nói, từ đang phát âm sáng lên đúng lúc."""
-        for line in self.job["lines"]:
-            if not line["start"] - 0.05 <= t < line["end"] + 0.12:
-                continue
-            chunk = next(
-                (x for x in line["chunks"] if t < line["start"] + x[-1]["end"] + 0.06),
-                line["chunks"][-1],
-            )
-            size = (52 if self.w >= self.h else 66) * self.unit
-            font = self.fonts.get(size, "Bold")
-            limit = self.w * 0.84
-            space = font.measureText(" ")
-            rows: list[list[tuple[str, float, float]]] = [[]]
-            x = 0.0
-            for word in chunk:
-                wide = font.measureText(word["w"])
-                if x + wide > limit and rows[-1]:
-                    rows.append([])
-                    x = 0.0
-                rows[-1].append((word["w"], x, line["start"] + word["start"]))
-                x += wide + space
-            low = {True: 0.9, False: 0.8}[self.w >= self.h]
-            base = self.h * low - (len(rows) - 1) * size * 1.3
-            tint = self.tints[line["speaker"]]
-            for r, row in enumerate(rows):
-                total = row[-1][1] + font.measureText(row[-1][0])
-                for word, at, start in row:
-                    px, py = (self.w - total) / 2 + at, base + r * size * 1.3
-                    edge = skia.Paint(
-                        Color=0xF0141019, AntiAlias=True, Style=skia.Paint.kStroke_Style,
-                        StrokeWidth=size * 0.2, StrokeJoin=skia.Paint.kRound_Join,
-                    )  # fmt: skip
-                    self.c.drawString(word, px, py, font, edge)
-                    on = t >= start - 0.02
-                    fill = skia.Paint(Color=tint if on else 0xFFFFFFFF, AntiAlias=True)
-                    self.c.drawString(word, px, py, font, fill)
-            return

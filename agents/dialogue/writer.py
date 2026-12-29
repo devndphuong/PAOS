@@ -9,7 +9,8 @@ import json
 import re
 from typing import Any
 
-from agents.dialogue.themes import LANGUAGES, theme_of
+from agents.dialogue.language import LANGUAGES, fits
+from agents.dialogue.themes import theme_of
 
 EMOTIONS = (
     "neutral", "happy", "laugh", "sad", "cry", "angry", "surprised", "worried", "shy", "thinking",
@@ -77,19 +78,22 @@ CAST_SCHEMA = _object(
 )  # fmt: skip
 
 
-def lines_schema(translate: bool) -> dict[str, Any]:
+def lines_schema(translate: bool, acting: bool = True) -> dict[str, Any]:
     fields: dict[str, Any] = {"n": {"type": "integer"}}
     if translate:
         fields |= {"translated": _TEXT, "spoken": _TEXT}
-    fields |= {
-        "emotion": _enum(EMOTIONS),
-        "action": _enum(ACTIONS),
-        "listener": _enum(EMOTIONS),
-    }
+    if acting:  # kịch bản do máy viết đã có sẵn cảm xúc và cử chỉ
+        fields |= {
+            "emotion": _enum(EMOTIONS),
+            "action": _enum(ACTIONS),
+            "listener": _enum(EMOTIONS),
+        }
     return _object(lines=_array(_object(**fields)))
 
 
-CHECK_SCHEMA = _object(fixes=_array(_object(n={"type": "integer"}, spoken=_TEXT)))
+CHECK_SCHEMA = _object(
+    rows=_array(_object(n={"type": "integer"}, back=_TEXT, wrong={"type": "boolean"}, spoken=_TEXT))
+)
 
 
 def _numbered(lines: list[dict[str, Any]]) -> str:
@@ -125,6 +129,7 @@ def cast_prompt(lines: list[dict[str, Any]], theme_key: str) -> str:
 def lines_prompt(
     lines: list[dict[str, Any]], script: dict[str, Any], language: str, theme_key: str
 ) -> str:
+    """Đề bài cho từng nhóm lời. `language` rỗng: không dịch, chỉ xét cảm xúc và cử chỉ."""
     theme = theme_of(theme_key)
     people = "\n".join(
         f"- {c['name']}: {c['role']}, {c['age_text']}, {c['personality']}, "
@@ -132,10 +137,13 @@ def lines_prompt(
         for c in script["characters"]
     )
     task = (
-        f"Với từng dòng: translated = bản dịch {LANGUAGES[language]} sát nghĩa; spoken = lời "
-        f"{LANGUAGES[language]} mà đúng nhân vật đó sẽ nói thành tiếng, tự nhiên, giữ đủ ý, độ dài "
-        "tương đương, giữ tên riêng, không chú thích. "
-        if language != "vi"
+        f"Với từng dòng: translated = bản dịch {LANGUAGES[language].name} sát nghĩa; spoken = lời "
+        f"{LANGUAGES[language].name} mà đúng nhân vật đó sẽ nói thành tiếng, tự nhiên, giữ đủ ý, "
+        "độ dài tương đương, không chú thích, số viết để đọc thành tiếng. Người Việt tự "
+        "xưng bằng bà, ông, con, em, anh, cô...: trong lời nhân vật đó là ngôi thứ nhất, phải dịch "
+        "thành 'tôi' của ngôn ngữ đích, không thành người thứ ba. "
+        f"{LANGUAGES[language].note} "
+        if language
         else "Với từng dòng: "
     )
     return (
@@ -148,11 +156,17 @@ def lines_prompt(
 
 
 def check_prompt(lines: list[dict[str, Any]], language: str) -> str:
-    rows = "\n".join(f"{x['n']}. GỐC: {x['original']}\n   DỊCH: {x['spoken']}" for x in lines)
+    rows = "\n".join(
+        f"{x['n']}. {x['speaker']}{' (người kể)' if x.get('offscreen') else ''}\n"
+        f"   GỐC: {x['original']}\n   DỊCH: {x['spoken']}"
+        for x in lines
+    )
     return (
-        f"Soát bản dịch {LANGUAGES[language]} của hội thoại:\n{rows}\n\n"
-        "Chỉ liệt kê trong fixes những "
-        "dòng sai nghĩa, thiếu ý hoặc gượng, kèm spoken đã sửa. Không có thì để rỗng."
+        f"Soát bản dịch {LANGUAGES[language].name} của hội thoại:\n{rows}\n\n"
+        "Trả đủ mọi dòng. back = dịch sát từng ý câu DỊCH về tiếng Việt, chỉ dựa vào câu DỊCH, để "
+        "người không biết tiếng đó kiểm được (kể cả khi câu DỊCH sai). wrong = true nếu câu DỊCH "
+        "sai nghĩa, thiếu ý, sai ngôi (nhân vật tự nói về mình thành người thứ ba) hoặc gượng; khi "
+        "đó spoken là câu đã sửa và back là nghĩa của câu đã sửa. Dòng đúng thì spoken để rỗng."
     )
 
 
@@ -309,16 +323,6 @@ def _places(
     return kept
 
 
-_VIETNAMESE = re.compile(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", re.I)
-
-
-def translated_ok(text: str, language: str, names: list[str]) -> bool:
-    """Bản dịch dùng được: có chữ và không còn tiếng Việt (trừ tên riêng)."""
-    for name in names:
-        text = text.replace(name, "")
-    return any(c.isalnum() for c in text) and not (language != "vi" and _VIETNAMESE.search(text))
-
-
 _CUES = (
     ("laugh", ("haha", "hihi", "hehe", "=))", "ha ha")),
     ("cry", ("hu hu", "huhu", "khóc")),
@@ -378,7 +382,9 @@ def second_guess(lines: list[dict[str, Any]]) -> None:
 def apply_lines(
     lines: list[dict[str, Any]], data: dict[str, Any], language: str, names: list[str]
 ) -> list[dict[str, Any]]:
-    """Ghép câu trả lời vào từng dòng; trả những dòng còn thiếu bản dịch dùng được."""
+    """Ghép câu trả lời vào từng dòng; trả những dòng còn thiếu bản dịch dùng được.
+
+    `language` rỗng là không dịch."""
     found = {r.get("n"): r for r in _rows(data, "lines")}
     missing = []
     for line in lines:
@@ -386,11 +392,11 @@ def apply_lines(
         line["emotion"] = _pick(got.get("emotion"), EMOTIONS, line.get("emotion") or guess(line))
         line["action"] = _pick(got.get("action"), ACTIONS, line.get("action") or "talk")
         line["listener"] = _pick(got.get("listener"), EMOTIONS, line.get("listener") or "neutral")
-        if language == "vi":  # giữ nguyên chữ người dùng, không cho máy viết lại
+        if not language:  # không dịch: giữ nguyên chữ, không cho máy viết lại
             line["translated"] = line["spoken"] = line["original"]
             continue
         spoken = " ".join(str(got.get("spoken") or got.get("translated") or "").split())
-        if translated_ok(spoken, language, names):
+        if fits(spoken, language, names):
             line["spoken"] = spoken
             line["translated"] = " ".join(str(got.get("translated") or spoken).split())
         elif not line.get("spoken"):
@@ -403,9 +409,15 @@ def apply_fixes(
 ) -> int:
     by_n = {x["n"]: x for x in lines}
     done = 0
-    for row in _rows(data, "fixes"):
+    for row in _rows(data, "rows"):
         line, spoken = by_n.get(row.get("n")), " ".join(str(row.get("spoken") or "").split())
-        if line and spoken != line["spoken"] and translated_ok(spoken, language, names):
+        if not line:
+            continue
+        better = bool(row.get("wrong")) and spoken != line["spoken"]
+        if better and fits(spoken, language, names):
             line["spoken"] = spoken
             done += 1
+        elif better and spoken:
+            continue  # câu sửa không dùng được thì nghĩa dịch ngược của nó cũng không đúng câu này
+        line["back"] = " ".join(str(row.get("back") or "").split())
     return done

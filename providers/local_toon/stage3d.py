@@ -21,10 +21,12 @@ from providers.local_toon.stage import _SMOOTH, Stage
 
 _GL_TEXTURE_2D, _GL_RGBA8 = 0x0DE1, 0x8058
 _WARMUP = 24  # khung chạy trước mỗi cảnh quay để tóc và tay vào nhịp
+_GROWN = {"child": 0.76, "teen": 0.94, "elder": 0.96}
 # cỡ cảnh -> (bề cao khung tính bằng mét, thân quay về phía bạn diễn, độ mờ nền)
 _SIZE = {
     "wide": (1.32, 40, 2.0), "two": (0.98, 40, 5.0), "medium": (0.84, 34, 7.0),
-    "over": (0.8, 58, 11.0), "close": (0.5, 24, 13.0), "react": (0.54, 26, 13.0),
+    "over": (0.8, 58, 11.0), "board": (0.86, 26, 9.0), "close": (0.5, 24, 13.0),
+    "react": (0.54, 26, 13.0),
 }  # fmt: skip
 
 
@@ -33,21 +35,24 @@ class Stage3D(Stage):
         super().__init__(job, surface.surface.getCanvas())
         self._gr = surface._gr
         self.painter = Painter(surface._gl, self.w, self.h)
-        chosen = cast3d.choose(job["characters"])
+        chosen = cast3d.choose([p for p in job["characters"] if not p.get("offscreen")])
         models: dict[str, Mesh] = {}
         self.meshes: dict[str, Mesh] = {}
         self.paint = {name: paint for name, (_f, paint) in chosen.items()}
         for name, (file, _paint) in chosen.items():
             if file not in models:
                 model = Model(cast3d.folder() / f"{file}.vrm")
-                models[file] = Mesh(surface._gl, self.painter.program, model)
+                sleeves = cast3d.has_sleeves(file)
+                models[file] = Mesh(surface._gl, self.painter.program, model, sleeves)
             self.meshes[name] = models[file]
-        self.gap = 0.8 if self.w >= self.h else 0.62
+        self.gap = 0.8 if self.w >= self.h else 0.48
+        sizes = {p["name"]: _GROWN.get(p.get("age", ""), 1.0) for p in job["characters"]}
         for scene in self.scenes:
             names = list(scene["actors"])
             first = -self.gap * (len(names) - 1) / 2
             scene["bodies"] = {
-                n: Avatar(self.meshes[n].model, first + self.gap * i) for i, n in enumerate(names)
+                n: Avatar(self.meshes[n].model, first + self.gap * i, sizes[n])
+                for i, n in enumerate(names)
             }
         self._lights: dict[str, dict[str, Any]] = {}
         self._shot: Any = None
@@ -96,14 +101,18 @@ class Stage3D(Stage):
         if kind in ("wide", "two"):
             shown = list(bodies) if kind == "wide" else focus
             xs = [bodies[n].x for n in shown]
-            tall = max(tall, (max(xs) - min(xs) + (0.95 if kind == "wide" else 0.72)) / ratio)
-            top = max(bodies[n].head_y for n in shown) + 0.24
+            margin = (0.95 if kind == "wide" else 0.72) if ratio >= 1 else 0.42
+            tall = max(tall, (max(xs) - min(xs) + margin) / ratio)
+            top = max(bodies[n].tall for n in shown) + 0.24
             x, yaw = (max(xs) + min(xs)) / 2, 0.0
         else:
-            tall *= 1.25 if ratio < 1 else 1.0
-            top = me.head_y + 0.23
+            tall *= (1.25 if ratio < 1 else 1.0) * me.size
+            top = me.tall + 0.23 * me.size
             x = me.x + side * tall * (0.11 if ratio > 1 else 0.02)
             yaw = side * math.radians(cheat * 0.45)
+            if kind == "board":
+                x, yaw = me.x + side * tall * (0.24 * ratio if ratio > 1 else 0.0), 0.0
+                top += 0.0 if ratio > 1 else tall * 0.37  # khung dọc: bảng trên, người dưới
             if kind == "over":
                 x, yaw = me.x + side * 0.1, side * math.radians(63)
         y = top - tall * (0.5 - (0.05 if kind in ("close", "react") else 0.08))
@@ -138,6 +147,8 @@ class Stage3D(Stage):
 
     # --- một khung hình ---------------------------------------------------------------------
     def draw(self, shot: dict[str, Any], t: float) -> None:
+        if self._bare(shot, t):
+            return
         scene = self.scenes[shot["scene"]]
         view = self._frame(shot, t)
         fresh = self._shot is not shot
@@ -159,7 +170,12 @@ class Stage3D(Stage):
         everyone = list(scene["bodies"])
         kind, focus = view["kind"], view["focus"]
         layers = [(everyone, 0.0)]
-        if kind in ("medium", "close", "react"):  # một người một khung, không để ai bị cắt nửa mặt
+        if kind in (
+            "medium",
+            "close",
+            "react",
+            "board",
+        ):  # một người một khung, không để ai bị cắt nửa mặt
             layers = [(focus[:1], 0.0)]
         elif kind == "over":  # vai người nghe ở tiền cảnh, mờ như ống kính thật
             layers = [(focus[:1], 0.0), (focus[1:2], 9.0 * self.unit)]

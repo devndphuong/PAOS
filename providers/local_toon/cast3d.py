@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from providers import media_common as mc
+from providers.local_toon.looks import CLOTH, HAIR
 
 
 class Extra(NamedTuple):
@@ -21,23 +22,30 @@ class Extra(NamedTuple):
     long: bool
     size: int
     young: bool = False
+    white: bool = False  # áo quần gốc màu trắng
+    sleeves: bool = False  # áo dài tay
 
 
 _HOME = "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/beta/"
 CAST = (  # thứ tự là thứ tự ưu tiên khi điểm bằng nhau
     Extra("Sendagaya_Shino", True, "black", True, 15074328),
-    Extra("Vivi", True, "brown", False, 18089136, young=True),
-    Extra("Victoria_Rubin", True, "blonde", True, 15479480),
+    Extra("Vivi", True, "brown", False, 18089136, young=True, sleeves=True),
+    Extra("Victoria_Rubin", True, "blonde", True, 15479480, sleeves=True),
     Extra("Sendagaya_Shibu", True, "black", False, 17049284),
-    Extra("HairSample_Female", True, "black", True, 17518216),
-    Extra("HairSample_Male", False, "black", False, 18481892),
+    Extra("HairSample_Female", True, "black", True, 17518216, white=True, sleeves=True),
+    Extra("HairSample_Male", False, "black", False, 18481892, white=True, sleeves=True),
     Extra("Sakurada_Fumiriya", False, "blonde", False, 19342280),
 )
-_TINT = {  # nhân với màu gốc khi hai người buộc phải chung một mẫu
-    "brown": (1.5, 1.05, 0.8), "chestnut": (1.9, 1.05, 0.75), "gray": (2.6, 2.6, 2.7),
-    "white": (3.4, 3.4, 3.5), "blonde": (1.1, 1.0, 0.8), "red": (2.2, 0.8, 0.7),
-}  # fmt: skip
 _CLOTH = ((0.72, 0.86, 1.05), (1.0, 0.8, 0.78), (0.78, 0.98, 0.8))
+
+
+def has_sleeves(file: str) -> bool:
+    return any(x.file == file and x.sleeves for x in CAST)
+
+
+def _rgb(color: int, lift: float = 0.0) -> tuple[float, ...]:
+    parts = [((color >> shift) & 255) / 255 for shift in (16, 8, 0)]
+    return tuple(round(lift + (1 - lift) * x, 3) for x in parts)
 
 
 def folder() -> Path:
@@ -67,13 +75,17 @@ def choose(people: list[dict[str, Any]]) -> dict[str, tuple[str, dict[str, Any]]
         best = max((x for x in CAST if x.female == female), key=score)
         paint: dict[str, Any] = {}
         again = used.get(best.file, 0)
-        if best.hair == "black" and look["hair_color"] in _TINT:
-            paint["hair"] = _TINT[look["hair_color"]]
-        if again:
+        dye = look["hair_color"]
+        if person["age"] == "elder" and dye not in ("gray", "white"):
+            dye = "gray"
+        if again and dye == best.hair:
+            dye = "chestnut"
+        if dye != best.hair:
+            paint["hair"] = _rgb(HAIR[dye])
+        if best.white and not again:  # áo trắng của mẫu nhuộm được đúng màu áo của vai
+            paint["cloth"] = _rgb(CLOTH.get(look.get("outfit_color") or "", CLOTH["white"]), 0.12)
+        elif again:
             paint["cloth"] = _CLOTH[(again - 1) % len(_CLOTH)]
-            paint.setdefault("hair", _TINT["brown"])
-        if person["age"] == "elder" and best.hair == "black":
-            paint["hair"] = _TINT["gray"]
         used[best.file] = again + 1
         out[person["name"]] = (best.file, paint)
     return out

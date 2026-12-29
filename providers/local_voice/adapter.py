@@ -16,7 +16,7 @@ from typing import Any
 
 from providers import keepwarm
 from providers import media_common as mc
-from providers.local_voice import install
+from providers.local_voice import install, polyglot
 from sdk.provider import (
     CallContext,
     ErrorCode,
@@ -28,6 +28,7 @@ from sdk.provider import (
 
 _MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
 _WORKER = Path(__file__).parent / "worker.py"
+_POLYGLOT = Path(__file__).parent / "polyglot_worker.py"
 
 
 def cache_dir() -> Path:
@@ -38,8 +39,9 @@ def cache_dir() -> Path:
     return path
 
 
-def line_path(text: str, voice: str, temperature: float) -> Path:
-    key = hashlib.sha256(json.dumps([text, voice, temperature]).encode("utf-8")).hexdigest()[:24]
+def line_path(text: str, voice: str, temperature: float, language: str = "") -> Path:
+    parts = [text, voice, language] if polyglot.engine_of(voice) else [text, voice, temperature]
+    key = hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()[:24]
     return cache_dir() / f"{key}.wav"
 
 
@@ -65,13 +67,15 @@ def join(parts: list[tuple[Path, str, float]], out: Path) -> tuple[float, list[d
                 speech = source.getnframes() / rate
             silence = int(pause * rate)
             target.writeframes(frames + b"\x00\x00" * silence)
-            cues.append(
-                {
-                    "text": text,
-                    "speech_sec": round(speech, 3),
-                    "duration_sec": round(speech + silence / rate, 3),
-                }
-            )
+            cue = {
+                "text": text,
+                "speech_sec": round(speech, 3),
+                "duration_sec": round(speech + silence / rate, 3),
+            }
+            sounds = path.with_suffix(".sounds.json")  # cách đọc từng chữ Hán, để khớp khẩu hình
+            if sounds.is_file():
+                cue["sounds"] = json.loads(sounds.read_text(encoding="utf-8"))
+            cues.append(cue)
             total += speech + silence / rate
     return round(total, 3), cues
 
@@ -81,11 +85,29 @@ def _run(root: Path, job: dict[str, Any]) -> None:
     spec = work / "narrate.json"
     spec.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
     env = install.environment(root, offline=True)
-    code, err = keepwarm.SPEAKER.run(
-        [str(install.venv_python(root)), str(_WORKER), "--serve"], spec, timeout=3600, env=env
-    )
+    if polyglot.engine_of(job["voice"]):
+        cmd = [str(polyglot.venv_python(root)), str(_POLYGLOT), str(polyglot.models(root))]
+        code, err = keepwarm.POLYGLOT.run(cmd, spec, timeout=3600, env=env)
+    else:
+        cmd = [str(install.venv_python(root)), str(_WORKER), "--serve"]
+        code, err = keepwarm.SPEAKER.run(cmd, spec, timeout=3600, env=env)
     if code != 0 or not all(Path(x["out"]).is_file() for x in job["lines"]):
         raise RuntimeError(f"Đọc giọng lỗi (mã {code}): {err}")
+
+
+def _check_foreign(root: Path, engine: str, language: str) -> None:
+    if language not in polyglot.LANGUAGES[engine]:
+        raise ProviderError(
+            ErrorCode.INVALID_INPUT,
+            f"Giọng này không đọc được ngôn ngữ '{language}'",
+            hint="Chọn giọng đúng ngôn ngữ",
+        )
+    if not polyglot.installed(root):
+        raise ProviderError(
+            ErrorCode.PROVIDER_DOWN,
+            "Chưa cài giọng Anh, Nhật, Hàn, Trung",
+            hint="Chạy `python -m providers.local_voice.polyglot`",
+        )
 
 
 class LocalVoiceAdapter:
@@ -110,7 +132,11 @@ class LocalVoiceAdapter:
         root = mc.ai_dir()
         known = [v[1] for v in voices(root)]
         voice = str(payload.get("voice") or "") or (known[0] if known else "")
-        if known and voice not in known:
+        language = str(payload.get("language") or "")
+        engine = polyglot.engine_of(voice)
+        if engine:
+            _check_foreign(root, engine, language)
+        elif known and voice not in known:
             raise ProviderError(
                 ErrorCode.INVALID_INPUT, f"Không có giọng '{voice}'", hint="Chọn lại giọng đọc"
             )
@@ -118,11 +144,16 @@ class LocalVoiceAdapter:
         missing = {}
         for scene in payload["scenes"]:
             for line in scene["lines"]:
-                out = line_path(line["text"], voice, temperature)
+                out = line_path(line["text"], voice, temperature, language)
                 if not out.is_file():
                     missing[str(out)] = {"text": line["text"], "out": str(out)}
         if missing:
-            job = {"voice": voice, "temperature": temperature, "lines": list(missing.values())}
+            job = {
+                "voice": voice,
+                "temperature": temperature,
+                "language": language,
+                "lines": list(missing.values()),
+            }
             try:
                 await asyncio.to_thread(_run, root, job)
             except RuntimeError as exc:
@@ -137,7 +168,7 @@ class LocalVoiceAdapter:
         for scene in payload["scenes"]:
             parts = [
                 (
-                    line_path(x["text"], voice, temperature),
+                    line_path(x["text"], voice, temperature, language),
                     x["text"],
                     float(x.get("pause") or 0.3),
                 )

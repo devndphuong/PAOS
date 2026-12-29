@@ -933,3 +933,34 @@ gần như tức thì.
 trang phục theo mẫu, không theo mô tả vai; cần card đồ họa. Đứng nói chuyện, chưa đi lại hay cầm đồ.
 
 **Cài đặt.** `python -m providers.local_illustrate.install`, `python -m providers.local_toon.cast3d`.
+
+---
+
+## ADR-0053 — Bộ kể chuyện: 10 hình thức, 5 ngôn ngữ, bắt buộc xác nhận (2026-12-29)
+
+**Bối cảnh.** Người dùng chọn nhân vật 3D và duyệt làm hết các giai đoạn còn lại của bộ kể chuyện.
+
+**Quyết định.**
+- Nâng cấp agent `dialogue`, không tạo ứng dụng hay agent mới. `forms.py` là bảng 10 hình thức: mạch kịch
+  bản, dàn vai, luật viết, giọng, nhịp, loại bảng minh họa. Thêm hình thức hay ngôn ngữ là thêm một mục.
+- Máy viết đề xuất, mã kiểm lại (`scriptwriter.problems`): thiếu phần, sai thứ tự, vai im lặng, con số không
+  có trong nội dung gốc. Sai thì viết lại tối đa hai lần; vẫn sai thì giữ và ghi rõ cho người dùng. Biểu đồ
+  có con số lạ bị bỏ hẳn.
+- Kịch bản luôn viết bằng tiếng Việt trước rồi mới dịch. Mỗi câu dịch có thêm `back` (dịch ngược) để người
+  không biết thứ tiếng đó vẫn kiểm được.
+- **Xác nhận là luật ở máy chủ, không chỉ ở giao diện**: `make` từ chối nếu `confirmed` không đúng từng chữ
+  với kịch bản (`fingerprint`). Phụ đề luôn lấy đúng `spoken`.
+- Giọng: Anh, Nhật, Hàn dùng Supertonic 3 (OpenRAIL-M); Trung dùng Kokoro v1.1-zh (Apache-2.0); chạy CPU
+  trong venv riêng `polyglot-venv`, sau cùng capability `audio.narrate@1` (thêm `language`).
+- Hình: lời kể ngoài hình, cảnh chỉ có phong cảnh, bảng minh họa hiện theo lời, phụ đề song ngữ nhiều kiểu,
+  tỉ lệ cơ thể theo tuổi, nhuộm tóc và áo theo hồ sơ vai.
+- Định tuyến: `text.assist@1` được tới provider khai `privacy: shared`, vì capability này chỉ được gọi khi
+  người dùng tự chọn ChatGPT. Lớp chặn ký ức L3 vẫn xét trước và không có ngoại lệ. Trước đó luật
+  `PRIVACY_MISMATCH` loại ChatGPT ở mọi lần gọi trong ứng dụng, nên chọn ChatGPT mà vẫn chạy mô hình trên máy.
+
+**Giới hạn.** Công tắc "dùng ChatGPT cho mọi màn" vẫn bị luật riêng tư chặn (chưa mở, chờ người dùng quyết).
+Kho 3D không có mẫu người già và chỉ có 2 mẫu nam. Nhân vật đứng nói, chưa đi lại hay cầm đồ. Chất lượng
+giọng nước ngoài mới đo cao độ, tốc độ, độ lớn; chưa có người nghe chấm. Phong cách tả thực không làm được
+trên 4 GB VRAM.
+
+**Cài đặt.** `python -m providers.local_voice.polyglot` (khoảng 1 GB trên đĩa).

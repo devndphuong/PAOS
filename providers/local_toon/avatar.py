@@ -30,8 +30,8 @@ _MOOD = {
     "angry": ("Angry", "Angry", "Angry", 0.9),
     "surprised": ("Surprised", "Surprised", "Surprised", 0.8),
     "worried": ("Sorrow", "Sorrow", "Down", 0.5), "shy": ("Fun", "Sorrow", "Fun", 0.45),
-    "thinking": ("Angry", "Surprised", "Down", 0.25), "loving": ("Fun", "Joy", "Fun", 0.7),
-    "scared": ("Surprised", "Sorrow", "Sorrow", 0.8), "neutral": ("", "Fun", "Fun", 0.2),
+    "thinking": ("", "Surprised", "Down", 0.35), "loving": ("Fun", "Joy", "Fun", 0.7),
+    "scared": ("Surprised", "Sorrow", "Sorrow", 0.8), "neutral": ("", "Joy", "Fun", 0.42),
 }  # fmt: skip
 
 
@@ -203,8 +203,8 @@ def _swing(a: Any, b: Any) -> Any:
 class Avatar:
     """Một nhân vật trên sân khấu: nhận `Pose`, cho ra ma trận xương và độ biến hình mặt."""
 
-    def __init__(self, model: Model, x: float = 0.0) -> None:
-        self.model, self.x = model, x
+    def __init__(self, model: Model, x: float = 0.0, size: float = 1.0) -> None:
+        self.model, self.x, self.size = model, x, size
         self.springs = Springs(model)
         self.morphs = model.morph_names()
         self.weights = np.zeros(len(self.morphs) + 8)
@@ -221,6 +221,7 @@ class Avatar:
             np.linalg.norm(rest[model.bone["leftHand"]] - rest[model.bone["leftLowerArm"]])
         )
         self.face_y = self.head_y + 0.075
+        self.tall = self.head_y * size  # cao tới cổ sau khi thu nhỏ, để đặt khung hình
 
     def reset(self) -> None:
         self._soft.clear()
@@ -427,6 +428,14 @@ class Avatar:
                     world[swing, :3, :3] = springs.step(swing, spot, base, world, dt)
         if fresh:
             springs.before = springs.now.copy()
+
+    def placed(self, joints: Any) -> Any:
+        """Ma trận xương để vẽ, đã thu nhỏ theo tuổi quanh chỗ đứng."""
+        if self.size == 1.0:
+            return self.world[joints]
+        shrink = np.diag([self.size, self.size, self.size, 1.0])
+        shrink[0, 3] = self.x * (1 - self.size)
+        return shrink @ self.world[joints]
 
     def at(self, bone: str) -> Any:
         return self.world[self.model.bone[bone], :3, 3]

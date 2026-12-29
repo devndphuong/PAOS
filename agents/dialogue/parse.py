@@ -11,7 +11,8 @@ _NAMED = re.compile(
 )
 _DASH = re.compile(r"^\s*[-–—•]\s*")
 _NOTE = re.compile(r"^\s*[(\[]([^)\]]{1,80})[)\]]\s*|\s*[(\[]([^)\]]{1,80})[)\]]\s*$")
-_SENTENCE = re.compile(r"[^.!?…]+(?:[.!?…]+[\"”’)]*|$)")
+# dấu chấm giữa số (1.200, 3.5) không phải hết câu
+_SENTENCE = re.compile(r".+?(?:[.!?…]+[\"”’)]*(?=\s|$)|[。！？]+[」』”]*|$)", re.S)
 MAX_LINES = 120
 
 

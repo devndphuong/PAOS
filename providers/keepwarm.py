@@ -132,3 +132,4 @@ class Warm:
 
 ARTIST = Warm(idle=180)  # Stable Diffusion, giữ khoảng 2 GB VRAM
 SPEAKER = Warm(idle=300)  # giọng đọc, chỉ dùng CPU
+POLYGLOT = Warm(idle=300)  # giọng Anh, Nhật, Hàn, Trung

@@ -1,5 +1,5 @@
-"""Dự án video review (ADR-0049) và đọc truyện (ADR-0050): một file JSON mỗi dự án trong
-`<data_dir>/reviews/` và `<data_dir>/stories/`.
+"""Dự án review (ADR-0049), đọc truyện (ADR-0050), hoạt hình (ADR-0053): một file JSON mỗi dự án
+trong `<data_dir>/reviews/`, `<data_dir>/stories/`, `<data_dir>/toons/`.
 
 Kịch bản và phân cảnh sống ở đây — nguồn duy nhất cho việc vẽ tranh và dựng video, nên đóng ứng
 dụng giữa chừng vẫn mở lại làm tiếp được."""
@@ -77,6 +77,22 @@ class StoryProject(BaseModel):
     updated: float = 0
 
 
+class ToonProject(BaseModel):
+    """Một video hoạt hình: nội dung gốc, kịch bản và đúng bản mà người dùng đã xác nhận."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[a-z0-9-]{6,40}$")
+    title: str = Field(default="", max_length=200)
+    text: str = Field(default="", max_length=60_000)
+    settings: dict[str, Any] = Field(default_factory=dict)
+    script: dict[str, Any] = Field(default_factory=dict)
+    confirmed: dict[str, Any] = Field(default_factory=dict)
+    jobs: dict[str, int] = Field(default_factory=dict)
+    export: dict[str, Any] = Field(default_factory=dict)
+    updated: float = 0
+
+
 def _summary(data: dict[str, Any]) -> dict[str, Any]:
     out = {
         "id": data.get("id"),
@@ -85,6 +101,8 @@ def _summary(data: dict[str, Any]) -> dict[str, Any]:
         "scenes": len(data.get("scenes") or []),
         "done": bool(data.get("export")),
     }
+    if "script" in data:
+        out["form"] = (data.get("settings") or {}).get("form")
     if "series" in data:
         out.update(volume=data.get("volume"), volume_title=data.get("volume_title", ""))
     return out
@@ -93,6 +111,7 @@ def _summary(data: dict[str, Any]) -> dict[str, Any]:
 def register_review_routes(app: FastAPI, data_dir: Path) -> None:
     _register(app, data_dir / "reviews", "/v1/reviews", ReviewProject)
     _register(app, data_dir / "stories", "/v1/stories", StoryProject)
+    _register(app, data_dir / "toons", "/v1/toons", ToonProject)
 
 
 def _register(app: FastAPI, root: Path, url: str, schema: type[BaseModel]) -> None:

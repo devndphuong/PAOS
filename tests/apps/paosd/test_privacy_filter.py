@@ -31,11 +31,17 @@ from typing import Any
 import aiosqlite
 import pytest
 
-from apps.paosd.router import Router
+from apps.paosd.router import _CONSENTED, Router
 from kernel.events.bus import EventBus, EventEnvelope
 from kernel.registry.registry import Registry
 from kernel.state.db import StateStore
-from sdk.provider import CallContext, Estimate, Health, ProviderError
+from sdk.provider import (
+    CallContext,
+    Estimate,
+    Health,
+    ProviderError,
+    load_provider_manifest,
+)
 
 # File KHÔNG BAO GIỜ tồn tại — EnergyEngine.check() luôn allowed=True (P-M7-2).
 # Tránh flaky theo tải CPU MÁY THẬT lúc chạy (default Router trỏ
@@ -349,3 +355,26 @@ async def test_default_contains_private_l3_false_does_not_block_cloud(
 
     assert chosen == "provider.cloud"
     assert adapter.calls == 1
+
+
+def test_only_a_consented_capability_may_reach_a_shared_provider() -> None:
+    """ADR-0053: ChatGPT chỉ nhận chữ khi người dùng chọn nó (`text.assist`), và không bao giờ
+    nhận payload mang ký ức L3 dù đã chọn."""
+    repo = Path(__file__).parents[3]
+    declared = load_provider_manifest(repo / "providers" / "chatgpt" / "provider.yaml")
+    chosen = SimpleNamespace(
+        provider_id=declared.provider_id,
+        provider_class=declared.provider_class,
+        privacy=declared.privacy,
+        enabled=True,
+    )
+    router = SimpleNamespace(_breaker_open=lambda _pid: False)
+
+    def why(consented: bool, private: bool = False) -> str | None:
+        found = Router._classify(router, [chosen], None, private, consented=consented)  # type: ignore[arg-type]
+        return found[0].reason
+
+    assert why(consented=True) is None
+    assert why(consented=False) == "PRIVACY_MISMATCH"
+    assert why(consented=True, private=True) == "PRIVACY_L3_BLOCKED"
+    assert _CONSENTED == {"text.assist"}

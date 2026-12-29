@@ -1,8 +1,8 @@
-"""Dialogue Agent — hội thoại tiếng Việt thành video hoạt hình (ADR-0051).
+"""Dialogue Agent — nội dung tiếng Việt thành video hoạt hình theo 10 hình thức (ADR-0051, 0053).
 
-`write`: phân vai, cảm xúc, dịch, bối cảnh. `make`: viết (nếu chưa có) rồi vẽ nền, đọc giọng,
-diễn và dựng. Kịch bản được lưu trước khi làm phần nặng, còn tranh, giọng và từng cảnh quay đều
-có cache, nên chạy lại sau lỗi chỉ làm tiếp phần thiếu."""
+`write`: hiểu, viết kịch bản, dịch, chọn giọng rồi DỪNG chờ người dùng xem. `translate`: dịch lại
+những lời người dùng vừa sửa. `make`: vẽ, đọc, dựng, và chỉ chạy khi đúng bản kịch bản đó đã được
+người dùng xác nhận. Tranh, giọng, từng cảnh quay đều có cache nên chạy lại chỉ làm phần thiếu."""
 
 from __future__ import annotations
 
@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from agents.dialogue import casting, director, parse, writer
-from agents.dialogue.themes import DEFAULT_STYLE, LANGUAGES, STYLES, theme_of
+from agents.dialogue.forms import form_of
+from agents.dialogue.scribe import Scribe
+from agents.dialogue.themes import DEFAULT_STYLE, STYLES, theme_of
 from sdk.agent import (
     AgentContext,
     AgentError,
@@ -28,7 +30,21 @@ from sdk.agent import (
 from sdk.provider import ErrorCode
 
 _MANIFEST_PATH = Path(__file__).parent / "manifest.yaml"
-_MODES = ("write", "make")
+_MODES = ("write", "translate", "make")
+_CAPTIONS = {
+    "look": ("karaoke", "outline", "box", "pop"),
+    "size": ("small", "medium", "large"),
+    "place": ("bottom", "lower", "top"),
+    "font": ("BeVietnamPro", "Rounded", "Serif"),
+}
+
+
+def fingerprint(script: dict[str, Any]) -> dict[str, Any]:
+    """Thứ người dùng đã xem và đồng ý. Sửa một chữ hay đổi ngôn ngữ là phải xác nhận lại."""
+    return {
+        "language": script.get("language") or "vi",
+        "lines": [[x["speaker"], x["original"], x["spoken"]] for x in script.get("lines") or []],
+    }
 
 
 class DialogueAgent:
@@ -56,12 +72,42 @@ class DialogueAgent:
         return Plan(prompt=self._mode)
 
     async def execute(self, plan: Plan) -> ExecResult:
-        script = self._project.get("script") or {}
-        if self._mode == "write" or not script.get("lines"):
-            script = await self._write()
-        if self._mode == "write":
-            return ExecResult(data=script)
-        return ExecResult(data=await self._make(copy.deepcopy(script)))
+        script = copy.deepcopy(self._project.get("script") or {})
+        if self._mode == "make":
+            return ExecResult(data=await self._make(self._approved(script)))
+        scribe = Scribe(self._ask, self._ctx.progress, lambda: self._outside, self._settings)
+        if self._mode == "translate" and script.get("lines"):
+            scribe.notes += script.get("notes") or []  # cảnh báo cũ vẫn còn giá trị
+            script = await scribe.retranslate(script)
+        else:
+            script = await scribe.write(str(self._project.get("text") or ""))
+        script |= {
+            "notes": [*self._notes, *scribe.notes],
+            "engine": "chatgpt" if self._outside else "local",
+        }
+        await self._save(script)
+        return ExecResult(data=script)
+
+    def _approved(self, script: dict[str, Any]) -> dict[str, Any]:
+        """Không có đường nào dựng video từ kịch bản người dùng chưa xác nhận."""
+        if not script.get("lines"):
+            raise AgentError(
+                ErrorCode.INVALID_INPUT, "Chưa có kịch bản", hint="Viết kịch bản và xem lại trước"
+            )
+        if self._project.get("confirmed") != fingerprint(script):
+            raise AgentError(
+                ErrorCode.INVALID_INPUT,
+                "Kịch bản chưa được bạn xác nhận",
+                hint="Xem lại từng lời rồi bấm Xác nhận",
+            )
+        if any(not str(x["spoken"]).strip() for x in script["lines"]):
+            raise AgentError(
+                ErrorCode.INVALID_INPUT, "Có lời thoại đang để trống", hint="Điền hoặc xóa lời đó"
+            )
+        for line in script["lines"]:
+            line["subtitle"] = line["spoken"]  # phụ đề luôn đúng từng chữ với tiếng nói
+        director.renumber(script)
+        return script
 
     async def review(self, result: ExecResult) -> ReviewResult:
         return ReviewResult(passed=bool(result.data), reason="" if result.data else "EMPTY_RESULT")
@@ -75,11 +121,13 @@ class DialogueAgent:
         )
 
     # --- kịch bản ---------------------------------------------------------------------------
-    async def _ask(self, prompt: str, schema: dict[str, Any], tokens: int) -> dict[str, Any]:
+    async def _ask(
+        self, prompt: str, schema: dict[str, Any], tokens: int, system: str
+    ) -> dict[str, Any]:
         """Hỏi máy viết. Người dùng chọn dịch vụ ngoài mà nó không trả lời thì dùng máy tại chỗ."""
         payload = {
             "prompt": prompt,
-            "system": writer.SYSTEM,
+            "system": system,
             "max_tokens": tokens,
             "temperature": 0.3,
             "json_schema": schema,
@@ -93,80 +141,6 @@ class DialogueAgent:
                 reason = getattr(exc, "message", "") or str(exc)
                 self._notes.append(f"Chuyển sang mô hình trên máy: {reason}")
         return writer.loads((await self._ctx.call("text.generate@1", payload))["text"])
-
-    async def _write(self) -> dict[str, Any]:
-        text = str(self._project.get("text") or "")
-        lines = parse.dialogue(text)
-        if not lines:
-            raise AgentError(
-                ErrorCode.INVALID_INPUT, "Chưa có hội thoại", hint="Nhập ít nhất một câu thoại"
-            )
-        if len(lines) > parse.MAX_LINES:
-            raise AgentError(
-                ErrorCode.INVALID_INPUT,
-                f"Hội thoại có {len(lines)} lời, tối đa {parse.MAX_LINES}",
-                hint="Chia thành nhiều video",
-            )
-        if len({x["speaker"] for x in lines if x["speaker"]}) > writer.MAX_CAST:
-            raise AgentError(
-                ErrorCode.INVALID_INPUT,
-                f"Tối đa {writer.MAX_CAST} nhân vật trong một video",
-                hint="Bớt nhân vật hoặc chia thành nhiều video",
-            )
-        theme_key = str(self._settings.get("theme") or "")
-        language = str(self._settings.get("language") or "vi")
-        if language not in LANGUAGES:
-            raise AgentError(
-                ErrorCode.INVALID_INPUT, "Chưa có giọng cho ngôn ngữ này", hint="Chọn Việt hoặc Anh"
-            )
-        await self._ctx.progress(2.0, "Đang hiểu hội thoại và lập hồ sơ nhân vật")
-        data = await self._ask(writer.cast_prompt(lines, theme_key), writer.CAST_SCHEMA, 1800)
-        script = writer.build_cast(lines, data, theme_key)
-        await self._fill_lines(lines, script, language, theme_key)
-        if not self._outside:
-            writer.second_guess(lines)
-        casting.cast_voices(script["characters"], theme_of(theme_key).energy)
-        for line in lines:
-            line["subtitle"] = line["spoken"]
-        script |= {
-            "source": text,
-            "language": language,
-            "lines": lines,
-            "notes": self._notes,
-            "engine": "chatgpt" if self._outside else "local",
-        }
-        await self._save(script)
-        return script
-
-    async def _fill_lines(
-        self, lines: list[dict[str, Any]], script: dict[str, Any], language: str, theme_key: str
-    ) -> None:
-        names = [c["name"] for c in script["characters"]]
-        schema = writer.lines_schema(language != "vi")
-        size = writer.LINES_PER_CALL if self._outside else 8
-        for start in range(0, len(lines), size):
-            batch = lines[start : start + size]
-            await self._ctx.progress(
-                5.0 + 10.0 * start / len(lines), f"Đang biên tập lời {start + 1}/{len(lines)}"
-            )
-            missing = batch
-            for _attempt in range(3):
-                prompt = writer.lines_prompt(missing, script, language, theme_key)
-                data = await self._ask(prompt, schema, 130 * len(missing) + 200)
-                missing = writer.apply_lines(missing, data, language, names)
-                if not missing:
-                    break
-            if missing:
-                raise AgentError(
-                    ErrorCode.QUALITY_BELOW_THRESHOLD,
-                    f"Chưa dịch được {len(missing)} câu, vd: {missing[0]['original'][:60]}",
-                    hint="Dùng ChatGPT để dịch, hoặc chạy lại",
-                )
-            if language != "vi" and self._outside:
-                fixes = await self._ask(
-                    writer.check_prompt(batch, language), writer.CHECK_SCHEMA, 60 * len(batch) + 200
-                )
-                writer.apply_fixes(batch, fixes, language, names)
 
     async def _save(self, script: dict[str, Any]) -> None:
         self._artifacts.append(
@@ -185,12 +159,11 @@ class DialogueAgent:
         style = style if style in STYLES else DEFAULT_STYLE
         aspect = str(settings.get("aspect") or "16:9")
         aspect = aspect if aspect in director.IMAGE_SIZES else "16:9"
-        theme = theme_of(settings.get("theme"))
+        form = form_of(script.get("form"))
+        theme = theme_of(settings.get("theme") or form.theme)
         lines = script["lines"]
         # nền dùng GPU, giọng dùng CPU: làm cùng lúc
-        await asyncio.gather(
-            self._draw_places(script["places"], style, aspect), self._read_lines(script)
-        )
+        await asyncio.gather(self._draw_places(script, style, aspect), self._read_lines(script))
         spoken = sum(x["seconds"] for x in lines)
         pace = director.pace_for(spoken, len(lines), float(settings.get("seconds") or 0))
         for line in lines:  # nhịp của video đổi cả tốc độ nói lẫn quãng nghỉ
@@ -198,7 +171,9 @@ class DialogueAgent:
             line["seconds"] = round(line["seconds"] / pace, 3)
         for i, line in enumerate(lines):
             line["to"] = director.addressee(lines, i)
-        scenes, total = director.timeline(lines, script["places"], pace * theme.pace)
+        cards = director.with_picture(script.get("cards") or [], lines, self._picture(script))
+        scenes, total = director.timeline(lines, script["places"], pace * theme.pace / form.gap)
+        cards = director.time_cards(cards, lines)
         shots = director.plan_shots(lines, scenes, len(script["characters"]))
         await self._ctx.progress(55.0, f"Đang diễn và dựng {len(shots)} cảnh quay")
         out = await self._ctx.call(
@@ -207,10 +182,13 @@ class DialogueAgent:
                 "style": style,
                 "aspect": aspect,
                 "seconds": total,
-                "energy": theme.energy,
-                "mood": "minor" if settings.get("theme") in ("horror", "history") else "major",
+                "energy": round(max(0.3, min(2.0, theme.energy * form.energy)), 3),
+                "mood": "minor" if theme.minor else "major",
                 "music": self._music(settings),
-                "subtitles": bool(settings.get("subtitles", True)),
+                "subtitles": settings.get("subtitles", True) not in (False, "none"),
+                "captions": self._captions(script),
+                "language": script.get("language") or "vi",
+                "cards": cards,
                 "preview": bool(settings.get("preview")),
                 "characters": script["characters"],
                 "places": script["places"],
@@ -220,6 +198,20 @@ class DialogueAgent:
             },
         )
         return await self._publish_video(out["video"], len(shots))
+
+    def _captions(self, script: dict[str, Any]) -> dict[str, Any]:
+        """Cách hiện phụ đề. `second` là dòng tiếng gốc bên dưới, chỉ có khi đã dịch."""
+        asked = self._settings.get("captions") or {}
+        chosen = {k: asked[k] if asked.get(k) in v else v[0] for k, v in _CAPTIONS.items()}
+        chosen["size"] = asked.get("size") if asked.get("size") in _CAPTIONS["size"] else "medium"
+        both = self._settings.get("subtitles") == "both" and bool(script.get("translated"))
+        return {**chosen, "second": both}
+
+    def _picture(self, script: dict[str, Any]) -> str:
+        """Ảnh sản phẩm người dùng đưa, chỉ dùng ở hình thức có loại bảng `image`."""
+        name = str(self._settings.get("picture") or "")
+        allowed = "image" in form_of(script.get("form")).cards
+        return self._files.get(name, "") if allowed else ""
 
     def _music(self, settings: dict[str, Any]) -> str:
         choice = str(settings.get("music") or "auto")
@@ -244,7 +236,9 @@ class DialogueAgent:
         )
         return {"duration_sec": video["duration_sec"], "shots": shots, "notes": self._notes}
 
-    async def _draw_places(self, places: list[dict[str, Any]], style: str, aspect: str) -> None:
+    async def _draw_places(self, script: dict[str, Any], style: str, aspect: str) -> None:
+        places = script["places"]
+        form_theme = form_of(script.get("form")).theme
         width, height = director.IMAGE_SIZES[aspect]
         await self._ctx.progress(16.0, f"Đang vẽ {len(places)} bối cảnh")
         try:
@@ -257,7 +251,7 @@ class DialogueAgent:
                         {
                             "id": p["id"],
                             "prompt": director.place_prompt(
-                                p, str(self._settings.get("theme")), style
+                                p, self._settings.get("theme") or form_theme, style
                             ),
                             "seed": int(p.get("seed") or 7),
                             "width": width,
@@ -277,20 +271,28 @@ class DialogueAgent:
     async def _read_lines(self, script: dict[str, Any]) -> None:
         """Mỗi nhân vật một lượt đọc bằng giọng của mình."""
         cast = script["characters"]
+        language = str(script.get("language") or "vi")
         for i, person in enumerate(cast):
             mine = [x for x in script["lines"] if x["speaker"] == person["name"]]
+            if not mine:
+                continue
             await self._ctx.progress(
                 32.0 + 22.0 * i / len(cast), f"{person['name']} đang thu giọng ({len(mine)} câu)"
             )
             for start in range(0, len(mine), 12):
-                await self._read_batch(person, mine[start : start + 12])
+                await self._read_batch(person, mine[start : start + 12], language)
 
-    async def _read_batch(self, person: dict[str, Any], batch: list[dict[str, Any]]) -> None:
+    async def _read_batch(
+        self, person: dict[str, Any], batch: list[dict[str, Any]], language: str
+    ) -> None:
         scenes = []
         for line in batch:
             parts = parse.sentences(line["spoken"])
             line["sentences"] = parts
-            texts = [casting.voiced_text(s, line["emotion"], k == 0) for k, s in enumerate(parts)]
+            texts = [
+                casting.voiced_text(s, line["emotion"], k == 0, language)
+                for k, s in enumerate(parts)
+            ]
             scenes.append(
                 {"id": f"l{line['n']}", "lines": [{"text": t, "pause": 0.12} for t in texts]}
             )
@@ -298,6 +300,7 @@ class DialogueAgent:
             "audio.narrate@1",
             {
                 "voice": person["voice"]["id"],
+                "language": language,
                 "temperature": person["voice"]["expression"],
                 "scenes": scenes,
             },
@@ -309,9 +312,12 @@ class DialogueAgent:
                 raise AgentError(
                     ErrorCode.PROVIDER_DOWN,
                     "Giọng đọc chưa sẵn sàng",
-                    hint="Chạy `python -m providers.local_voice.install`",
+                    hint="Cài giọng đọc ở màn Cài đặt",
                 )
             how = casting.delivery(person, line["emotion"])
             line |= {"audio": made["path"], **how}
             line["seconds"] = round(made["duration_sec"] / how["rate"], 3)
-            line["cues"] = [c["duration_sec"] for c in made.get("cues") or []]
+            cues = made.get("cues") or []
+            line["cues"] = [c["duration_sec"] for c in cues]
+            if cues and all(c.get("sounds") for c in cues):
+                line["sounds"] = [c["sounds"] for c in cues]

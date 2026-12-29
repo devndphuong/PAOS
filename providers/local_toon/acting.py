@@ -101,6 +101,8 @@ class Actor:
             if line["speaker"] == self.name:
                 self.lines.append(line)
                 self.beats.append({"at": line["start"] - 0.18, "emotion": line["emotion"]})
+            elif self.name in (line.get("shows") or []):
+                self._mime(line)
             elif line["speaker"] in self.others:
                 self.heard.append(line)
                 aimed = line.get("to") in ("", self.name)
@@ -110,6 +112,14 @@ class Actor:
                 if aimed or feel in ("laugh", "surprised"):
                     self.beats.append({"at": line["start"] + delay, "emotion": feel})
         self.beats.sort(key=lambda b: b["at"])
+
+    def _mime(self, line: dict[str, Any]) -> None:
+        """Lời kể ngoài hình về nhân vật này: diễn đúng việc được kể, miệng không cử động."""
+        mood = line.get("listener") or "neutral"
+        self.beats.append({"at": line["start"] + 0.1, "emotion": mood})
+        if line["shows"][0] == self.name:
+            silent: dict[str, Any] = {"open": [], "wide": [], "stress": [], "emotion": mood}
+            self.lines.append({**line, **silent})
 
     # --- từng phần --------------------------------------------------------------------------
     def _face(self, t: float) -> tuple[dict[str, float], str]:
@@ -148,6 +158,10 @@ class Actor:
             recent = [x for x in self.heard if x["start"] - 0.3 <= t]
             if recent and t < recent[-1]["end"] + 1.2:
                 target = recent[-1]["speaker"]
+        if not self.others:  # một mình trước máy quay: nói thẳng với người xem
+            glance = _noise(self.name + "g", int(t / 2.6)) > 0.8
+            turn = 0.16 * self.facing + 0.07 * math.sin(t * 0.6 + self.x)
+            return turn, (0.5 if glance else 0.0) * self.facing
         side = float(self.facing)
         if target in self.others:
             side = 1.0 if self.others[target] > self.x else -1.0

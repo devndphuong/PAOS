@@ -107,6 +107,17 @@ def _story_refs(ask: Any) -> list[str]:
     return list(dict.fromkeys(str(r) for r in refs if r))
 
 
+def _toon_refs(ask: Any) -> list[str]:
+    """Nhạc và ảnh sản phẩm mà một dự án hoạt hình trỏ tới."""
+    project = ask.get("project") if isinstance(ask, dict) else None
+    settings = project.get("settings") if isinstance(project, dict) else None
+    if not isinstance(settings, dict):
+        return []
+    music, picture = settings.get("music"), settings.get("picture")
+    refs = [picture, None if music in ("auto", "none") else music]
+    return list(dict.fromkeys(str(r) for r in refs if r))
+
+
 class MediaStore:
     def __init__(self, workspace_root: Path) -> None:
         self.root = workspace_root.resolve() / MEDIA_SUBDIR
@@ -170,6 +181,7 @@ class MediaStore:
             *_tryon_refs(spec.get("tryon")),
             *_review_refs(spec.get("review")),
             *_story_refs(spec.get("story")),
+            *_toon_refs(spec.get("toon")),
         ]
         if not wanted:
             return spec

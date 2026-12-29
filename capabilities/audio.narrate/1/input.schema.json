@@ -8,6 +8,7 @@
   "required": ["scenes"],
   "properties": {
     "voice": { "type": "string" },
+    "language": { "enum": ["vi", "en", "ja", "ko", "zh"] },
     "temperature": { "type": "number", "minimum": 0.1, "maximum": 1.5 },
     "scenes": {
       "type": "array",

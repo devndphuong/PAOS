@@ -14,6 +14,7 @@ class Theme(NamedTuple):
     light_en: str
     energy: float = 1.0  # độ mạnh của cử chỉ
     pace: float = 1.0  # >1: nhịp nhanh, quãng nghỉ ngắn
+    minor: bool = False  # nhạc nền trầm
 
 
 THEMES: dict[str, Theme] = {
@@ -53,9 +54,16 @@ THEMES: dict[str, Theme] = {
         "dark moonlight",
         0.7,
         0.85,
+        True,
     ),
     "history": Theme(
-        "Lịch sử", "trang trọng", "ancient vietnamese courtyard", "warm lantern light", 0.75, 0.92
+        "Lịch sử",
+        "trang trọng",
+        "ancient vietnamese courtyard",
+        "warm lantern light",
+        0.75,
+        0.92,
+        True,
     ),
     "kids": Theme("Trẻ em", "vui tươi, đơn giản", "colorful playground", "sunny day", 1.3),
     "science": Theme("Khoa học, khám phá", "tò mò", "science laboratory", "cool bright light"),
@@ -80,9 +88,7 @@ STYLES: dict[str, str] = {
     "watercolor": "watercolor painting background, soft washes, paper texture",
     "cinematic": "cinematic anime background, volumetric light, depth",
 }
-DEFAULT_STYLE = "anime"
-
-LANGUAGES: dict[str, str] = {"vi": "tiếng Việt", "en": "tiếng Anh"}
+DEFAULT_STYLE = "anime3d"  # người dùng đã chọn 3D (ADR-0053)
 
 
 def theme_of(key: object) -> Theme:

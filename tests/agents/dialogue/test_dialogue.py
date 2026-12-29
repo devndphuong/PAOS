@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001
 """Hội thoại thành hoạt hình (ADR-0051): giữ đúng lời, người nói, giọng riêng, cảnh quay kín."""
 
 from __future__ import annotations
@@ -9,8 +10,9 @@ from typing import Any
 
 import pytest
 
-from agents.dialogue import casting, director, parse, writer
-from agents.dialogue.agent import DialogueAgent
+from agents.dialogue import casting, director, forms, language, parse, scriptwriter, writer
+from agents.dialogue.agent import DialogueAgent, fingerprint
+from agents.dialogue.forms import FORMS
 from sdk.agent import AgentError
 
 _TEXT = (
@@ -42,7 +44,7 @@ def test_everyone_looks_and_sounds_different() -> None:
     lines = parse.dialogue("Lan: Chào!\nHoa: Chào!\nMai: Chào cả nhà!")
     data = {"characters": [_raw("lan"), _raw("Hoa"), _raw("Mai"), _raw("Người thừa")]}
     cast = writer.build_cast(lines, data, "daily")["characters"]
-    casting.cast_voices(cast)
+    casting.cast_voices(cast, "vi", FORMS["conversation"])
     assert [c["name"] for c in cast] == ["Lan", "Hoa", "Mai"]
     assert len({c["voice"]["id"] for c in cast}) == 3
     assert len({c["look"]["outfit_color"] for c in cast}) == 3
@@ -50,9 +52,9 @@ def test_everyone_looks_and_sounds_different() -> None:
 
 
 def test_vietnamese_left_in_a_translation_is_rejected() -> None:
-    assert writer.translated_ok("Minh, I got the job!", "en", ["Minh"])
-    assert writer.translated_ok("Thảo, wait!", "en", ["Thảo"])
-    assert not writer.translated_ok("Tớ đậu rồi", "en", ["Minh"])
+    assert language.fits("Minh, I got the job!", "en", ["Minh"])
+    assert language.fits("Thảo, wait!", "en", ["Thảo"])
+    assert not language.fits("Tớ đậu rồi", "en", ["Minh"])
 
 
 class _Ctx:
@@ -62,22 +64,37 @@ class _Ctx:
         self.toon: dict[str, Any] = {}
         self.saved: list[str] = []
         self.outside_down, self.art_down = outside_down, art_down
+        self.script: dict[str, Any] = {}
 
     async def progress(self, *_args: Any) -> None:
         return None
 
-    async def call(self, capability: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def call(  # noqa: PLR0911 — mỗi loại câu hỏi một câu trả lời giả
+        self, capability: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
         self.calls.append(capability)
         if capability == "text.assist@1" and self.outside_down:
             raise RuntimeError("hết lượt")
         if capability.startswith("text."):
             wanted = payload["json_schema"]["properties"]
+            if "beat" in json.dumps(wanted):
+                return {"text": json.dumps(self.script)}
             if "characters" in wanted:
                 return {
                     "text": json.dumps({"characters": [_raw("Lan"), _raw("Minh", gender="male")]})
                 }
-            if "fixes" in wanted:
-                return {"text": json.dumps({"fixes": [{"n": 1, "spoken": "Minh, I passed!"}]})}
+            if "rows" in wanted:
+                row = {
+                    "n": 1,
+                    "back": "Minh, tớ đậu rồi",
+                    "wrong": True,
+                    "spoken": "Minh, I passed!",
+                }
+                return {"text": json.dumps({"rows": [row]})}
+            if "items" in wanted:
+                return {
+                    "text": json.dumps({"items": [{"i": i, "text": f"T{i}"} for i in range(9)]})
+                }
             rows = [{"n": n, "translated": f"Line {n}", "spoken": f"Say {n}"} for n in range(1, 6)]
             return {"text": json.dumps({"lines": rows})}
         if capability == "image.illustrate@1":
@@ -108,13 +125,20 @@ class _Ctx:
         return name
 
 
-async def _run(ctx: _Ctx, mode: str = "make", text: str = _TEXT, **settings: Any) -> dict[str, Any]:
+async def _step(ctx: _Ctx, mode: str, project: dict[str, Any]) -> dict[str, Any]:
     agent = DialogueAgent()
     await agent.initialize(ctx)  # type: ignore[arg-type]
+    plan = await agent.think({"toon": {"mode": mode, "project": project}})
+    return (await agent.execute(plan)).data
+
+
+async def _run(ctx: _Ctx, mode: str = "make", text: str = _TEXT, **settings: Any) -> dict[str, Any]:
+    """`make` đi đúng đường của người dùng: viết, xác nhận, rồi mới dựng."""
     project = {"text": text, "settings": settings}
-    return (
-        await agent.execute(await agent.think({"toon": {"mode": mode, "project": project}}))
-    ).data
+    script = await _step(ctx, "write", project)
+    if mode == "write":
+        return script
+    return await _step(ctx, "make", {**project, "script": script, "confirmed": fingerprint(script)})
 
 
 async def test_vietnamese_video_says_exactly_what_was_typed() -> None:
@@ -153,7 +177,7 @@ async def test_a_missing_background_does_not_stop_the_video() -> None:
 
 
 async def test_empty_and_overcrowded_dialogues_are_refused() -> None:
-    with pytest.raises(AgentError, match="Chưa có hội thoại"):
+    with pytest.raises(AgentError, match="Chưa có nội dung"):
         await _run(_Ctx(), text="  \n ")
     with pytest.raises(AgentError, match="Tối đa 5 nhân vật"):
         await _run(_Ctx(), text="\n".join(f"Người {c}: Chào nhé" for c in "abcdef"))
@@ -185,3 +209,133 @@ def test_a_new_place_starts_a_new_scene() -> None:
     assert scenes[0]["end"] == scenes[1]["start"] <= lines[3]["start"]
     assert scenes[1]["end"] == total
     assert [s["transition"] for s in shots if "transition" in s] == ["open", "fade"]
+
+
+# --- ADR-0053: mười hình thức, năm ngôn ngữ, bắt buộc xác nhận ----------------------------------
+async def test_nothing_is_made_before_the_user_confirms_exactly_this_script() -> None:
+    ctx = _Ctx()
+    project: dict[str, Any] = {"text": _TEXT, "settings": {}}
+    with pytest.raises(AgentError, match="Chưa có kịch bản"):
+        await _step(ctx, "make", project)
+    script = await _step(ctx, "write", project)
+    ctx.calls.clear()
+    with pytest.raises(AgentError, match="chưa được bạn xác nhận"):
+        await _step(ctx, "make", {**project, "script": script})
+    agreed = fingerprint(script)
+    script["lines"][0]["spoken"] = "Câu khác"
+    with pytest.raises(AgentError, match="chưa được bạn xác nhận"):
+        await _step(ctx, "make", {**project, "script": script, "confirmed": agreed})
+    assert ctx.calls == []  # chưa xác nhận thì không vẽ, không đọc, không dựng gì
+
+
+async def test_edited_lines_are_the_ones_spoken_and_the_only_ones_retranslated() -> None:
+    ctx = _Ctx()
+    project: dict[str, Any] = {"text": _TEXT, "settings": {"language": "en", "engine": "chatgpt"}}
+    script = await _step(ctx, "write", project)
+    assert script["lines"][0]["back"] == "Minh, tớ đậu rồi"
+    script["notes"] = ["Cần bạn soát"]
+    script["lines"][1]["spoken"] = "My own words"
+    script["lines"][2] |= {"original": "Câu mới", "stale": True}
+    again = await _step(ctx, "translate", {**project, "script": script})
+    assert again["notes"] == ["Cần bạn soát"]
+    assert again["lines"][1]["spoken"] == "My own words"
+    assert again["lines"][2]["spoken"] == "Say 3"
+    assert "stale" not in again["lines"][2]
+    again["lines"].pop(0)
+    await _step(ctx, "make", {**project, "script": again, "confirmed": fingerprint(again)})
+    said = ctx.toon["lines"]
+    assert [x["n"] for x in said] == [1, 2, 3, 4]
+    assert all(x["subtitle"] == x["spoken"] for x in said)
+
+
+def test_every_form_has_its_own_structure() -> None:
+    assert len(FORMS) == 10
+    flows = [tuple(k for k, _ in f.beats) for k, f in FORMS.items() if k != "conversation"]
+    assert len(set(flows)) == 9
+    assert all(5 <= len(x) <= 6 for x in flows)
+    for form in FORMS.values():
+        low, high = forms.line_target(30, form)
+        assert len(form.beats) <= low < high
+
+
+def _news(numbers: str = "Cầu dài 320 mét.", drop: str = "") -> dict[str, Any]:
+    beats = [b[0] for b in FORMS["news"].beats if b[0] != drop]
+    line = {"speaker": "Minh Anh", "emotion": "neutral", "action": "talk", "listener": "neutral"}
+    lines = [{**line, "beat": b, "text": numbers, "shows": []} for b in beats]
+    card = {
+        "kind": "bars", "from_line": 1, "to_line": 2, "title": "Dài", "left": "", "right": "",
+        "items": [{"label": "A", "text": "m", "value": v} for v in ("320", "9")],
+    }  # fmt: skip
+    return {
+        "title": "Tin", "lines": lines, "cards": [card, {**card, "kind": "versus"}],
+        "characters": [{"name": "Minh Anh", "part": "anchor", "gender": "female"}],
+    }  # fmt: skip
+
+
+def test_made_up_numbers_missing_parts_and_wrong_charts_are_caught() -> None:
+    form, source = FORMS["news"], "Cầu dài 320 mét, vốn 1.200 tỷ."
+    good = scriptwriter.build(form, _news(), source, "office")
+    assert scriptwriter.problems(form, good, source) == []
+    assert good["cards"] == []  # một cột có số lạ thì còn một cột: không đủ thành biểu đồ
+    bad = scriptwriter.build(form, _news("Cầu dài 999 mét.", drop="lead"), source, "office")
+    found = "; ".join(scriptwriter.problems(form, bad, source))
+    assert "999" in found
+    assert "lead" in found
+    assert scriptwriter.numbers("1.200 và 1,200 và 05") == {"1200", "5"}
+
+
+async def test_a_script_that_stays_wrong_is_kept_but_flagged() -> None:
+    ctx = _Ctx()
+    ctx.script = _news("Cầu dài 999 mét.")
+    script = await _run(ctx, "write", text="Cầu dài 320 mét.", form="news")
+    assert ctx.calls.count("text.generate@1") == 3
+    assert any("999" in x for x in script["notes"])
+
+
+async def test_a_narrated_story_shows_the_people_not_the_narrator() -> None:
+    ctx = _Ctx()
+    beats = [b[0] for b in FORMS["story"].beats]
+    base = {"emotion": "neutral", "action": "none", "listener": "sad"}
+    ctx.script = {
+        "title": "T", "characters": [
+            {"name": "Người kể", "part": "narrator"},
+            {"name": "Tí", "part": "other", "age": "child"},
+        ],
+        "lines": [
+            {**base, "speaker": "Người kể" if i % 2 == 0 else "Tí", "beat": b, "text": f"Lời {b}",
+             "shows": ["Tí"] if i == 2 else []}
+            for i, b in enumerate(beats)
+        ],
+    }  # fmt: skip
+    await _run(ctx, text="Chuyện Tí đi tìm mẹ", form="story")
+    kinds = {s["kind"] for s in ctx.toon["shots"]}
+    assert "scenery" in kinds
+    assert not any("Người kể" in s["focus"] for s in ctx.toon["shots"])
+    assert len(set(ctx.voices)) == 2
+
+
+def test_language_of_the_input_and_of_the_output() -> None:
+    assert language.detect("Hôm nay trời đẹp quá") == "vi"
+    assert language.detect("What is the plan for today, and is it good?") == "en"
+    assert language.detect("今日はいい天気ですね") == "ja"
+    assert language.detect("今天天气很好") == "zh"
+    assert language.detect("오늘 날씨가 좋네요") == "ko"
+    assert not language.fits("Tớ nhớ cậu", "ja", [])
+    assert not language.fits("こんにちは", "zh", [])
+    assert language.fits("君に会いたい", "ja", [])
+
+
+@pytest.mark.parametrize("code", ["vi", "en", "ja", "ko", "zh"])
+def test_each_language_has_enough_different_voices(code: str) -> None:
+    people = [
+        {"name": n, "gender": g, "age": a, "manner": "calm"}
+        for n, g, a in (("A", "female", "adult"), ("B", "male", "adult"), ("C", "female", "elder"),
+                        ("D", "male", "teen"), ("E", "male", "child"))
+    ]  # fmt: skip
+    casting.cast_voices(people, code, FORMS["debate"])
+    assert len({p["voice"]["id"] for p in people}) == 5
+
+
+def test_numbers_are_not_cut_and_east_asian_sentences_are() -> None:
+    assert parse.sentences("Giá 1.200 đồng. Rẻ 3.5 lần!") == ["Giá 1.200 đồng.", "Rẻ 3.5 lần!"]
+    assert parse.sentences("そうだね。行こう！") == ["そうだね。", "行こう！"]

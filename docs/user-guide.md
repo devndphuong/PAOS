@@ -123,14 +123,35 @@ flowchart LR
 > Bộ tách vùng cơ thể đang dùng **không cho phép dùng thương mại** (giấy phép NVIDIA) — xem ADR-0047
 > trước khi đăng ảnh mặc thử để bán hàng.
 
+### Hoạt hình kể chuyện (ADR-0053)
+
+Màn **Hoạt hình kể chuyện** đi theo 8 bước: nhập tiếng Việt → chọn 1 trong 10 hình thức (hội thoại, kể
+chuyện, bài học, giải thích, phân tích, so sánh, tranh luận, tài liệu, bản tin, sản phẩm) → chọn ngôn ngữ
+(Việt, Anh, Nhật, Trung, Hàn) → AI viết và dịch → **bạn đọc, sửa, xác nhận** → chọn hình, giọng, phụ đề →
+tạo video → xem và tải.
+
+- Video chỉ được tạo từ đúng bản bạn đã xác nhận; sửa một chữ là phải xác nhận lại.
+- "Dịch ngược" là nghĩa tiếng Việt của đúng câu sẽ được đọc, để bạn kiểm khi không biết thứ tiếng đó.
+- Dòng màu vàng ở bước 5 là chỗ cần bạn soát, ví dụ con số không có trong nội dung bạn nhập.
+- Cài giọng Anh, Nhật, Hàn, Trung một lần: `python -m providers.local_voice.polyglot`.
+
+```mermaid
+flowchart LR
+  A[Chữ tiếng Việt] --> B[Viết theo hình thức]
+  B --> C[Dịch và dịch ngược]
+  C --> D{Bạn xác nhận?}
+  D -- sửa --> C
+  D -- đồng ý --> E[Vẽ cảnh, thu giọng]
+  E --> F[Nhân vật diễn, phụ đề, bảng minh họa]
+  F --> G[Video và file phụ đề]
+```
+
 ### Nối ChatGPT miễn phí và hội thoại thành hoạt hình (ADR-0051)
 
 **Nối ChatGPT**: Cài đặt → khung ChatGPT → Cài → Đăng nhập (trang chính thức của OpenAI mở ra, bạn tự
 đăng nhập) → Thử. Không cần thẻ, không dùng API trả tiền. Khi bạn chọn ChatGPT, nội dung bạn nhập được
 gửi tới OpenAI. Công tắc "dùng cho mọi màn" mặc định tắt. Hết lượt miễn phí thì hệ thống tự dùng mô
 hình trên máy.
-
-**Hội thoại → hoạt hình**: phần dựng đã chạy được, màn hình riêng sẽ làm sau khi bạn chấm video mẫu.
 
 **Nhân vật 3D (ADR-0052)**: ngoài 6 phong cách 2D có thêm phong cách `anime3d`, nhân vật 3D có xương, nét
 mặt, khẩu hình, tóc và váy đung đưa. Video khoảng 20 giây mất 1–2 phút; sửa một câu mất khoảng 15 giây vì

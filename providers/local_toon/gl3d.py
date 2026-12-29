@@ -33,10 +33,16 @@ _FRAGMENT = """
 uniform sampler2D main_tex; uniform sampler2D shade_tex; uniform sampler2D ball_tex;
 uniform mat4 view; uniform vec4 color; uniform vec3 shade; uniform vec3 light; uniform vec3 sun;
 uniform vec3 fill; uniform vec3 rim; uniform vec3 ink; uniform float cutoff; uniform float soft;
-uniform int kind; uniform float outline;
+uniform int kind; uniform float outline; uniform vec4 dye;
 in vec2 v_uv; in vec3 v_n; in vec3 v_p; out vec4 result;
+// nhuộm: giữ vân sáng tối của tóc gốc, thay hẳn sắc màu (nhân màu không làm tóc đen thành bạc)
+vec3 dyed(vec3 c) {
+  float l = pow(dot(c, vec3(0.3, 0.6, 0.1)), 0.5);
+  return mix(c, dye.rgb * min(1.2, 0.45 + 1.35*l), dye.a);
+}
 void main() {
   vec4 t = texture(main_tex, v_uv) * color;
+  t.rgb = dyed(t.rgb);
   if (kind == 1) { if (t.a < cutoff) discard; t.a = 1.0; }
   if (kind == 0) t.a = 1.0;
   if (outline > 0.0) {
@@ -47,7 +53,7 @@ void main() {
   vec3 vn = mat3(view)*n; vec3 e = normalize(-v_p);
   float d = dot(n, light);
   float lit = mix(smoothstep(-0.06, 0.08, d), smoothstep(-0.75, 0.15, d), soft);
-  vec3 dark = texture(shade_tex, v_uv).rgb * shade * fill;
+  vec3 dark = dyed(texture(shade_tex, v_uv).rgb * shade) * fill * mix(1.0, 0.82, dye.a);
   vec3 c = mix(dark, t.rgb * sun, lit);
   c += texture(ball_tex, vn.xy*0.49 + 0.5).rgb * 0.35 * (1.0 - soft);
   float edge = pow(1.0 - clamp(dot(vn, e), 0.0, 1.0), 3.5) * smoothstep(-0.1, 0.7, n.y*0.6 + vn.x);
@@ -60,7 +66,7 @@ void main() {
 class Mesh:
     """Dữ liệu trên GPU của một mẫu nhân vật; nhiều người dùng chung một mẫu được."""
 
-    def __init__(self, gl: Any, program: Any, model: Model) -> None:
+    def __init__(self, gl: Any, program: Any, model: Model, sleeves: bool = False) -> None:
         self.model = model
         self._gl = gl
         self._textures: dict[int, Any] = {}
@@ -78,7 +84,10 @@ class Mesh:
                 key = part["attributes"]["POSITION"]
                 if key not in shared:
                     shared[key] = self._buffers(part)
-                index.setdefault((key, part["material"]), []).append(model.array(part["indices"]))
+                corners = model.array(part["indices"])
+                if sleeves and "SKIN" in self._name(part["material"]):
+                    corners = self._under_sleeves(part, corners, skin_of[number])
+                index.setdefault((key, part["material"]), []).append(corners)
             for (key, material), pieces in index.items():
                 moving, fixed = shared[key]
                 order = gl.buffer(np.concatenate(pieces).astype(np.uint32).tobytes())
@@ -90,6 +99,29 @@ class Mesh:
                 )  # fmt: skip
                 self.parts.append({"vao": vao, "skin": skin_of[number], **self._look(material)})
         self.parts.sort(key=lambda p: (p["kind"] == 2, p["queue"]))
+
+    def _name(self, material: int) -> str:
+        return str(self.model.vrm["materialProperties"][material]["name"]).upper()
+
+    def _under_sleeves(self, part: dict[str, Any], corners: Any, skin: int) -> Any:
+        """Bỏ phần da nằm trong áo dài tay: khuỷu gập mạnh sẽ đâm da lòi ra ngoài vải."""
+        model, names = self.model, part["attributes"]
+        joints, weights = model.array(names["JOINTS_0"]), model.array(names["WEIGHTS_0"])
+        main = joints[np.arange(len(joints)), weights.argmax(1)]
+        nodes = np.array(model.doc["skins"][skin]["joints"])[main]
+        place = model.array(names["POSITION"])
+        across = np.abs(place[:, 0])
+        trunk = [model.bone[x] for x in ("spine", "chest", "upperChest") if x in model.bone]
+        trunk += [model.bone["leftShoulder"], model.bone["rightShoulder"]]
+        neckline = model.rest[model.bone["leftUpperArm"], 1] - 0.04
+        hidden = np.isin(nodes, trunk) & (place[:, 1] < neckline)
+        for side in ("left", "right"):
+            elbow, wrist = (abs(model.rest[model.bone[side + x], 0]) for x in ("LowerArm", "Hand"))
+            hidden |= nodes == model.bone[f"{side}UpperArm"]
+            fore = nodes == model.bone[f"{side}LowerArm"]
+            hidden |= fore & (across < elbow + 0.72 * (wrist - elbow))
+        faces = corners.reshape(-1, 3)
+        return faces[~hidden[faces].all(1)].reshape(-1)
 
     def _buffers(self, part: dict[str, Any]) -> tuple[Any, Any]:
         model, names = self.model, part["attributes"]
@@ -221,11 +253,12 @@ class Painter:
             if part["skin"] != last:
                 joints, inverse = mesh.skins[part["skin"]]
                 # file lưu theo cột nên `inverse` đã là chuyển vị, nhân ngược để ghi thẳng ra GPU
-                rows = inverse @ avatar.world[joints].transpose(0, 2, 1)
+                rows = inverse @ avatar.placed(joints).transpose(0, 2, 1)
                 self.bones.write(rows.astype("f4").tobytes())
                 last = part["skin"]
-            tint = paint.get("hair") if part["hair"] else None
-            tint = paint.get("cloth") if part["cloth"] and tint is None else tint
+            tint = paint.get("cloth") if part["cloth"] else None
+            hair = paint.get("hair") if part["hair"] else None
+            prog["dye"].value = (*hair, 1.0) if hair else (0.0, 0.0, 0.0, 0.0)
             base = part["color"]
             if tint is not None:
                 base = (*(b * k for b, k in zip(base[:3], tint, strict=True)), base[3])

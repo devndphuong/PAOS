@@ -78,6 +78,8 @@ _DEFAULT_BUDGET_POLICY_PATH = Path(__file__).resolve().parents[2] / "policies" /
 _DEFAULT_ENERGY_POLICY_PATH = Path(__file__).resolve().parents[2] / "policies" / "energy.yaml"
 # Cùng lý do — default trỏ policies/time.yaml thật (doc 19 P-M7-3).
 _DEFAULT_TIME_POLICY_PATH = Path(__file__).resolve().parents[2] / "policies" / "time.yaml"
+# chỉ được gọi khi người dùng tự chọn dịch vụ ngoài ở đúng màn đó (doc 09 §7, ADR-0053)
+_CONSENTED = frozenset({"text.assist"})
 _DEFAULT_PROFILE = "default"
 _LOCAL_PRIVACY_FIT = 1.0
 _NON_LOCAL_PRIVACY_FIT = 0.4
@@ -254,7 +256,9 @@ class Router:
 
         spec = self._registry.get_capability(capability_id, version)
         decision_id = ids.new_id("dec")
-        candidates = self._classify(manifests, exclude_provider, contains_private_l3)
+        candidates = self._classify(
+            manifests, exclude_provider, contains_private_l3, consented=capability_id in _CONSENTED
+        )
         await self._publish_privacy_blocked(decision_id, process_id, capability_ref, candidates)
         eligible = [c for c in candidates if c.eligible]
         task_class = normalize_task_class(payload.get("task_class"))
@@ -760,6 +764,7 @@ class Router:
         manifests: list[ProviderManifest],
         exclude_provider: str | None = None,
         contains_private_l3: bool = False,
+        consented: bool = False,
     ) -> list[_Candidate]:
         candidates: list[_Candidate] = []
         for i, manifest in enumerate(manifests, start=1):
@@ -786,10 +791,12 @@ class Router:
                 # khai, nhưng không chống được provider khai sai — xem test
                 # đối kháng tests/apps/paosd/test_privacy_filter.py.
                 reason = "PRIVACY_L3_BLOCKED"
-            elif manifest.privacy != "private":
+            elif manifest.privacy != "private" and not (consented and manifest.privacy == "shared"):
                 # Hôm nay CallContext.privacy_class luôn "private" (chưa có Job
                 # policy thật — đó là M2-5/M7); provider khác "private" bị loại
-                # vô điều kiện, đúng tinh thần P2 local-first.
+                # vô điều kiện, đúng tinh thần P2 local-first. Ngoại lệ duy nhất (ADR-0053):
+                # capability mà định nghĩa là "người dùng đã chọn gửi chữ này ra ngoài", và
+                # provider khai `shared`. Lớp chặn L3 ở trên vẫn xét trước, không có ngoại lệ.
                 reason = "PRIVACY_MISMATCH"
             candidates.append(
                 _Candidate(manifest=manifest, priority=i, eligible=reason is None, reason=reason)
