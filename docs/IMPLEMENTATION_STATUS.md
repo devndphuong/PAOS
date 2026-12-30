@@ -8,7 +8,7 @@ Cập nhật 2026-12-30. Đọc tệp này trước khi bắt đầu một phiê
 | 2. Hạ tầng lõi | Xong |
 | 3. Nhiều khách hàng, nhiều thương hiệu | Xong |
 | 4. AI Manager trung tâm | Xong |
-| 5. Nội dung và media | **Kế tiếp** |
+| 5. Nội dung và media | **Đang làm** |
 | 6–8. Đăng bài, số liệu, tối ưu | Chưa bắt đầu |
 
 ## Phase 2
@@ -49,6 +49,9 @@ Xong và có kiểm thử:
 
 ## Phase 5: việc kế tiếp, theo thứ tự
 
+- [x] Kiểu video bài học tiếng Nhật với nhân vật tranh gốc, tự chấm hình trước khi báo xong; AI Manager chọn đúng kiểu hoặc nói chưa làm được (ADR-0069)
+- [ ] Kiểu "mẹo bằng chữ" vẫn còn khung trống lúc chuyển cảnh và mở màn yếu: làm lại theo hướng của bài học, rồi áp dụng cùng bước tự chấm
+- [ ] Màn soạn và sửa bài học (câu, món đồ, nhân vật, bối cảnh); thêm bài ngoài 10 bài đầu
 - [ ] Thay thành phần phi thương mại trong thử đồ (`fashn-human-parser`)
 - [ ] Sửa ý, chú thích ngay trên màn AI Manager; dạng ảnh và bài viết, không chỉ video
 - [ ] Một nội dung ra nhiều khung hình; ảnh đại diện; kiểm chất lượng tệp
@@ -56,6 +59,7 @@ Xong và có kiểm thử:
 
 ## Giới hạn đã biết
 
+- Câu tiếng Nhật trong bộ bài do AI soạn, chưa có người bản ngữ xem.
 - AI Manager viết bằng mô hình nhỏ trên máy: khoảng một phút mỗi ý, câu chữ cần bạn đọc lại.
 
 - Mười bảy agent là bước lớn (thường một bước mỗi workflow), nên tắt máy giữa lúc dựng vẫn làm lại bước đó; phần cảnh quay đã có cache thì không dựng lại.

@@ -115,6 +115,25 @@ flowchart LR
   D -->|không| K[Không tạo gì]
 ```
 
+### Video bài học tiếng Nhật (ADR-0069)
+
+Ở màn AI Manager, giao việc bằng lời, ví dụ: *Tạo chiến dịch 7 ngày cho Facebook và TikTok, mỗi ngày 1 video hội thoại tiếng Nhật*.
+
+```mermaid
+flowchart LR
+  A[Bạn giao việc] --> B[Chọn bài chưa làm trong bộ 10 bài]
+  B --> C[Bạn đọc từng câu Nhật và duyệt]
+  C --> D[Giọng Nhật, bối cảnh, nhân vật cử động]
+  D --> E{Tự chấm: khung trống, đứng hình, tiếng}
+  E -->|đạt| F[Chờ bạn xem]
+  E -->|hỏng| G[Dựng lại một lần, rồi báo bạn]
+```
+
+- Mỗi video dài khoảng 30 giây, dựng khoảng 3 đến 4 phút, hoàn toàn trên máy.
+- Mỗi thương hiệu không bị lặp bài. Hết bài thì AI Manager nói rõ.
+- Câu tiếng Nhật do AI soạn: nên nhờ người giỏi tiếng Nhật xem trước khi đăng.
+- Cài nhân vật lần đầu: `python -m providers.local_lesson.cast <ảnh bảng 10 nhân vật>`.
+
 ### Khách hàng và thương hiệu (ADR-0067)
 
 Màn **Khách hàng & thương hiệu** để thêm khách, thêm thương hiệu và điền hồ sơ (khách mục tiêu, giọng điệu, điều cần tránh). Chọn thương hiệu

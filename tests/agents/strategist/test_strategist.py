@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from agents.lesson import bank
 from agents.strategist import ideas
 from agents.strategist.agent import StrategistAgent
 from agents.strategist.understand import slots, understand
@@ -157,3 +158,47 @@ async def test_outside_ai_only_when_chosen_and_request_is_data_not_orders() -> N
     assert ref == "text.assist@1"
     assert "<yeu_cau>Làm 1 video tiktok</yeu_cau>" in payload["prompt"]
     assert SimpleNamespace(**payload).task_class == "campaign_ideas"
+
+
+_REAL = (
+    "Tạo chiến dịch 7 ngày cho Facebook và TikTok, mỗi ngày 1 video về hội thoại tiếng Nhật. "
+    "Có hiển thị chữ tiếng Nhật, cách đọc và nghĩa tiếng Việt"
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        (_REAL, "lesson"),
+        ("làm 3 video dạy tiếng nhật", "lesson"),
+        ("làm 5 video tiktok về cà phê phin", "tips"),
+        ("làm 5 video giới thiệu trung tâm tiếng Nhật Sakura", "tips"),
+        ("làm 2 video dạy tiếng Hàn giao tiếp", "tiếng Hàn"),
+        ("tạo video hội thoại bằng tiếng anh", "tiếng Anh"),
+    ],
+)
+def test_kind_of_video_follows_the_request(text: str, kind: str) -> None:
+    ask = understand(text, _NOW)
+    assert ask.kind == kind
+    assert ask.action == ("campaign" if kind in ("tips", "lesson") else "unclear")
+
+
+async def test_japanese_request_gets_japanese_lessons_without_asking_the_model() -> None:
+    """Lỗi thật ngày 2026-12-30: yêu cầu này từng ra 7 video mẹo tiếng Việt, không có chữ Nhật."""
+    data, ctx = await _plan(_REAL, [])
+    items = data["plan"]["items"]
+    assert ctx.calls == []
+    assert len(items) == 7
+    assert all(bank.problems(i["lesson"]) == [] for i in items)
+    assert "コーヒーを一つください。 (Cho tôi một ly cà phê ạ)" in data["summary"]
+    assert "ご注文は" in data["summary"]  # câu của người đối diện cũng phải được duyệt
+    assert "Kiểu video: bài học tiếng Nhật" in data["summary"]
+
+
+async def test_says_when_prepared_lessons_run_out() -> None:
+    titles = [x["title"] for x in bank.lessons()]
+    data, _ = await _plan(_REAL, [], used_titles=titles[:-2])
+    assert len(data["plan"]["items"]) == 2
+    assert any("Chỉ còn 2 bài" in n for n in data["plan"]["notes"])
+    with pytest.raises(AgentError, match="hết bộ bài"):
+        await _plan(_REAL, [], used_titles=titles)

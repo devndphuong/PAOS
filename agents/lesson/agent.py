@@ -1,0 +1,153 @@
+"""Lesson Agent — một bài trong bộ bài học thành video có nhân vật (ADR-0069).
+
+Đọc giọng, vẽ hai bối cảnh, rồi giao dựng. Không viết hay sửa câu tiếng Nhật nào."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+from agents.lesson import bank
+from sdk.agent import (
+    AgentContext,
+    AgentError,
+    AgentManifest,
+    Artifact,
+    ExecResult,
+    Plan,
+    ReviewResult,
+    ValidationResult,
+    load_agent_manifest,
+)
+from sdk.provider import ErrorCode
+
+_MANIFEST_PATH = Path(__file__).parent / "manifest.yaml"
+_NARRATOR = "Trúc Ly"
+_VOICES = {
+    "office_man": "st:M1", "blond_man": "st:M2", "glasses_man": "st:M5", "grandfather": "st:M4",
+    "kind_woman": "st:F1", "bright_woman": "st:F2", "office_woman": "st:F3",
+    "grandmother": "st:F4",
+}  # fmt: skip
+_STYLE = "anime background art, {place}, no people, vibrant colors, clean lines"
+_SPEAKERS = {"wrong": "you", "right": "you", "swap": "you", "turn": "you", "huh": "other",
+             "reply": "other"}  # fmt: skip
+
+
+class LessonAgent:
+    manifest: AgentManifest = load_agent_manifest(_MANIFEST_PATH)
+
+    async def initialize(self, ctx: AgentContext) -> None:
+        self._ctx = ctx
+
+    async def validate(self, inputs: dict[str, Any]) -> ValidationResult:
+        lesson = inputs.get("lesson")
+        if not isinstance(lesson, dict):
+            return ValidationResult(ok=False, reason="Thiếu bài học")
+        wrong = bank.problems(lesson)
+        cast = lesson.get("cast") or {}
+        for who in ("you", "other"):
+            if cast.get(who) not in _VOICES:
+                wrong.append(f"chưa có giọng cho {cast.get(who)}")
+        return ValidationResult(ok=not wrong, reason="; ".join(wrong))
+
+    async def think(self, inputs: dict[str, Any]) -> Plan:
+        self._artifacts: list[Artifact] = []
+        self._notes: list[str] = []
+        return Plan(prompt=inputs["lesson"]["title"], context={"lesson": inputs["lesson"]})
+
+    async def execute(self, plan: Plan) -> ExecResult:
+        lesson: dict[str, Any] = plan.context["lesson"]
+        await self._ctx.progress(5.0, "Đang thu giọng và vẽ bối cảnh")
+        voices, places = await asyncio.gather(self._read(lesson), self._draw(lesson))
+        await self._ctx.progress(35.0, "Đang dựng nhân vật, khoảng 2 đến 3 phút")
+        out = await self._ctx.call(
+            "video.lesson@1", {"lesson": {**lesson, "places": places}, "voices": voices}
+        )
+        video = out["video"]
+        if not video.get("path"):
+            raise AgentError(ErrorCode.PROVIDER_DOWN, "Chưa dựng được video", hint="Kiểm ffmpeg")
+        for kind, name, key, mime in (
+            ("subtitle", "bai-hoc.srt", "srt_path", "application/x-subrip"),
+            ("image", "bia.jpg", "cover_path", "image/jpeg"),
+            ("video", "bai-hoc.mp4", "path", "video/mp4"),
+        ):
+            if video.get(key):
+                self._artifacts.append(
+                    await self._ctx.write_artifact_file(kind, name, Path(video[key]), mime=mime)
+                )
+        return ExecResult(
+            data={
+                "title": lesson["title"],
+                "duration_sec": video["duration_sec"],
+                "qc": video.get("qc") or {},
+                "notes": self._notes,
+            }
+        )
+
+    async def _read(self, lesson: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """Mỗi giọng đọc một lượt. Trả tệp tiếng và mốc từng từ theo khóa câu."""
+        jobs: dict[tuple[str, str], dict[str, list[str]]] = {}
+        for key, who in _SPEAKERS.items():
+            voice = _VOICES[lesson["cast"][who]]
+            jobs.setdefault((voice, "ja"), {})[key] = [lesson[key]["ja"]]
+        jobs[(_NARRATOR, "vi")] = {
+            "why": bank.sentences(lesson["why"]), "fix": [lesson["fix"]["say"]],
+            "swap_say": bank.sentences(lesson["swap"]["say"]),
+            "turn_say": bank.sentences(lesson["turn"]["say"]),
+            "next": bank.sentences(lesson["next"]["say"]),
+        }  # fmt: skip
+        out: dict[str, dict[str, Any]] = {}
+        for (voice, language), texts in jobs.items():
+            scenes = [
+                {"id": k, "lines": [{"text": t, "pause": 0.05} for t in parts]}
+                for k, parts in texts.items()
+            ]
+            ask = {"voice": voice, "language": language, "scenes": scenes}
+            made = {s["id"]: s for s in (await self._ctx.call("audio.narrate@1", ask))["scenes"]}
+            for key, parts in texts.items():
+                scene = made.get(key) or {}
+                if not scene.get("path"):
+                    raise AgentError(
+                        ErrorCode.PROVIDER_DOWN, "Giọng đọc chưa sẵn sàng",
+                        hint="Cài giọng đọc ở màn Cài đặt",
+                    )  # fmt: skip
+                out[key] = {
+                    "path": scene["path"], "text": " ".join(parts), "language": language,
+                    "cues": scene.get("cues") or [],
+                }  # fmt: skip
+        return out
+
+    async def _draw(self, lesson: dict[str, Any]) -> dict[str, str]:
+        """Hai bối cảnh. Không vẽ được thì dùng nền màu, và nói rõ trong kết quả."""
+        shots = [
+            {"id": who, "prompt": _STYLE.format(place=place), "seed": 21, "width": 512,
+             "height": 896}
+            for who, place in (lesson.get("places") or {}).items()
+        ]  # fmt: skip
+        if not shots:
+            return {}
+        try:
+            out = await self._ctx.call(
+                "image.illustrate@1", {"checkpoint": "dreamshaper", "fast": True, "shots": shots}
+            )
+        except Exception as exc:
+            self._notes.append(f"Dùng nền màu vì chưa vẽ được tranh: {exc}")
+            return {}
+        return {str(x["id"]): str(x.get("path") or "") for x in out["images"]}
+
+    async def review(self, result: ExecResult) -> ReviewResult:
+        return ReviewResult(passed=bool(self._artifacts), reason="" if self._artifacts else "EMPTY")
+
+    async def publish(self, result: ExecResult) -> list[Artifact]:
+        note = json.dumps(result.data, ensure_ascii=False, indent=1)
+        self._artifacts.append(
+            await self._ctx.write_artifact("report", "tu-cham.json", note, mime="application/json")
+        )
+        return self._artifacts
+
+    async def resume(self, checkpoint: dict[str, Any]) -> ExecResult:
+        raise AgentError(
+            ErrorCode.INTERNAL, "LessonAgent không hỗ trợ resume()", hint="Chạy lại bước này"
+        )

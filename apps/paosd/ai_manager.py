@@ -20,7 +20,7 @@ from typing import Any
 
 import aiosqlite
 
-from agents.strategist.understand import understand
+from agents.strategist.understand import KINDS, understand
 from apps.paosd import config
 from apps.paosd.launcher import JobLauncher
 from apps.paosd.production import aspect_for, storyboard, variant
@@ -32,6 +32,7 @@ from kernel.process.manager import ProcessManager, ProcessState
 from kernel.state.db import StateStore
 
 PLAN_REF = "workflow:manager.plan@1"
+LESSON_REF = "workflow:lesson.make@1"
 MARKER = "_content_run"
 _MAX_ATTEMPTS = 2
 _LOW_PRIORITY = 2  # việc người dùng tự giao luôn được chạy trước
@@ -55,6 +56,11 @@ _HELP = (
     "Tôi chưa rõ bạn muốn gì. Tôi làm được hai việc: lập và dựng chiến dịch video (ví dụ "
     "“Làm 5 video TikTok về cà phê phin, từ ngày mai lúc 9 giờ”), và báo cáo (ví dụ “tình hình "
     "tới đâu rồi”)."
+)
+_UNSUPPORTED = (
+    "Tôi chưa làm được video dạy {what}, nên không nhận việc này thay vì lẳng lặng làm kiểu khác. "
+    "Hiện tôi làm được hai kiểu: bài học tiếng Nhật có nhân vật, và mẹo ngắn bằng chữ kèm lời đọc "
+    "tiếng Việt."
 )
 _log = logging.getLogger("paosd.manager")
 
@@ -81,12 +87,13 @@ class AiManager:
         self, request: str, *, engine: str = "", photos: list[str] | None = None
     ) -> dict[str, Any]:
         now = clock.now().astimezone(config.zone())
-        action = understand(request, now).action
+        wanted = understand(request, now)
+        action = wanted.action
         process_id = None
         if action == "report":
             reply = await self.report()
         elif action == "unclear":
-            reply = _HELP
+            reply = _HELP if wanted.kind in KINDS else _UNSUPPORTED.format(what=wanted.kind)
         else:
             used = await self._records.find(CONTENTS, limit=200)
             process = await self._launcher.launch(
@@ -105,7 +112,11 @@ class AiManager:
                 priority=7,
             )
             process_id = process.process_id
-            reply = "Tôi đang viết kế hoạch. Xong sẽ hỏi bạn duyệt trước khi dựng video nào."
+            what = "bài học tiếng Nhật có nhân vật" if wanted.kind == "lesson" else "mẹo bằng chữ"
+            reply = (
+                f"Tôi đang lập kế hoạch, kiểu video: {what}. Xong sẽ hỏi bạn duyệt trước khi dựng "
+                "video nào."
+            )
         return await self._records.add(
             MESSAGES, request=request, kind=action, reply=reply, process_id=process_id
         )
@@ -160,9 +171,10 @@ class AiManager:
             starts_on=min(days),
             ends_on=max(days),
         )
-        aspect = aspect_for(plan["platforms"])
+        lessons = plan.get("kind") == "lesson"
+        aspect = "9:16" if lessons else aspect_for(plan["platforms"])
         for n, item in enumerate(plan["items"], 1):
-            body = {k: item[k] for k in ("hook", "points", "cta", "tags")}
+            body = {k: item[k] for k in ("hook", "points", "cta", "tags", "lesson") if k in item}
             content = await self._records.ensure(
                 CONTENTS,
                 f"cont_{tail}_{n:02d}",
@@ -218,19 +230,18 @@ class AiManager:
             CONTENTS, key, state="PRODUCING", attempts=attempt, process_id=None, error=None
         )
         body = content["body"]
-        brand = str((await self._directory.profile())["name"])
-        board = storyboard(
-            {**body, "title": content["title"]},
-            "" if scope.brand_id() == scope.DEFAULT_BRAND else brand,
-            body.get("aspect") or "9:16",
-            int(body.get("seed") or 1),
-        )
+        order: dict[str, Any]
+        if body.get("lesson"):
+            order = {"intent": "lesson.make", "workflow_ref": LESSON_REF}
+            order["spec"] = {"lesson": body["lesson"]}
+        else:
+            board = await self._board(content)
+            order = {"intent": "video.create", "workflow_ref": None}
+            order["spec"] = {"text": content["title"], "storyboard": board}
         try:
             process = await self._launcher.launch(
-                intent="video.create",
-                spec={"text": content["title"], "storyboard": board},
+                **order,
                 name=content["title"],
-                workflow_ref=None,
                 priority=_LOW_PRIORITY,
                 marker={MARKER: f"{key}|{attempt}"},
             )
@@ -239,6 +250,16 @@ class AiManager:
             await self._records.change(CONTENTS, key, state="NEEDS_ATTENTION", error=str(exc)[:500])
             return
         await self._records.change(CONTENTS, key, process_id=process.process_id)
+
+    async def _board(self, content: dict[str, Any]) -> dict[str, Any]:
+        body = content["body"]
+        brand = str((await self._directory.profile())["name"])
+        return storyboard(
+            {**body, "title": content["title"]},
+            "" if scope.brand_id() == scope.DEFAULT_BRAND else brand,
+            body.get("aspect") or "9:16",
+            int(body.get("seed") or 1),
+        )
 
     async def _settle(self, content: dict[str, Any]) -> None:
         """Đối chiếu một nội dung đang dựng với việc thật của nó."""

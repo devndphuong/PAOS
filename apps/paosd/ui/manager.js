@@ -3,7 +3,7 @@ import { approvalPanel } from "./care.js";
 import { mediaPicker, pickedMedia, setPickedMedia } from "./media.js";
 import { api, h, intro, pill, postJson, table, toast } from "./lib.js";
 
-const EXAMPLES = ["Làm 3 video TikTok về cách pha cà phê phin, từ ngày mai lúc 9 giờ", "Tạo chiến dịch 7 ngày cho Facebook và TikTok, mỗi ngày 1 video mẹo tiết kiệm điện", "Tình hình tới đâu rồi?"];
+const EXAMPLES = ["Làm 3 video TikTok về cách pha cà phê phin, từ ngày mai lúc 9 giờ", "Tạo chiến dịch 7 ngày cho Facebook và TikTok, mỗi ngày 1 video hội thoại tiếng Nhật", "Tình hình tới đâu rồi?"];
 const STATE = { PLANNED: ["chờ dựng", "info"], PRODUCING: ["đang dựng", "RUNNING"], READY: ["chờ bạn xem", "warn"], APPROVED: ["đã duyệt", "ok"], PUBLISHED: ["đã đăng", "ok"], NEEDS_ATTENTION: ["cần xử lý", "bad"], CANCELLED: ["đã bỏ", "info"] };
 const NAMES = { tiktok: "TikTok", facebook: "Facebook", youtube: "YouTube" };
 const when = (iso) => (iso ? new Date(iso).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—");
@@ -36,7 +36,7 @@ function composer(canUseGpt) {
 
 function reply(m) {
   const busy = ["CREATED", "PLANNING", "QUEUED", "RUNNING"].includes(m.state);
-  const text = busy ? `Đang viết kế hoạch, ${Math.round(m.progress ?? 0)}%. Mô hình trên máy cần khoảng 1 phút cho mỗi ý.`
+  const text = busy ? `${m.reply} (${Math.round(m.progress ?? 0)}%)`
     : m.state === "WAITING" ? "Kế hoạch đã sẵn sàng, đang chờ bạn duyệt ở khung phía trên."
     : m.state === "SUCCEEDED" ? "Bạn đã duyệt. Các video được dựng lần lượt, xem ở bảng bên dưới."
     : m.state ? `Không thực hiện: ${m.error || "đã hủy"}` : m.reply;

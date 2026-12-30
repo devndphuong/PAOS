@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/video.lesson/1/output.schema.json",
+  "title": "video.lesson@1 output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "video"
+  ],
+  "properties": {
+    "video": {
+      "type": "object",
+      "required": [
+        "duration_sec"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "srt_path": {
+          "type": "string"
+        },
+        "duration_sec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "placeholder_text": {
+          "type": "string"
+        },
+        "cover_path": {
+          "type": "string"
+        }
+      }
+    },
+    "meta": {
+      "type": "object"
+    }
+  }
+}

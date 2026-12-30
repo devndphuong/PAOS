@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/video.lesson/1/input.schema.json",
+  "title": "video.lesson@1 input",
+  "description": "ADR-0069 — một bài học ngắn: tình huống nói sai, câu đúng, thay từ, người xem tự nói.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "lesson",
+    "voices"
+  ],
+  "properties": {
+    "lesson": {
+      "type": "object",
+      "required": [
+        "cast",
+        "hook",
+        "ask",
+        "wrong",
+        "huh",
+        "verdict",
+        "fix",
+        "right",
+        "reply",
+        "swap",
+        "turn",
+        "things",
+        "next"
+      ],
+      "properties": {
+        "cast": {
+          "type": "object",
+          "required": [
+            "you",
+            "other"
+          ]
+        },
+        "hook": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "ask": {
+          "type": "object",
+          "required": [
+            "ja",
+            "vi"
+          ],
+          "properties": {
+            "ja": {
+              "type": "string",
+              "minLength": 1
+            },
+            "vi": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "wrong": {
+          "type": "object",
+          "required": [
+            "ja",
+            "vi"
+          ],
+          "properties": {
+            "ja": {
+              "type": "string",
+              "minLength": 1
+            },
+            "vi": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "huh": {
+          "type": "object",
+          "required": [
+            "ja",
+            "vi"
+          ],
+          "properties": {
+            "ja": {
+              "type": "string",
+              "minLength": 1
+            },
+            "vi": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "right": {
+          "type": "object",
+          "required": [
+            "ja",
+            "vi"
+          ],
+          "properties": {
+            "ja": {
+              "type": "string",
+              "minLength": 1
+            },
+            "vi": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "reply": {
+          "type": "object",
+          "required": [
+            "ja",
+            "vi"
+          ],
+          "properties": {
+            "ja": {
+              "type": "string",
+              "minLength": 1
+            },
+            "vi": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "swap": {
+          "type": "object",
+          "required": [
+            "ja",
+            "vi"
+          ],
+          "properties": {
+            "ja": {
+              "type": "string",
+              "minLength": 1
+            },
+            "vi": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "turn": {
+          "type": "object",
+          "required": [
+            "ja",
+            "vi"
+          ],
+          "properties": {
+            "ja": {
+              "type": "string",
+              "minLength": 1
+            },
+            "vi": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "things": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "voices": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "path",
+          "text",
+          "language"
+        ]
+      }
+    }
+  }
+}

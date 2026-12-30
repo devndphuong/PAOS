@@ -18,7 +18,7 @@ _GLYPH = {
     "book": "📕", "bag": "👜", "backpack": "🎒", "pen": "🖊", "pencil": "✏", "ruler": "📏", "scissors": "✂",
     "phone": "📱", "laptop": "💻", "computer": "🖥", "watch": "⌚", "clock": "⏰", "umbrella": "☂", "key": "🔑",
     "wallet": "👛", "glasses": "👓", "hat": "👒", "shirt": "👕", "shoes": "👟", "gloves": "🧤", "scarf": "🧣",
-    "camera": "📷", "newspaper": "📰", "letter": "✉", "map": "🗺", "picture": "🖼", "money": "💵", "ticket": "🎫",
+    "camera": "📷", "newspaper": "📰", "letter": "✉", "map": "🗺", "picture": "🖼", "money": "💵", "yen": "💴", "ticket": "🎫",
     "gift": "🎁", "flower": "💐", "cake": "🎂", "bread": "🍞", "apple": "🍎", "banana": "🍌", "orange": "🍊",
     "egg": "🥚", "fish": "🐟", "chicken": "🍗", "rice": "🍚", "noodles": "🍜", "coffee": "☕", "tea": "🍵",
     "milk": "🥛", "chopsticks": "🥢", "ball": "⚽", "guitar": "🎸", "medicine": "💊", "dog": "🐕", "cat": "🐈",

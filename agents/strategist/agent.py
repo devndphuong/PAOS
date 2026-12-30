@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from agents.lesson import bank
 from agents.strategist import ideas
 from agents.strategist.understand import Ask, as_dict, slots, understand
 from sdk.agent import (
@@ -24,6 +25,10 @@ from sdk.provider import ErrorCode
 
 _MANIFEST_PATH = Path(__file__).parent / "manifest.yaml"
 _NAMES = {"tiktok": "TikTok", "facebook": "Facebook", "youtube": "YouTube"}
+_KINDS = {
+    "tips": "mẹo bằng chữ lớn và lời đọc tiếng Việt, không có nhân vật",
+    "lesson": "bài học tiếng Nhật có nhân vật cử động, chữ Nhật, cách đọc và nghĩa",
+}
 _TRIES = 3  # số lượt viết lại tối đa cho mỗi nhóm ý
 
 
@@ -51,27 +56,13 @@ class StrategistAgent:
                 "Chưa rõ bạn muốn làm nội dung gì",
                 hint="Ví dụ: Làm 5 video TikTok về cà phê phin, từ ngày mai lúc 9 giờ",
             )
-        brand = self._inputs.get("brand") or {}
-        used = [str(t) for t in self._inputs.get("used_titles") or []]
-        items: list[dict[str, Any]] = []
-        while len(items) < ask.count:
-            made = await self._batch(plan.prompt, brand, len(items), ask.count, used)
-            if not made:
-                break
-            items += made
-            used += [i["title"] for i in made]
-            await self._ctx.progress(
-                90.0 * len(items) / ask.count, f"Đã viết {len(items)}/{ask.count} ý tưởng"
-            )
-        if not items:
-            raise AgentError(
-                ErrorCode.QUALITY_BELOW_THRESHOLD,
-                "AI chưa viết được ý tưởng nào đạt yêu cầu",
-                hint="Nói rõ chủ đề hơn, hoặc điền hồ sơ thương hiệu rồi thử lại",
-            )
         notes = list(ask.notes)
-        if len(items) < ask.count:
-            notes.append(f"Chỉ viết được {len(items)}/{ask.count} ý đạt yêu cầu")
+        if ask.kind == "lesson":
+            items = self._lessons(ask, notes)
+        else:
+            items = await self._write_ideas(plan.prompt, ask)
+            if len(items) < ask.count:
+                notes.append(f"Chỉ viết được {len(items)}/{ask.count} ý đạt yêu cầu")
         for item, when in zip(items, slots(ask), strict=False):
             item["planned_at"] = when.isoformat()
         made_plan = {
@@ -87,6 +78,44 @@ class StrategistAgent:
         return ExecResult(
             data={"plan": made_plan, "question": question, "summary": summary(made_plan)}
         )
+
+    def _lessons(self, ask: Ask, notes: list[str]) -> list[dict[str, Any]]:
+        """Bài lấy từ bộ soạn sẵn: mô hình trên máy viết tiếng Nhật chưa đủ tin để đem dạy."""
+        left = bank.unused([str(t) for t in self._inputs.get("used_titles") or []])
+        if not left:
+            raise AgentError(
+                ErrorCode.INVALID_INPUT,
+                "Đã dùng hết bộ bài tiếng Nhật soạn sẵn cho thương hiệu này",
+                hint="Cần soạn thêm bài, hoặc bỏ bài cũ trong chiến dịch để làm lại",
+            )
+        chosen = left[: ask.count]
+        notes.append("Câu tiếng Nhật do AI soạn: bạn đọc kỹ từng câu trước khi duyệt")
+        if len(chosen) < ask.count:
+            notes.append(f"Chỉ còn {len(chosen)} bài soạn sẵn chưa dùng, bạn cần {ask.count}")
+        if ask.platforms == ["youtube"]:
+            notes.append("Bài học là video dọc, hợp YouTube Shorts")
+        return [bank.outline(x) for x in chosen]
+
+    async def _write_ideas(self, request: str, ask: Ask) -> list[dict[str, Any]]:
+        brand = self._inputs.get("brand") or {}
+        used = [str(t) for t in self._inputs.get("used_titles") or []]
+        items: list[dict[str, Any]] = []
+        while len(items) < ask.count:
+            made = await self._batch(request, brand, len(items), ask.count, used)
+            if not made:
+                break
+            items += made
+            used += [i["title"] for i in made]
+            await self._ctx.progress(
+                90.0 * len(items) / ask.count, f"Đã viết {len(items)}/{ask.count} ý tưởng"
+            )
+        if not items:
+            raise AgentError(
+                ErrorCode.QUALITY_BELOW_THRESHOLD,
+                "AI chưa viết được ý tưởng nào đạt yêu cầu",
+                hint="Nói rõ chủ đề hơn, hoặc điền hồ sơ thương hiệu rồi thử lại",
+            )
+        return items
 
     async def _batch(
         self, request: str, brand: dict[str, Any], done: int, total: int, used: list[str]
@@ -155,6 +184,7 @@ def summary(plan: dict[str, Any]) -> str:
     """Thứ người duyệt đọc: đủ để quyết định mà không cần mở tệp nào."""
     where = ", ".join(_NAMES[p] for p in plan["platforms"])
     lines = [f"{len(plan['items'])} video cho {where}"]
+    lines.append(f"Kiểu video: {_KINDS[plan['kind']]}")
     lines += [f"Lưu ý: {n}" for n in plan["notes"]]
     for i, item in enumerate(plan["items"], 1):
         when = datetime.fromisoformat(item["planned_at"])
@@ -162,7 +192,7 @@ def summary(plan: dict[str, Any]) -> str:
             "",
             f"{i}. {item['title']} ({when:%H:%M %d/%m})",
             f"   {item['hook']}",
-            *(f"   • {p}" for p in item["points"]),
+            *(f"   • {p}" for p in [*item["points"], *item.get("also", [])]),
             f"   {item['cta']}",
         ]
     return "\n".join(lines)

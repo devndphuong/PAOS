@@ -1271,3 +1271,24 @@ coi là xong khi có tệp video thật.
 vì màn đó cần bạn xác nhận từng lời. Bộ lọc nội dung bịa dựa trên từ khóa nên vẫn phải đọc lại trước khi đăng. Tối đa 30 nội dung mỗi lần.
 
 **Đã loại.** LangGraph, CrewAI, PydanticAI: mang theo bộ chạy riêng, trùng với workflow, hàng đợi và router sẵn có. dateparser: chỉ hiểu 3 trên 8 cách nói ngày đã thử.
+
+---
+
+## ADR-0069 — Bài học tiếng Nhật bằng nhân vật tranh gốc; AI Manager phải nhận đúng kiểu video (2026-12-30)
+
+**Bối cảnh.** Người dùng yêu cầu 7 video hội thoại tiếng Nhật; AI Manager làm ra 7 video mẹo tiếng Việt, vì nó chỉ có một kiểu video và không nói ra điều đó.
+Nhân vật vẽ sẵn (ADR-0056) thì xấu vì chỉ cắt lấy cái đầu, vẽ lại mắt rồi gắn lên thân vẽ bằng mã. Người dùng duyệt mẫu mới ngày 2026-12-30.
+
+**Quyết định.**
+1. **Nhân vật** (`providers/local_lesson/puppet.py`): giữ nguyên tranh gốc, tách mắt, miệng, bàn tay thành mảnh, phần còn lại uốn bằng lưới tam giác. Đủ 10 người.
+   Tranh là của người dùng, nằm ở `<ai>/avatars/puppet/sheet.png`, không vào kho mã công khai.
+2. **Kịch bản cố định** (`timeline.py`): nói sai, đứng hình, "SAI Ở ĐÂU?", vì sao, câu đúng chậm rồi nhanh, đổi một từ, người xem tự nói, hẹn tập sau.
+   Mốc thời gian đo từ tiếng thật, tính một lần rồi giao cho các tiến trình dựng.
+3. **Nội dung** (`agents/lesson/bank.yaml`): 10 bài soạn sẵn. Mô hình trên máy không được viết hay sửa câu Nhật. Kế hoạch gửi duyệt hiện đủ mọi câu tiếng Nhật.
+4. **Tự chấm** (`look.py`): khung gần trống hoặc hình đứng im thì việc thất bại, không báo xong. Ngưỡng đo trên video đã duyệt và video bị chê.
+5. **AI Manager** đọc ra kiểu video, ghi kiểu đó trong câu trả lời và trong kế hoạch. Thứ tiếng chưa dạy được thì từ chối rõ ràng, không thay bằng kiểu khác.
+
+**Giới hạn.** Chỉ khung dọc. Nhân vật nửa người, một dáng tay. Ông, bà, bé gái luôn cười híp mắt như tranh gốc. Hết 10 bài thì phải soạn thêm.
+Khoảng 3 đến 4 phút mỗi video.
+
+**Đã loại.** Nhân vật 3D VRM (không phải nhân vật của người dùng), vẽ lại bằng Stable Diffusion (mất nét và mặt gốc), Live2D (giấy phép thương mại, phải tách lớp bằng tay).

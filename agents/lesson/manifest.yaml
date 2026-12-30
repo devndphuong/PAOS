@@ -1,0 +1,9 @@
+id: lesson.agent
+version: 1
+needs: [lesson]
+produces: [video]
+capabilities: [audio.narrate@1, image.illustrate@1, video.lesson@1]
+emits: []
+checkpointable: false
+timeout_sec: 5400
+entry: agents.lesson.agent:LessonAgent

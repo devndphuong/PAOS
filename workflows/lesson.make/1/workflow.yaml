@@ -1,0 +1,16 @@
+# Một bài học tiếng Nhật thành video có nhân vật (ADR-0069).
+id: lesson.make
+version: 1
+description: Bài học soạn sẵn -> giọng Nhật, bối cảnh, nhân vật cử động -> video dọc, chạy trên máy.
+inputs:
+  lesson: {type: object, required: true}
+
+steps:
+  - id: work
+    kind: agent
+    ref: lesson.agent@1
+    with:
+      lesson: "${inputs.lesson}"
+
+outputs:
+  result: "${steps.work.output.title}"

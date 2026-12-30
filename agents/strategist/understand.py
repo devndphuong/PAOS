@@ -28,6 +28,16 @@ _PLATFORMS = {
 _REPORT = re.compile(
     r"báo cáo|tình hình|tiến độ|tới đâu|đến đâu|thế nào rồi|đang làm gì|còn gì chờ|thống kê"
 )
+# Kiểu video. Không nhận ra kiểu thì nói thẳng, không âm thầm làm kiểu khác (ADR-0069).
+_LEARN = r"học|dạy|hội thoại|giao tiếp|bài giảng|từ vựng|ngữ pháp|mẫu câu|luyện nói|phát âm"
+_JAPANESE = re.compile(r"tiếng nhật|nhật ngữ|日本語|\bjlpt\b")
+_ABOUT_JAPAN_ONLY = re.compile(
+    r"(?:trung tâm|lớp|khóa|du học|tuyển sinh)[^.,;]*(?:tiếng nhật|nhật ngữ)"
+)
+_OTHER_LANGUAGE = re.compile(
+    rf"(?:{_LEARN})[^.;]*tiếng (anh|hàn|trung|hoa|pháp|đức|thái)"
+    rf"|tiếng (anh|hàn|trung|hoa|pháp|đức|thái)[^.;]*(?:{_LEARN})"
+)
 _MAKE = re.compile(rf"chiến dịch|kế hoạch|tạo|làm|viết|sản xuất|lên lịch|{_THING}")
 
 
@@ -39,6 +49,7 @@ class Ask:
     platforms: list[str] = field(default_factory=list)
     starts: datetime | None = None
     notes: list[str] = field(default_factory=list)
+    kind: str = "tips"  # tips: mẹo bằng chữ và lời đọc | lesson: bài học tiếng Nhật có nhân vật
 
 
 def _n(word: str) -> int:
@@ -89,14 +100,26 @@ def _day(text: str, now: datetime) -> datetime | None:  # noqa: PLR0911 — mỗ
     return None
 
 
-def understand(request: str, now: datetime) -> Ask:
+KINDS = ("tips", "lesson")
+
+
+def kind_of(text: str) -> str:
+    """tips | lesson | tên thứ tiếng chưa làm được bài học."""
+    if _JAPANESE.search(text) and not _ABOUT_JAPAN_ONLY.search(text):
+        return "lesson"
+    other = _OTHER_LANGUAGE.search(text)
+    return f"tiếng {next(g for g in other.groups() if g).capitalize()}" if other else "tips"
+
+
+def understand(request: str, now: datetime) -> Ask:  # noqa: PLR0915 — đọc lần lượt từng ý
     text = unicodedata.normalize("NFC", request).lower()
     making = _MAKE.search(text) is not None
     counted = re.search(rf"\b{_NUM}\s+{_THING}", text)
     if _REPORT.search(text) and not counted and "chiến dịch mới" not in text:
         return Ask("report")
-    if not making:
-        return Ask("unclear")
+    kind = kind_of(text) if making else "tips"
+    if not making or kind not in KINDS:
+        return Ask("unclear", kind=kind)
 
     notes: list[str] = []
     days = re.search(rf"\b{_NUM}[\s-]*ngày(?!\s*(?:{_NUM}|tháng))", text)
@@ -141,7 +164,7 @@ def understand(request: str, now: datetime) -> Ask:
         notes.append("Giờ bắt đầu đã qua nên tôi lùi sang ngày hôm sau")
     if re.search(r"đăng|publish|xuất bản", text):
         notes.append("Tự đăng lên mạng xã hội chưa có; tôi làm sẵn video và chú thích để bạn đăng")
-    return Ask("campaign", count, per_day, platforms, starts, notes)
+    return Ask("campaign", count, per_day, platforms, starts, notes, kind)
 
 
 def slots(ask: Ask) -> list[datetime]:
@@ -165,4 +188,5 @@ def as_dict(ask: Ask) -> dict[str, Any]:
         "platforms": ask.platforms,
         "starts": ask.starts.isoformat() if ask.starts else None,
         "notes": ask.notes,
+        "kind": ask.kind,
     }

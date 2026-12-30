@@ -5,6 +5,7 @@ Không import kernel/apps. Mọi thứ tìm công cụ theo thứ tự: biến m
 
 from __future__ import annotations
 
+import contextlib
 import glob
 import os
 import shutil
@@ -71,8 +72,9 @@ def new_work_dir() -> Path:
     _WORK_ROOT.mkdir(parents=True, exist_ok=True)
     cutoff = time.time() - _KEEP_SECONDS
     for old in _WORK_ROOT.iterdir():
-        if old.is_dir() and old.stat().st_mtime < cutoff:
-            shutil.rmtree(old, ignore_errors=True)
+        with contextlib.suppress(OSError):  # tiến trình khác có thể vừa dọn đúng thư mục này
+            if old.is_dir() and old.stat().st_mtime < cutoff:
+                shutil.rmtree(old, ignore_errors=True)
     path = _WORK_ROOT / uuid.uuid4().hex[:12]
     path.mkdir()
     return path

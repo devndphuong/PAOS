@@ -68,6 +68,7 @@ THINGS: dict[str, Thing] = {
     "map": _t("bản đồ/tấm bản đồ", "地図", "지도", "地图", "map"),
     "picture": _t("bức tranh/tấm ảnh/bức ảnh/tấm hình", "絵", "그림", "画", "picture"),
     "money": _t("tiền mặt/tờ tiền", "お金", "돈", "钱", "money"),
+    "yen": _t("tiền yên/tờ yên", "お札", "엔화", "日元", "yen"),
     "ticket": _t("tấm vé/cái vé/vé xe/vé máy bay/vé tàu", "切符", "표", "票", "ticket"),
     "gift": _t("món quà/hộp quà/quà", "プレゼント", "선물", "礼物", "gift"),
     "flower": _t("bó hoa/bông hoa/hoa tươi/hoa cúc/hoa hồng", "花", "꽃", "花", "flowers"),

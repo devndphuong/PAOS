@@ -317,6 +317,38 @@ async def test_two_brands_work_side_by_side(world: _World) -> None:
             assert await Records(world.daemon.store).find(CONTENTS) == []
 
 
+async def test_japanese_lessons_use_the_lesson_workflow(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[dict[str, Any]] = []
+
+    async def invoke(cap: str, payload: dict[str, Any], _x: CallContext) -> dict[str, Any]:
+        if cap == "audio.narrate@1":
+            return {"scenes": [{"id": x["id"], "path": "a.wav"} for x in payload["scenes"]]}
+        if cap == "image.illustrate@1":
+            return {"images": [{"id": x["id"], "path": "a.png"} for x in payload["shots"]]}
+        made.append(payload["lesson"])
+        video = world.root / "bai.mp4"
+        video.write_bytes(b"video")
+        return {"video": {"path": str(video), "duration_sec": 30.0}}
+
+    monkeypatch.setattr(world.studio, "invoke", invoke)
+    async with world.web() as web:
+        await _decide(web, await _planned(web, "Làm 2 video TikTok hội thoại tiếng Nhật"))
+        done = await _poll(lambda: web.get("/v1/contents"), lambda c: _states(c) == ["READY"] * 2)
+        assert [c["title"] for c in done] == [x["title"] for x in made]
+        assert world.studio.boards == []  # không rơi về kiểu mẹo bằng chữ
+        assert "コーヒーを一つください" in done[0]["variants"][0]["caption"]
+
+
+async def test_other_languages_are_declined_instead_of_replaced(world: _World) -> None:
+    async with world.web() as web:
+        ask = {"request": "Làm 5 video dạy tiếng Hàn"}
+        reply = (await web.post("/v1/manager", json=ask)).json()
+        assert "chưa làm được video dạy tiếng Hàn" in reply["reply"]
+        assert (await web.get("/v1/processes")).json() == []
+
+
 async def test_unclear_request_gets_help_not_a_guess(world: _World) -> None:
     async with world.web() as web:
         reply = (await web.post("/v1/manager", json={"request": "xin chào"})).json()
