@@ -10,6 +10,7 @@ import pytest
 from apps.paosd import killswitch
 from apps.paosd.killswitch import Proc
 from apps.paosd.media_store import MediaError, MediaStore
+from apps.paosd.trash import Trash
 
 
 async def _chunks(data: bytes) -> AsyncIterator[bytes]:
@@ -27,7 +28,7 @@ async def test_save_list_resolve_delete(tmp_path: Path) -> None:
     assert {m["name"] for m in store.list()} == {first["name"], second["name"], clip["name"]}
     spec = store.resolve_spec({"text": "x", "media": [first["name"]]})
     assert spec["media"] == [first["path"]]
-    store.delete(first["name"])
+    await Trash(None, tmp_path).put("media", "ảnh", [store.path_of(first["name"])])
     with pytest.raises(MediaError):
         store.path_of(first["name"])
 

@@ -5,7 +5,7 @@
 
 PAOS không phải một chatbot có vỏ đẹp. Model AI chỉ là một lớp mỏng (Provider Layer) bên trong một kiến trúc hệ điều hành thật: Kernel · Scheduler · Event Bus · Capability · Agent · Workflow. Đổi model không sửa Kernel. Tài sản tích lũy sau nhiều năm không phải là code, mà là **Operational Knowledge** — xem [doc 07](docs/07-memory-and-knowledge.md) và [doc 20](docs/20-vision-beyond-v1.md).
 
-**Trạng thái:** đang triển khai, M0–M4 xong, M5 (Memory & Knowledge) sắp bắt đầu. `paosd`/`paosctl` chạy được thật — xem [Hướng dẫn sử dụng & Luồng dự án](docs/user-guide.md) và tiến độ ở [doc 13 — Roadmap](docs/13-roadmap-and-milestones.md).
+**Trạng thái:** đang mở rộng thành hệ điều hành nội dung cho nhiều thương hiệu — xem [Kiến trúc](docs/ARCHITECTURE.md), [Trạng thái triển khai](docs/IMPLEMENTATION_STATUS.md). `paosd`/`paosctl` chạy được thật — xem [Hướng dẫn sử dụng & Luồng dự án](docs/user-guide.md) và tiến độ ở [doc 13 — Roadmap](docs/13-roadmap-and-milestones.md).
 
 ## 1. Tài liệu là nguồn sự thật
 
@@ -58,4 +58,4 @@ Xem [doc 17 — Contributing & Coding Standards](docs/17-contributing-and-coding
 
 ## 5. Giấy phép & phạm vi
 
-Dự án cá nhân, một người, một máy ([ADR-0011](docs/15-adr-log.md)). Không phải sản phẩm SaaS đa người dùng ở v1. Xem [Anti-goals ở doc 00 §6](docs/00-vision-and-principles.md).
+Một máy, nhiều tổ chức và thương hiệu do chủ máy quản lý ([ADR-0063](docs/15-adr-log.md)). Không phải dịch vụ SaaS cho thuê. Xem [Anti-goals ở doc 00 §6](docs/00-vision-and-principles.md).

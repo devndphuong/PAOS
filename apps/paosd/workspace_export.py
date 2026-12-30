@@ -17,6 +17,7 @@ from typing import Any
 
 import aiosqlite
 
+from apps.paosd.backup import PROJECT_DIRS
 from apps.paosd.knowledge_store import KnowledgeStore
 from apps.paosd.memory_store import MemoryStore
 from kernel import clock
@@ -41,10 +42,14 @@ EXPORT_TABLES = (
     "artifacts",
     "artifact_edits",
     "audit_log",
+    "schedules",
+    "schedule_runs",
     "kg_nodes",
     "kg_edges",
 )
 # Bảng được NẠP LẠI khi import (INSERT OR IGNORE theo khóa chính — không ghi đè dữ liệu có sẵn).
+# Thư mục dự án và tư liệu của người dùng: chép nguyên cây, khi nhập không ghi đè file đã có.
+USER_DIRS = (*PROJECT_DIRS, "media")
 IMPORT_TABLES = ("kg_nodes", "kg_edges", "artifacts", "artifact_edits")
 
 _README = """# Xuất workspace PAOS
@@ -58,6 +63,7 @@ Thư mục này đọc được hoàn toàn bằng tay, không cần PAOS.
 | `knowledge.jsonld` | đồ thị tri thức (JSON-LD) | trình soạn thảo / công cụ JSON-LD |
 | `data/<bảng>.jsonl` | mỗi dòng 1 bản ghi JSON (process, event...) | soạn thảo, `jq` |
 | `artifacts/` | file sản phẩm nguyên bản, đường dẫn như trong workspace | bất kỳ ứng dụng nào |
+| `user/` | dự án, nhân vật, quy trình (JSON) và ảnh/nhạc bạn đưa vào | bất kỳ ứng dụng nào |
 | `plugins/` | mã plugin đã cài (cài lại bằng `paosctl plugin install`) | trình soạn thảo |
 
 Lưu ý riêng tư: thư mục này chứa dữ liệu cá nhân của bạn (sở thích, nội dung tài liệu).
@@ -84,6 +90,7 @@ class ImportSummary:
     memory_items: int = 0
     rows_added: dict[str, int] = field(default_factory=dict)
     artifact_files: int = 0
+    user_files: int = 0
     skipped: list[str] = field(default_factory=list)
     plugins_not_installed: list[str] = field(default_factory=list)
 
@@ -104,6 +111,19 @@ def _contained(root: Path, relative: str) -> Path | None:
     except ValueError:
         return None
     return candidate
+
+
+def _copy_tree(source: Path, target: Path) -> int:
+    """Chép các thư mục của người dùng; file đã có ở đích thì giữ nguyên. Trả số file đã chép."""
+    copied = 0
+    for name in USER_DIRS:
+        for path in (source / name).glob("*"):
+            wanted = target / name / path.name
+            if path.is_file() and not path.is_symlink() and not wanted.exists():
+                wanted.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, wanted)
+                copied += 1
+    return copied
 
 
 class WorkspaceExporter:
@@ -166,6 +186,8 @@ class WorkspaceExporter:
                 shutil.copy2(source, target)
                 copied += 1
 
+        user_files = _copy_tree(self._root, dest / "user")
+
         plugins: list[str] = []
         plugins_dir = self._root / "plugins"
         if plugins_dir.is_dir():
@@ -184,6 +206,7 @@ class WorkspaceExporter:
             "tables": table_rows,
             "memory_items": len(memory),
             "artifact_files": copied,
+            "user_files": user_files,
             "plugins": plugins,
         }
         (dest / "manifest.json").write_text(
@@ -221,6 +244,8 @@ class WorkspaceExporter:
             if table == "artifacts":
                 rows = self._restore_artifact_files(source, rows, summary)
             summary.rows_added[table] = await self._insert_ignore(table, rows)
+
+        summary.user_files = _copy_tree(source / "user", self._root)
 
         plugins_dir = source / "plugins"
         if plugins_dir.is_dir():

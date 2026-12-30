@@ -1,0 +1,15 @@
+# Quyết định quan trọng
+
+Mục lục. Nội dung đầy đủ và lý do nằm trong [ADR log](15-adr-log.md); ghi quyết định mới ở đó rồi thêm một dòng ở đây.
+
+| Quyết định | ADR |
+|---|---|
+| SQLite WAL, một luồng ghi | 0002, 0024 |
+| Kernel không biết AI; gọi AI chỉ qua capability | 0004, 0009 |
+| Workflow khai báo bằng YAML | 0006 |
+| Local-first, dịch vụ đám mây là tùy chọn | 0007 |
+| Xóa vào thùng rác; sao lưu hằng ngày; không giao bản giả lập; chỉ nhận lệnh từ máy này | 0012, 0061 |
+| Lịch chạy bền và chạy tiếp theo bước | 0062 |
+| Nhiều tổ chức, nhiều thương hiệu, vẫn một máy | 0063 (thay 0011) |
+| Mô hình ngôn ngữ không chạy trên GPU bằng Vulkan | 0058 |
+| Hoạt hình, quảng cáo, đọc truyện dựng trên máy | 0042, 0050, 0053 |

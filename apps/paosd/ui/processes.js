@@ -1,5 +1,6 @@
 // Màn 1 — Processes (doc 10 §8): bảng như Task Manager, làm mới liên tục.
-import { api, h, empty, fmtDuration, money, whyNumber, kv, intro, table } from "./lib.js";
+import { schedulePanel, whenPicker } from "./care.js";
+import { postJson, api, h, empty, fmtDuration, money, whyNumber, kv, intro, table } from "./lib.js";
 import { mediaPicker, pickedMedia, setPickedMedia } from "./media.js";
 import { showJob, renameJob, deleteJob } from "./jobs.js";
 
@@ -45,6 +46,7 @@ function launcher(ctx) {
     launcherBox.scrollIntoView({ behavior: "smooth" });
   };
   const picker = mediaPicker();
+  const timing = whenPicker();
   kind.addEventListener("change", () => { hint.textContent = KINDS[kind.value].hint; picker.hidden = kind.value !== "video"; });
   const go = async () => {
     const k = KINDS[kind.value];
@@ -53,12 +55,18 @@ function launcher(ctx) {
     try {
       const body = { intent: k.intent, spec: k.spec(text.value.trim()), name: title.value.trim() };
       if (k.ref) body.workflow_ref = k.ref;
+      const later = timing.read();
+      if (later) {
+        await postJson("/v1/schedules", { ...body, ...later });
+        msg.textContent = "Đã đặt lịch, xem ở khung Lịch chạy."; text.value = ""; title.value = ""; timing.clear(); setPickedMedia([]); launcherCtx.refresh();
+        return;
+      }
       const out = await api("/v1/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       msg.textContent = `Đã giao việc, PID ${out.pid} — xem tiến độ ở bảng bên dưới, kết quả ở màn Sản phẩm.`; text.value = ""; title.value = ""; setPickedMedia([]); launcherCtx.refresh();
     } catch (e) { msg.textContent = `Không giao được: ${e.message}`; }
   };
   launcherBox = h("div", { class: "panel", style: "margin-bottom:16px" }, h("h3", {}, "Giao việc mới"),
-    h("div", { class: "row" }, kind, h("button", { class: "btn primary", onclick: go }, "Giao việc"), msg), hint, title, text, picker);
+    h("div", { class: "row" }, kind, h("button", { class: "btn primary", onclick: go }, "Giao việc"), msg), hint, title, text, picker, timing.box);
   return launcherBox;
 }
 
@@ -73,7 +81,7 @@ export async function changed() {
 export async function render(root, ctx) {
   const processes = await api("/v1/processes");
   drawn = signature(processes);
-  const box = launcher(ctx);
+  const box = h("div", {}, launcher(ctx), await schedulePanel(ctx.refresh));
   if (processes.length === 0) { root.replaceChildren(...intro("Công việc", "Mỗi việc bạn giao là một tiến trình (Process) như trong Task Manager."), box, empty("Chưa có việc nào — giao việc đầu tiên ở khung trên.")); return; }
   const pctOf = (p) => (p.state === "SUCCEEDED" ? 100 : Math.round(p.progress));
   const rows = await Promise.all(processes.map(async (p) => h("tr", {},

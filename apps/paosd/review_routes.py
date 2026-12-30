@@ -15,6 +15,8 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from apps.paosd.trash import Trash
+
 _ID = re.compile(r"[a-z0-9-]{6,40}")
 _MAX_BYTES = 4 * 1024 * 1024
 
@@ -112,13 +114,14 @@ def _summary(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def register_review_routes(app: FastAPI, data_dir: Path) -> None:
-    _register(app, data_dir / "reviews", "/v1/reviews", ReviewProject)
-    _register(app, data_dir / "stories", "/v1/stories", StoryProject)
-    _register(app, data_dir / "toons", "/v1/toons", ToonProject)
+def register_review_routes(app: FastAPI, data_dir: Path, trash: Trash | None = None) -> None:
+    trash = trash or Trash(None, data_dir)
+    _register(app, data_dir / "reviews", "/v1/reviews", ReviewProject, trash)
+    _register(app, data_dir / "stories", "/v1/stories", StoryProject, trash)
+    _register(app, data_dir / "toons", "/v1/toons", ToonProject, trash)
 
 
-def _register(app: FastAPI, root: Path, url: str, schema: type[BaseModel]) -> None:
+def _register(app: FastAPI, root: Path, url: str, schema: type[BaseModel], trash: Trash) -> None:
     def _file(project_id: str) -> Path:
         if not _ID.fullmatch(project_id):
             raise HTTPException(status_code=400, detail="Mã dự án không hợp lệ")
@@ -161,8 +164,11 @@ def _register(app: FastAPI, root: Path, url: str, schema: type[BaseModel]) -> No
         partial.replace(path)
         return {"ok": True, "updated": data["updated"]}
 
-    def delete_project(project_id: str) -> dict[str, Any]:
-        _file(project_id).unlink(missing_ok=True)
+    async def delete_project(project_id: str) -> dict[str, Any]:
+        path = _file(project_id)
+        if path.is_file():
+            title = _summary(read_project(project_id))["title"]
+            await trash.put("project", f"{root.name}: {title}", [path])
         return {"ok": True}
 
     app.get(url)(list_projects)

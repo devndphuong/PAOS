@@ -77,6 +77,23 @@ flowchart LR
   P --> R[ffmpeg: ảnh chuyển động + clip + giọng đọc + phụ đề] --> V[video.mp4]
 ```
 
+### Hẹn giờ, thùng rác và sao lưu (ADR-0061, ADR-0062)
+
+**Hẹn giờ**: màn Công việc → điền việc → chọn giờ ở "Hẹn giờ" → Giao việc. Có thể lặp hằng ngày hoặc hằng tuần. Khung
+"Lịch chạy" cho tạm dừng, bật lại, hủy. PAOS phải đang bật; máy tắt qua giờ hẹn thì bật lại trong 12 giờ sẽ chạy bù một lần.
+
+**Thùng rác**: thứ bạn xóa nằm ở Cài đặt → Thùng rác trong 30 ngày, bấm "Khôi phục" để lấy lại.
+
+**Sao lưu**: tự chạy mỗi ngày, giữ 14 bản, gồm cơ sở dữ liệu và các dự án (không gồm video, ảnh). Nên đặt "Thư mục sao
+lưu" ở Cài đặt sang ổ khác với dữ liệu. Khôi phục: `paosctl stop`, rồi `paosctl backup list` và `paosctl backup restore <tên bản>`.
+
+```mermaid
+flowchart LR
+  L[Lịch] -->|tới giờ, tạo đúng một lần| Q[Hàng đợi] --> V[Chạy từng bước]
+  V -->|tắt máy giữa chừng| R[Bật lại: dùng lại bước đã xong] --> V
+  V --> S[Sản phẩm] -->|xóa| T[Thùng rác 30 ngày] -->|khôi phục| S
+```
+
 ### Studio video (ADR-0042)
 
 Vào **Studio video**: đặt tên → điền brief (Thông điệp, Khách hàng, Sản phẩm, Phong cách, Ưu đãi, Giá, Kêu gọi) → chọn ảnh/clip → **① Lập phân cảnh** → sửa → **▶ Xem trước** → **⚡ Dựng bản cuối**.
@@ -192,7 +209,7 @@ Xác nhận xong bấm "Xem thử lời này" để xem riêng lời đó trong 
 
 **Nối ChatGPT**: Cài đặt → khung ChatGPT → Cài → Đăng nhập (trang chính thức của OpenAI mở ra, bạn tự
 đăng nhập) → Thử. Không cần thẻ, không dùng API trả tiền. Khi bạn chọn ChatGPT, nội dung bạn nhập được
-gửi tới OpenAI. Công tắc "dùng cho mọi màn" mặc định tắt. Hết lượt miễn phí thì hệ thống tự dùng mô
+gửi tới OpenAI. Hết lượt miễn phí thì hệ thống tự dùng mô
 hình trên máy.
 
 **Nhân vật 3D (ADR-0052)**: ngoài 6 phong cách 2D có thêm phong cách `anime3d`, nhân vật 3D có xương, nét

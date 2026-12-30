@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -14,16 +15,21 @@ from pydantic import BaseModel
 
 from apps.paosd import build_id
 from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, ArtifactStore
+from apps.paosd.backup import BackupStore
+from apps.paosd.care_routes import register_care_routes
 from apps.paosd.chatgpt_routes import register_chatgpt_routes
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.dashboard import build_overview, build_registry, read_policies
 from apps.paosd.data_routes import register_data_routes
 from apps.paosd.decision_engine import DecisionEngine
 from apps.paosd.flow_routes import register_flow_routes
+from apps.paosd.housekeeping import run_forever
 from apps.paosd.knowledge_provider import query_topic
 from apps.paosd.knowledge_store import KGEdge, KGNode, KnowledgeStore
+from apps.paosd.launcher import JobLauncher
+from apps.paosd.local_only import LocalOnly
 from apps.paosd.media_routes import register_media_routes
-from apps.paosd.media_store import MediaError, MediaStore
+from apps.paosd.media_store import MediaStore
 from apps.paosd.memory_retriever import MemoryRetriever, RetrievedMemory
 from apps.paosd.memory_store import MemoryItem, MemoryStore
 from apps.paosd.plugin_manager import PluginManager, PluginSummary
@@ -31,8 +37,10 @@ from apps.paosd.process_admin import ProcessAdmin
 from apps.paosd.process_routes import register_process_routes
 from apps.paosd.review_routes import register_review_routes
 from apps.paosd.runner import Runner
+from apps.paosd.scheduler import Scheduler
 from apps.paosd.toon_library import register_library_routes
 from apps.paosd.toon_routes import register_toon_routes
+from apps.paosd.trash import Trash
 from apps.paosd.workspace_export import ExportFormatError, WorkspaceExporter
 from kernel import clock
 from kernel.errors import PaosError
@@ -460,6 +468,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     decision_engine: DecisionEngine,
     registry: Registry,
     plugin_manager: PluginManager,
+    backups: BackupStore,
 ) -> FastAPI:
     """Lớp mỏng dịch HTTP <-> Kernel API (doc 04 §1) — không chứa logic nghiệp vụ.
     `store`/`workspace_root` chỉ dùng để dựng `ArtifactStore` (P-M4-3) — cùng
@@ -476,15 +485,17 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     gọi thẳng nó), dựng lại 1 instance khác ở đây sẽ tách rời khỏi cái Router
     đang dùng."""
     app = FastAPI(title="paosd")
+    app.add_middleware(LocalOnly)
+    trash = Trash(store, workspace_root)
     artifacts = ArtifactStore(store, workspace_root)
     register_data_routes(app, artifacts, workspace_root)
     media = MediaStore(workspace_root)
-    register_media_routes(app, media)
-    register_flow_routes(app, workspace_root)
-    register_review_routes(app, workspace_root)
+    register_media_routes(app, media, trash)
+    register_flow_routes(app, workspace_root, trash)
+    register_review_routes(app, workspace_root, trash)
     register_chatgpt_routes(app)
     register_toon_routes(app)
-    register_library_routes(app, workspace_root)
+    register_library_routes(app, workspace_root, trash)
     memory_store = MemoryStore(store, events)
     knowledge_store = KnowledgeStore(store, events)
     memory_retriever = MemoryRetriever(store, memory_store, runner.router, knowledge_store)
@@ -493,35 +504,22 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     # riêng của nó cho estimate/record_actual/check_budget (không dùng chung,
     # cùng tinh thần CacheStore).
     cost_engine = CostEngine(store)
-    register_process_routes(app, ProcessAdmin(store, workspace_root))
+    register_process_routes(app, ProcessAdmin(store, workspace_root, trash))
+    launcher = JobLauncher(manager, decision_engine, media)
+    scheduler = Scheduler(store, launcher)
+    register_care_routes(app, scheduler, trash, backups)
+    app.state.housekeeping = partial(run_forever, scheduler, backups, trash)
 
     @app.post("/v1/jobs", response_model=CreateJobResponse)
     async def create_job(body: CreateJobRequest) -> CreateJobResponse:
         try:
-            spec = media.resolve_spec(body.spec)
-        except MediaError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        try:
-            workflow_ref = body.workflow_ref
-            selection = None
-            if workflow_ref is None:
-                # Thiếu workflow_ref -> Decision Engine chọn theo intent (doc 06
-                # §1.1 bước 1-3). Chấm điểm TRƯỚC khi process_id tồn tại — ghi
-                # Decision Record (bước 5) chỉ sau khi manager.create() xong,
-                # xem docstring apps/paosd/decision_engine.py.
-                selection = await decision_engine.choose_workflow(intent=body.intent, spec=spec)
-                # Runner chỉ đi đường DAG khi workflow_ref có tiền tố "workflow:" (runner.py);
-                # Decision Record vẫn lưu dạng trần `<id>@<version>` (selection.chosen.ref).
-                workflow_ref = f"workflow:{selection.chosen.ref}"
-            process = await manager.create(
+            process = await launcher.launch(
                 intent=body.intent,
-                spec=spec,
+                spec=body.spec,
                 name=body.name,
-                workflow_ref=workflow_ref,
+                workflow_ref=body.workflow_ref,
                 priority=body.priority,
             )
-            if selection is not None:
-                await decision_engine.record_selection(process.process_id, selection)
         except PaosError as exc:
             raise HTTPException(status_code=400, detail=exc.to_dict()) from exc
         return CreateJobResponse(

@@ -207,3 +207,24 @@ async def test_audit_log_detail_redacted_before_persisted(store: StateStore) -> 
 
     detail_json = await store.read(_select)
     assert "abcdef123456xyz" not in detail_json
+
+
+def test_social_platform_tokens_never_survive() -> None:
+    from kernel.redact import redact_deep  # noqa: PLC0415
+
+    secrets = {
+        "graph": "EAABsbCS1iHgBAKZCZDtoken1234567890",
+        "oauth": "ya29.a0AfH6SMBxxxxxxxxxxxx",
+        "short_video": "act.example12345Example12345Example",
+        "url": "https://x/?access_token=abcdef123456&fields=id",
+        "form": "client_secret=abcdefgh12345678",
+        "json": '{"refresh_token": "abcdef-123456"}',
+        "refresh_token": "ngan",
+        "nested": [{"Authorization": "bat ky"}],
+    }
+    out = str(redact_deep(secrets))
+    for leaked in ("EAABs", "ya29", "act.", "abcdef", "'ngan'", "bat ky"):
+        assert leaked not in out
+    assert "fields=id" in out
+    plain = {"usage": {"in_tokens": 5}, "sha": "9f2c" * 16, "text": "act. 1: mở màn"}
+    assert redact_deep(plain) == plain

@@ -25,7 +25,31 @@ _PATTERNS = (
     re.compile(r"AKIA[0-9A-Z]{16}"),  # AWS access key ID
     re.compile(r"xox[baprs]-[0-9A-Za-z-]{10,}"),  # Slack token
     re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),  # GitHub token
+    re.compile(r"\bEAA[A-Za-z0-9]{12,}"),  # token kiểu Graph API
+    re.compile(r"\bya29\.[A-Za-z0-9._-]{8,}"),  # access token OAuth
+    re.compile(r"\b1//[A-Za-z0-9_-]{20,}"),  # refresh token OAuth
+    re.compile(r"\b(?:act|rft|clt)\.[A-Za-z0-9!._-]{16,}"),  # token nền tảng video ngắn
+    re.compile(
+        r"(?:access_token|refresh_token|id_token|client_secret|code_verifier)[\"']?\s*[=:]\s*"
+        r"[\"']?[^\s&\"',}]{6,}",
+        re.IGNORECASE,
+    ),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----"),
+)
+
+# Giá trị của các khóa này luôn bị che, dù chuỗi trông thế nào.
+_SECRET_KEYS = frozenset(
+    {
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "client_secret",
+        "api_key",
+        "password",
+        "authorization",
+        "cookie",
+        "code_verifier",
+    }
 )
 
 _MASK = "***REDACTED***"
@@ -45,7 +69,10 @@ def redact_deep(value: Any) -> Any:
     if isinstance(value, str):
         return redact(value)
     if isinstance(value, dict):
-        return {k: redact_deep(v) for k, v in value.items()}
+        return {
+            k: _MASK if v and str(k).lower() in _SECRET_KEYS else redact_deep(v)
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [redact_deep(v) for v in value]
     if isinstance(value, tuple):

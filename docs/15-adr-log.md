@@ -106,7 +106,7 @@
 ---
 
 ## ADR-0011 — v1 là một người dùng, một máy
-**Trạng thái:** Accepted
+**Trạng thái:** Superseded bởi ADR-0063
 
 **Quyết định:** không thiết kế cho multi-user, multi-tenant, đồng bộ nhiều máy ở v1.
 **Lý do:** mọi khái niệm multi-user (auth, phân quyền theo user, khóa phân tán, đồng bộ xung đột) sẽ nhân đôi độ phức tạp cho một nhu cầu chưa tồn tại. Đây là ứng dụng trực tiếp của Anti-goals.
@@ -1147,3 +1147,51 @@ hai lỗi cùng loại: ô xác nhận còn sót từ dự án mở trước, v�
 
 **Giới hạn.** Bản dịch ghép theo thứ tự dòng, máy không kiểm nghĩa có khớp. Vai, giọng, bối cảnh do mã đoán từ tên và
 từ khóa, người dùng đổi ở bước 6. Chỉ dùng với hình thức Hội thoại.
+
+---
+
+## ADR-0061 — Bảo vệ dữ liệu: sao lưu, thùng rác, không giao bản giả lập, chỉ nhận lệnh từ máy này (2026-12-30)
+
+**Bối cảnh.** Kiểm toán ([doc 23](23-phase01-system-audit.md)) thấy: chưa từng có bản sao lưu; xóa là mất hẳn và không ghi nhật ký,
+trái ADR-0012; thiếu engine thì bản giả lập được báo thành công; API nhận mọi `Host` và `Origin`; bảng giới hạn GPU/CPU rỗng.
+
+**Quyết định.**
+- Sao lưu mỗi ngày bằng SQLite backup API kèm dự án JSON, giữ 14 bản, `backup_dir` đặt được sang ổ khác. Khôi phục chỉ khi paosd đã tắt;
+  dữ liệu cũ được cất riêng, lỗi giữa chừng thì trả lại.
+- Xóa việc, sản phẩm, tư liệu, dự án, nhân vật, quy trình đều qua `Trash`: chuyển file, giữ dòng dữ liệu, ghi `audit_log` cùng transaction.
+  Quá 30 ngày mới dọn. Thay phần "xóa hẳn" của ADR-0041.
+- Provider `stub.*` chỉ hợp lệ khi `PAOS_STUB_ONLY=1`. Tìm theo nghĩa trong bộ nhớ bỏ qua bước vector nếu chưa có mô hình.
+- `LocalOnly` chặn `Host` lạ và thao tác ghi từ trang khác.
+- Dung lượng mặc định `gpu: 1`, `cpu_heavy: 1`.
+- Bỏ công tắc "ChatGPT cho mọi màn" khỏi giao diện vì bộ lọc riêng tư luôn chặn nó.
+
+**Hệ quả.** Máy thiếu Ollama hoặc ffmpeg sẽ thấy lỗi rõ ràng, thay vì tệp chữ giả. Xóa không trả dung lượng ngay.
+
+---
+
+## ADR-0062 — Lịch chạy bền và chạy tiếp theo bước (2026-12-30)
+
+**Quyết định.**
+- Bảng `schedules`, `schedule_runs`. Bộ lập lịch chỉ tạo việc; `Runner` vẫn là nơi thực thi duy nhất. Khóa chính `(schedule_id, due_at)` làm mỗi mốc
+  được giành đúng một lần; mã mốc ghi vào `spec` của việc nên tắt máy giữa chừng vẫn biết việc đã tạo hay chưa.
+- Lỡ nhiều mốc thì chạy bù một lần nếu còn trong hạn (mặc định 12 giờ), quá hạn thì ghi `MISSED`.
+- Lịch lặp dùng `cronsim`, giờ theo múi giờ của lịch. Cửa sổ trong `policies/time.yaml` nay tính theo giờ địa phương (thay phần UTC của ADR-0031).
+- Kết quả từng bước lưu ở `tasks.output_json`. Khởi động lại thì dùng lại đoạn đầu liền nhau đã xong, với điều kiện đầu vào không đổi;
+  từ bước đầu tiên phải chạy lại thì mọi bước sau cũng chạy lại. Kết quả có chứa bí mật thì không lưu.
+- Thử lại ở mức bước chờ `base_ms * 2^(n-1)`, tối đa 5 phút.
+
+**Đã loại.** APScheduler, huey, Procrastinate, croniter: lý do ở [sổ mã nguồn mở](OPEN_SOURCE_REGISTRY.md).
+
+**Giới hạn.** Bước gọi ra ngoài mà chưa kịp ghi kết quả vẫn có thể bị gọi lại; đăng bài phải có khóa chống trùng riêng ở Phase 6.
+
+---
+
+## ADR-0063 — Nhiều tổ chức, nhiều thương hiệu trên một máy (thay ADR-0011) (2026-12-30)
+
+**Bối cảnh.** Chủ dự án yêu cầu PAOS quản lý nhiều khách hàng và nhiều thương hiệu. ADR-0011 từng hoãn việc này tới khi có nhu cầu thật.
+
+**Quyết định.** Mọi dữ liệu nghiệp vụ thuộc một tổ chức và một thương hiệu. Vẫn một máy, một tiến trình, một cơ sở dữ liệu, không làm dịch vụ cho thuê.
+Chủ dự án là người vận hành duy nhất lúc đầu; bảng vai trò có sẵn, đăng nhập cho khách để sau. AI đám mây mặc định tắt, bật theo từng thương hiệu.
+Cách cô lập: khóa ghép `(org_id, id)`, bật khóa ngoại, repository bắt buộc nhận `TenantContext`, kiểm thử "tổ chức A đọc B" thành cổng CI.
+
+**Trạng thái.** Đã chốt hướng, chưa có mã.

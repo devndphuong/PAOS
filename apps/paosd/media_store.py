@@ -162,9 +162,6 @@ class MediaStore:
             partial.unlink(missing_ok=True)
         return self._describe(target)
 
-    def delete(self, name: str) -> None:
-        self.path_of(name).unlink()
-
     def resolve_spec(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Đổi TÊN file thành đường dẫn trong kho. `media` (danh sách) được thay bằng đường dẫn;
         `files` = tên -> đường dẫn cho mọi file storyboard nhắc tới. Client không tự đặt được."""

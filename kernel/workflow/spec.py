@@ -34,6 +34,7 @@ def _spec_error(message: str, *, hint: str, workflow_id: str = "") -> PaosError:
 @dataclass(frozen=True)
 class RetryPolicy:
     max: int = 0
+    base_ms: int = 2000  # chờ base_ms * 2^(lần-1) giữa hai lần thử (doc 03 §2.3)
 
 
 @dataclass(frozen=True)
@@ -95,7 +96,7 @@ class WorkflowSpec:
 def _parse_retry(data: dict[str, Any] | None) -> RetryPolicy:
     if not data:
         return RetryPolicy()
-    return RetryPolicy(max=int(data.get("max", 0)))
+    return RetryPolicy(max=int(data.get("max", 0)), base_ms=int(data.get("base_ms", 2000)))
 
 
 def _parse_on_fail(data: dict[str, Any] | None) -> OnFail | None:
@@ -377,7 +378,7 @@ def _step_to_dict(step: Step) -> dict[str, Any]:
     if step.resources:
         result["resources"] = list(step.resources)
     if step.retry.max:
-        result["retry"] = {"max": step.retry.max}
+        result["retry"] = {"max": step.retry.max, "base_ms": step.retry.base_ms}
     if step.on_fail is not None:
         result["on_fail"] = {
             "goto": step.on_fail.goto,

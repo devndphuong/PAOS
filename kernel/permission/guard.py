@@ -30,7 +30,7 @@ from kernel import clock, ids
 from kernel.errors import ErrorCode, PaosError
 from kernel.events.bus import EventBus
 from kernel.events.types import EventType
-from kernel.redact import redact_deep
+from kernel.redact import redact, redact_deep
 from kernel.state.db import StateStore
 
 
@@ -87,6 +87,33 @@ class PermissionDecision:
     tier: PermissionTier
     allowed: bool  # True cho AUTO; False cho CONFIRM (đang chờ) và FORBIDDEN (đã chặn)
     approval_id: str | None = None  # chỉ có giá trị khi tier=CONFIRM
+
+
+async def insert_audit(
+    conn: aiosqlite.Connection,
+    *,
+    action: str,
+    target: str,
+    actor: str = "owner",
+    tier: PermissionTier = PermissionTier.AUTO,
+    approved_by: str | None = None,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    """Ghi 1 dòng `audit_log` trong transaction ĐANG MỞ của caller, để hành động và dấu vết của nó
+    cùng thành công hoặc cùng không (ADR-0061)."""
+    await conn.execute(
+        "INSERT INTO audit_log(actor, action, target, tier, approved_by, detail_json, at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            actor,
+            action,
+            redact(target),
+            tier.value,
+            approved_by,
+            json.dumps(redact_deep(detail or {}), ensure_ascii=False),
+            clock.now().isoformat(),
+        ),
+    )
 
 
 class PermissionGuard:
@@ -157,21 +184,14 @@ class PermissionGuard:
         approved_by: str | None,
         detail: dict[str, Any] | None,
     ) -> None:
-        detail_json = json.dumps(redact_deep(detail or {}), ensure_ascii=False)
-
-        async def _insert(conn: aiosqlite.Connection) -> None:
-            await conn.execute(
-                "INSERT INTO audit_log(actor, action, target, tier, approved_by, "
-                "detail_json, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    actor,
-                    action,
-                    target,
-                    tier.value,
-                    approved_by,
-                    detail_json,
-                    clock.now().isoformat(),
-                ),
+        await self._store.write(
+            lambda conn: insert_audit(
+                conn,
+                action=action,
+                actor=actor,
+                target=target,
+                tier=tier,
+                approved_by=approved_by,
+                detail=detail,
             )
-
-        await self._store.write(_insert)
+        )

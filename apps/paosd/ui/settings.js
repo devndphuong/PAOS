@@ -1,7 +1,8 @@
 // Màn "Cài đặt & lưu trữ": xem/đổi nơi lưu dữ liệu (ADR-0038). Mọi thứ chỉ ở máy bạn.
+import { carePanels } from "./care.js";
 import { intro, api, h, postJson, toast, pill } from "./lib.js";
 
-const LABEL = { data_dir: "Thư mục lưu dữ liệu", docs_dir: "Thư mục tài liệu tra cứu", port: "Cổng giao diện", searxng_url: "Địa chỉ SearXNG" };
+const LABEL = { data_dir: "Thư mục lưu dữ liệu", docs_dir: "Thư mục tài liệu tra cứu", port: "Cổng giao diện", searxng_url: "Địa chỉ SearXNG", backup_dir: "Thư mục sao lưu", timezone: "Múi giờ" };
 const SRC = { env: "biến môi trường", file: "file cấu hình", default: "mặc định" };
 const DERIVED = { database: "Cơ sở dữ liệu", artifacts: "Sản phẩm (video, kịch bản…)", plugins: "Plugin đã cài", exports: "Thư mục gốc" };
 let editing = false; // đang sửa thì không vẽ lại
@@ -34,22 +35,19 @@ async function chatgpt() {
     status.textContent = reply;
   };
   const status = h("p", { class: "hint", "aria-live": "polite" }, busy ? `${busy}…` : reply || (s.last_error ? `Lần dùng gần nhất: ${s.last_error}` : ""));
-  const box = h("input", { type: "checkbox", id: "gpt-all" });
-  box.checked = s.all_screens;
-  box.addEventListener("change", () => act("PUT", "/v1/chatgpt", { all_screens: box.checked }).catch((e) => toast(e.message, "err")));
   const login = h("button", { class: s.signed_in ? "btn" : "btn primary", onclick: run("Đang mở trang đăng nhập", async () => { await act("POST", "/v1/chatgpt/login"); return "Đăng nhập ở trang OpenAI vừa mở trong trình duyệt. Trạng thái ở đây tự cập nhật."; }) }, s.signed_in ? "Đăng nhập lại" : "Đăng nhập ChatGPT");
   return h("div", { class: "panel" }, h("h3", {}, "ChatGPT ", !s.installed ? pill("chưa cài", "warn") : s.signed_in ? pill("đã kết nối", "ok") : pill("chưa đăng nhập", "warn")),
     h("p", { class: "hint" }, "Dùng tài khoản ChatGPT của bạn, gói Free cũng được. PAOS không dùng khóa API nên không phát sinh tiền; hết lượt miễn phí thì dừng và chuyển sang mô hình trên máy."),
     h("div", { class: "row wrap" }, s.installed ? login : h("button", { class: "btn primary", onclick: run("Đang cài Codex CLI (khoảng 500 MB)", async () => { await act("POST", "/v1/chatgpt/install"); return "Đã cài xong, giờ bấm Đăng nhập ChatGPT."; }) }, "Cài công cụ kết nối"),
       s.signed_in ? h("button", { class: "btn", onclick: run("Đang hỏi thử", async () => `ChatGPT trả lời: ${(await act("POST", "/v1/chatgpt/test")).text}`) }, "Hỏi thử một câu") : ""),
     status,
-    h("label", { class: "row", for: "gpt-all" }, box, h("span", {}, "Cho mọi màn của PAOS dùng ChatGPT thay mô hình trên máy")),
-    h("p", { class: "hint" }, "Khi bật, nội dung bạn nhập ở các màn đó (truyện, tài liệu, ý tưởng…) được gửi tới OpenAI. Đang tắt thì chỉ màn Hội thoại hoạt hình dùng, khi bạn chọn ChatGPT ở đó."));
+    h("p", { class: "hint" }, "Chỉ màn Hoạt hình kể chuyện dùng ChatGPT, và chỉ khi bạn chọn ChatGPT ở đó. Nội dung của các màn khác không rời máy."));
 }
 
-export async function render(root) {
+export async function render(root, ctx) {
   const cfg = await api("/v1/config");
   const gpt = await chatgpt();
+  const care = await carePanels(ctx.refresh);
   const inputs = {};
   const rows = cfg.items.map((it) => {
     const input = h("input", { value: it.value ?? "", placeholder: String(it.default || "(trống)"), class: "wide", spellcheck: "false" });
@@ -82,6 +80,6 @@ export async function render(root) {
       h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => save(true) }, "Lưu & khởi động lại"), h("button", { class: "btn", onclick: () => save(false) }, "Chỉ lưu"),
         h("span", { class: "hint" }, `File cấu hình: ${cfg.config_file}`))),
     h("div", { class: "note" }, "Lưu ý: đổi thư mục dữ liệu sẽ bắt đầu với dữ liệu TRỐNG ở nơi mới — dữ liệu cũ vẫn nguyên ở thư mục cũ (không bị xóa hay tự chuyển). Muốn mang theo, dùng paosctl export rồi paosctl import."),
-    gpt, derived);
+    ...care, gpt, derived);
 }
 export const refreshMs = 4000;

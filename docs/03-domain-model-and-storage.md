@@ -245,6 +245,15 @@ CREATE TABLE audit_log (               -- append-only, không bao giờ UPDATE/D
   id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, action TEXT NOT NULL,
   target TEXT, tier TEXT, approved_by TEXT, detail_json TEXT, at TEXT NOT NULL);
 
+-- === Lịch chạy (ADR-0062) === ; tasks có thêm cột output_json
+CREATE TABLE schedules (
+  schedule_id TEXT PRIMARY KEY, name TEXT, intent TEXT, spec_json TEXT, workflow_ref TEXT,
+  priority INTEGER, cron TEXT, timezone TEXT, next_run_at TEXT, grace_sec INTEGER,
+  state TEXT, created_at TEXT, updated_at TEXT);      -- ACTIVE | PAUSED | DONE
+CREATE TABLE schedule_runs (
+  schedule_id TEXT, due_at TEXT, state TEXT, process_id TEXT, detail TEXT, at TEXT,
+  PRIMARY KEY(schedule_id, due_at));                  -- CLAIMED | STARTED | MISSED | FAILED
+
 CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT);
 ```
 

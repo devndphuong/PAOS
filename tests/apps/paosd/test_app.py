@@ -22,6 +22,7 @@ import yaml
 
 from apps.paosd import config, killswitch
 from apps.paosd.app import create_app
+from apps.paosd.backup import BackupStore
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.decision_engine import DecisionEngine
 from apps.paosd.memory_store import MemoryStore
@@ -124,6 +125,7 @@ async def client(  # noqa: PLR0917 — mỗi tham số là 1 fixture pytest cầ
         decision_engine,
         registry,
         plugin_manager,
+        BackupStore(tmp_path / "state.db", tmp_path / "workspace"),
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:

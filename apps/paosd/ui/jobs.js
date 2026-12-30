@@ -11,8 +11,8 @@ export async function renameJob(p, refresh) {
 }
 
 export async function deleteJob(p, refresh) {
-  if (!confirm(`XÓA HẲN việc "${p.name}" (PID ${p.pid})?\n\nToàn bộ video, ảnh, âm thanh, kịch bản trong thư mục của việc này sẽ bị xóa khỏi máy và không khôi phục được.`)) return;
-  try { await api(`/v1/processes/${p.pid}`, { method: "DELETE" }); toast("Đã xóa"); refresh(); }
+  if (!confirm(`Xóa việc "${p.name}" (PID ${p.pid})?\n\nVideo, ảnh, âm thanh, kịch bản của việc này vào Thùng rác, lấy lại được trong 30 ngày ở màn Cài đặt.`)) return;
+  try { await api(`/v1/processes/${p.pid}`, { method: "DELETE" }); toast("Đã chuyển vào thùng rác"); refresh(); }
   catch (e) { toast(e.message, "err"); }
 }
 

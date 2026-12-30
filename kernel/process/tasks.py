@@ -12,7 +12,7 @@ phức tạp hơn (parallel cần WAITING chẳng hạn) sẽ thêm đúng lúc 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
@@ -22,6 +22,7 @@ from kernel import clock, ids
 from kernel.errors import ErrorCode, PaosError
 from kernel.events.bus import EventBus
 from kernel.events.types import EventType
+from kernel.redact import redact_deep
 from kernel.state.db import StateStore
 
 
@@ -46,6 +47,20 @@ class Task:
     started_at: str | None
     ended_at: str | None
     error_code: str | None
+    inputs: dict[str, Any] = field(default_factory=dict)
+    output: Any = None  # chỉ có khi đã SUCCEEDED và lưu được (ADR-0062)
+    has_output: bool = False
+
+
+def _storable(output: Any) -> str | None:
+    """JSON của kết quả, hoặc None khi không lưu lại nguyên vẹn được: có bí mật cần che (SEC-01)
+    hay kiểu không phải JSON. None nghĩa là khởi động lại sẽ làm lại bước đó."""
+    try:
+        text = json.dumps(output, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return None
+    same = output is not None and json.loads(text) == output and redact_deep(output) == output
+    return text if same else None
 
 
 def _row_to_task(row: aiosqlite.Row | tuple[Any, ...]) -> Task:
@@ -62,12 +77,16 @@ def _row_to_task(row: aiosqlite.Row | tuple[Any, ...]) -> Task:
         started_at=row[11],
         ended_at=row[12],
         error_code=row[13],
+        inputs=json.loads(row[6]) if row[6] else {},
+        output=json.loads(row[14]) if row[14] else None,
+        has_output=row[14] is not None,
     )
 
 
 _TASK_COLUMNS = (
     "task_id, process_id, step_id, kind, ref, depends_on_json, inputs_json, "
-    "state, attempts, idempotency_key, quality_score, started_at, ended_at, error_code"
+    "state, attempts, idempotency_key, quality_score, started_at, ended_at, error_code, "
+    "output_json"
 )
 
 
@@ -97,7 +116,7 @@ class TaskStore:
                 # _TASK_COLUMNS là hằng số module cố định — S608 báo giả (cùng lý do
                 # đã áp dụng cho _PROCESS_COLUMNS ở kernel/process/manager.py).
                 f"INSERT INTO tasks({_TASK_COLUMNS}) VALUES "  # noqa: S608
-                "(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL, NULL, NULL)",
+                "(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL, NULL, NULL, NULL)",
                 (
                     task_id,
                     process_id,
@@ -151,8 +170,11 @@ class TaskStore:
         *,
         quality_score: float | None = None,
         extra: dict[str, Any] | None = None,
+        output: Any = None,
     ) -> Task:
-        """`extra` gộp thêm field TÙY CHỌN vào payload event `kernel.task.completed`
+        """`output` được lưu lại để sau khi khởi động lại không phải làm lại bước này.
+
+        `extra` gộp thêm field TÙY CHỌN vào payload event `kernel.task.completed`
         (KHÔNG ghi vào cột SQL nào — bảng `tasks`, doc 03 §3, là hợp đồng cố định).
         Dùng cho Task loại "parallel" ghi lại thời gian tiết kiệm được so với
         chạy tuần tự (P-M3-4, doc 10 §3 "media (song song, tiết kiệm ...)") mà
@@ -163,8 +185,9 @@ class TaskStore:
 
         async def _update(conn: aiosqlite.Connection) -> Any:
             await conn.execute(
-                "UPDATE tasks SET state = ?, ended_at = ?, quality_score = ? WHERE task_id = ?",
-                (TaskState.SUCCEEDED.value, now, quality_score, task_id),
+                "UPDATE tasks SET state = ?, ended_at = ?, quality_score = ?, output_json = ? "
+                "WHERE task_id = ?",
+                (TaskState.SUCCEEDED.value, now, quality_score, _storable(output), task_id),
             )
             payload = {"task_id": task_id, "step_id": task.step_id, "attempt": task.attempts}
             payload.update(extra or {})
@@ -214,7 +237,7 @@ class TaskStore:
         async def _update(conn: aiosqlite.Connection) -> Any:
             await conn.execute(
                 "UPDATE tasks SET state = ?, attempts = ?, started_at = NULL, ended_at = NULL, "
-                "error_code = NULL WHERE task_id = ?",
+                "error_code = NULL, output_json = NULL WHERE task_id = ?",
                 (TaskState.PENDING.value, new_attempts, task_id),
             )
             return await self._events.build_and_insert(

@@ -1,0 +1,45 @@
+# Trạng thái triển khai
+
+Cập nhật 2026-12-30. Đọc tệp này trước khi bắt đầu một phiên làm việc mới.
+
+| Phase | Trạng thái |
+|---|---|
+| 1. Kiểm toán, kiến trúc | Xong ([báo cáo](23-phase01-system-audit.md)) |
+| 2. Hạ tầng lõi | **Đang làm**, còn 5 mục |
+| 3. Nhiều khách hàng, nhiều thương hiệu | Chưa bắt đầu, thiết kế ở ADR-0063 |
+| 4–8 | Chưa bắt đầu |
+
+## Phase 2
+
+Xong và có kiểm thử:
+
+- [x] Sao lưu hằng ngày, giữ 14 bản, khôi phục được (F1)
+- [x] Xuất và nhập đủ dự án, nhân vật, tư liệu (F1)
+- [x] Xóa vào thùng rác, khôi phục được, có nhật ký (F2)
+- [x] Bản giả lập không còn được giao như sản phẩm thật (F3)
+- [x] Khởi động lại thì dùng lại các bước đã xong (F4, BL-005)
+- [x] Chỉ nhận lệnh từ giao diện trên máy này (F6)
+- [x] Che token mạng xã hội trong event và nhật ký (F7)
+- [x] Việc nặng cùng loại chạy lần lượt (F10)
+- [x] Thử lại có khoảng chờ tăng dần (F11)
+- [x] Lịch chạy một lần và lặp lại, theo giờ địa phương (F12)
+
+Còn lại, theo thứ tự:
+
+- [ ] Hủy việc thì dừng cả tiến trình dựng hình (F9)
+- [ ] Phê duyệt: việc dừng chờ, người dùng duyệt hoặc từ chối (F13)
+- [ ] Tự bật cùng Windows, cảnh báo khi máy ngủ lúc có lịch (REL-07)
+- [ ] Kho token mã hóa bằng `keyring` (F8)
+- [ ] Kiểm tra sức khỏe: dung lượng đĩa, tuổi bản sao lưu, việc kẹt
+
+## Giới hạn đã biết
+
+- Mười bảy agent là bước lớn (thường một bước mỗi workflow), nên tắt máy giữa lúc dựng vẫn làm lại bước đó; phần cảnh quay đã có cache thì không dựng lại.
+- Sao lưu nằm cùng ổ với dữ liệu cho tới khi bạn đặt `backup_dir` sang ổ khác. Video và ảnh không nằm trong bản sao.
+- Lịch chỉ chạy khi PAOS đang bật. Máy tắt qua giờ hẹn thì chạy bù một lần trong 12 giờ, quá hạn thì ghi "bỏ lỡ".
+- Thùng rác không trả lại dung lượng ổ đĩa cho tới khi hết 30 ngày.
+
+## Chờ chủ dự án
+
+- Trước Phase 6: tạo ứng dụng nhà phát triển trên từng nền tảng và đăng nhập tài khoản thật.
+- Thành phần phi thương mại ở [sổ mã nguồn mở](OPEN_SOURCE_REGISTRY.md): thay hoặc tắt trước khi làm cho khách.

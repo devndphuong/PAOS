@@ -10,6 +10,7 @@ của `sqlite-vec` (không phải virtual table `vec0`) — xem addendum ADR-001
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,6 +22,7 @@ from apps.paosd.memory_store import MemoryItem, MemoryStore, row_to_item
 from apps.paosd.router import Router
 from kernel.state.db import StateStore
 from sdk.kg_extract import extract_entities
+from sdk.provider import ProviderError
 
 _COSINE_SIMILARITY_THRESHOLD = 0.62  # doc 07 §3 bước 3
 _TOP_K = 8  # doc 07 §3 bước 3
@@ -56,6 +58,9 @@ class RetrievedMemory:
     item: MemoryItem
     score: float
     matched_via: str  # "exact_key" | "vector"
+
+
+_log = logging.getLogger("paosd.memory")
 
 
 class MemoryRetriever:
@@ -98,10 +103,15 @@ class MemoryRetriever:
             results.extend(new_kg_hits)
             seen_ids.update(h.item.memory_id for h in new_kg_hits)
 
-            embed_result, _ = await self._router.call(
-                "text.embed@1", {"text": query}, process_id or _QUERY_PROCESS_ID
-            )
-            vector_hits = await self._vector_search(embed_result["embedding"], tier=tier)
+            try:
+                embed_result, _ = await self._router.call(
+                    "text.embed@1", {"text": query}, process_id or _QUERY_PROCESS_ID
+                )
+            except ProviderError as exc:  # máy chưa cài mô hình: còn tìm theo khóa và đồ thị
+                _log.warning("Bỏ qua tìm theo nghĩa: %s", exc.message)
+                vector_hits = []
+            else:
+                vector_hits = await self._vector_search(embed_result["embedding"], tier=tier)
             results.extend(h for h in vector_hits if h.item.memory_id not in seen_ids)
 
         boosted = [self._apply_recency_boost(r) for r in results]

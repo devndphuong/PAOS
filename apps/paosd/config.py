@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
+from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -34,13 +36,36 @@ KEYS: dict[str, tuple[str, str, bool]] = {
         "Địa chỉ SearXNG chạy trên máy bạn (tùy chọn, để tìm web).",
         True,
     ),
+    "backup_dir": (
+        "PAOS_BACKUP_DIR",
+        "Nơi để bản sao lưu hằng ngày. Nên chọn ổ khác với thư mục dữ liệu, phòng khi hỏng ổ.",
+        True,
+    ),
+    "timezone": (
+        "PAOS_TIMEZONE",
+        "Múi giờ cho lịch chạy và cửa sổ thời gian, vd Asia/Tokyo. Trống = giờ của máy.",
+        False,
+    ),
 }
 DEFAULTS: dict[str, Any] = {
     "data_dir": str(REPO_ROOT / "workspace"),
     "docs_dir": "",
     "port": 8787,
     "searxng_url": "",
+    "backup_dir": "",
+    "timezone": "",
 }
+
+
+def zone(name: str = "") -> tzinfo:
+    """Múi giờ theo tên; trống thì theo cấu hình, rồi tới giờ của máy."""
+    name = name or str(resolve().values["timezone"])
+    if not name:
+        return datetime.now().astimezone().tzinfo or UTC
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError(f"Không có múi giờ '{name}' (vd đúng: Asia/Tokyo)") from exc
 
 
 def config_path() -> Path:
@@ -65,7 +90,9 @@ def write_file(values: dict[str, Any]) -> Path:
         merged["port"] = int(merged["port"])
         if not 1024 <= merged["port"] <= 65535:  # noqa: PLR2004
             raise ValueError("Cổng phải trong khoảng 1024-65535")
-    for key in ("data_dir", "docs_dir"):
+    if "timezone" in merged:
+        zone(str(merged["timezone"]))
+    for key in ("data_dir", "docs_dir", "backup_dir"):
         if key in merged:
             p = Path(str(merged[key])).expanduser()
             if not p.is_absolute():
@@ -89,6 +116,11 @@ class Resolved:
     @property
     def db_path(self) -> Path:
         return self.data_dir / ".paos" / "state.db"
+
+    @property
+    def backup_dir(self) -> Path | None:
+        raw = str(self.values["backup_dir"])
+        return Path(raw) if raw else None
 
     @property
     def port(self) -> int:

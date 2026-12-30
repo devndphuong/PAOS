@@ -1,12 +1,11 @@
 """Xem chi tiết, đổi tên, xóa một việc — thư mục trên đĩa thay đổi TƯƠNG ỨNG (ADR-0041).
 
-Nhật ký sự kiện, Decision Record và sổ chi phí được GIỮ (lịch sử kiểm toán, doc 05); thứ bị xóa
-là việc, sản phẩm và file của nó."""
+Nhật ký sự kiện, Decision Record và sổ chi phí được GIỮ (lịch sử kiểm toán, doc 05). Việc, sản
+phẩm và file của nó vào thùng rác, khôi phục được trong 30 ngày (ADR-0061)."""
 
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,9 +13,22 @@ from typing import Any
 import aiosqlite
 
 from apps.paosd.job_folder import folder_name
+from apps.paosd.trash import Rows, Trash, TrashError
 from kernel.state.db import StateStore
 
 _DONE = {"SUCCEEDED", "FAILED", "FAILED_FINAL", "CANCELLED", "COMPENSATED"}
+_OWNED = ("processes", "process_transitions", "tasks", "checkpoints", "artifacts")
+
+
+async def _dicts(
+    conn: aiosqlite.Connection, table: str, column: str, value: str
+) -> list[dict[str, Any]]:
+    cursor = await conn.execute(
+        f"SELECT * FROM {table} WHERE {column} = ?",  # noqa: S608 — tên bảng, cột cố định
+        (value,),
+    )
+    names = [d[0] for d in cursor.description]
+    return [dict(zip(names, r, strict=True)) for r in await cursor.fetchall()]
 
 
 class ProcessBusy(RuntimeError):
@@ -37,8 +49,9 @@ class _Row:
 
 
 class ProcessAdmin:
-    def __init__(self, store: StateStore, workspace_root: Path) -> None:
+    def __init__(self, store: StateStore, workspace_root: Path, trash: Trash) -> None:
         self._store = store
+        self._trash = trash
         self._root = workspace_root.resolve()
 
     async def _row(self, pid: int) -> _Row:
@@ -141,63 +154,49 @@ class ProcessAdmin:
         await self._store.write(_update)
         return await self.detail(pid)
 
+    async def _rows(self, row: _Row) -> Rows:
+        """Mọi dòng dữ liệu của một việc, để thùng rác khôi phục lại được nguyên vẹn."""
+
+        async def _select(conn: aiosqlite.Connection) -> Rows:
+            out: Rows = {}
+            for table in _OWNED:
+                out[table] = await _dicts(conn, table, "process_id", row.process_id)
+            cursor = await conn.execute(
+                "SELECT COUNT(*) FROM processes WHERE job_id = ?", (row.job_id,)
+            )
+            shared = await cursor.fetchone()
+            if shared is not None and shared[0] == 1:
+                out["jobs"] = await _dicts(conn, "jobs", "job_id", row.job_id)
+            return out
+
+        return await self._store.read(_select)
+
     async def delete(self, pid: int) -> dict[str, Any]:
         row = await self._row(pid)
         self._require_done(row)
-        files = await self._files(row.process_id)
-        dirs = self._job_dirs(row, files)
-        for directory in dirs:
-            try:
-                shutil.rmtree(directory)
-            except OSError as exc:
-                raise ProcessBusy(
-                    f"Không xóa được thư mục (đóng file đang mở rồi thử lại): {exc}"
-                ) from exc
-
-        async def _delete(conn: aiosqlite.Connection) -> None:
-            for table in (
-                "artifacts",
-                "tasks",
-                "checkpoints",
-                "process_transitions",
-                "processes",
-            ):
-                await conn.execute(
-                    f"DELETE FROM {table} WHERE process_id = ?",  # noqa: S608 — tên bảng cố định
-                    (row.process_id,),
-                )
-            await conn.execute(
-                "DELETE FROM jobs WHERE job_id = ? "
-                "AND NOT EXISTS (SELECT 1 FROM processes WHERE job_id = ?)",
-                (row.job_id, row.job_id),
-            )
-
-        await self._store.write(_delete)
-        return {"deleted": row.pid, "folders": [str(d) for d in dirs]}
+        dirs = self._job_dirs(row, await self._files(row.process_id))
+        paths = [*dirs, self._root / "projects" / row.process_id]
+        item = await self._discard("process", f"{row.pid} {row.name}", paths, await self._rows(row))
+        return {"deleted": row.pid, "folders": [str(d) for d in dirs], "trash_id": item["id"]}
 
     async def delete_artifact(self, artifact_id: str) -> dict[str, Any]:
-        async def _select(conn: aiosqlite.Connection) -> str | None:
-            cursor = await conn.execute(
-                "SELECT path FROM artifacts WHERE artifact_id = ?", (artifact_id,)
-            )
-            r = await cursor.fetchone()
-            return None if r is None else str(r[0])
-
-        path = await self._store.read(_select)
-        if path is None:
+        rows = await self._store.read(
+            lambda conn: _dicts(conn, "artifacts", "artifact_id", artifact_id)
+        )
+        if not rows:
             raise ProcessMissing("Không có sản phẩm này")
-        target = (self._root / path).resolve()
-        if self._root in target.parents:
-            try:
-                target.unlink(missing_ok=True)
-            except OSError as exc:
-                raise ProcessBusy(f"Không xóa được file (đóng file đang mở): {exc}") from exc
+        target = (self._root / rows[0]["path"]).resolve()
+        inside = [target] if self._root in target.parents else []
+        item = await self._discard("artifact", str(rows[0]["path"]), inside, {"artifacts": rows})
+        return {"deleted": artifact_id, "trash_id": item["id"]}
 
-        async def _delete(conn: aiosqlite.Connection) -> None:
-            await conn.execute("DELETE FROM artifacts WHERE artifact_id = ?", (artifact_id,))
-
-        await self._store.write(_delete)
-        return {"deleted": artifact_id}
+    async def _discard(
+        self, kind: str, label: str, paths: list[Path], rows: Rows
+    ) -> dict[str, Any]:
+        try:
+            return await self._trash.put(kind, label, paths, rows)
+        except TrashError as exc:
+            raise ProcessBusy(str(exc)) from exc
 
     def _require_done(self, row: _Row) -> None:
         if row.state not in _DONE:

@@ -50,8 +50,8 @@ async function view(a, list, byId, detail) {
       h("button", { class: "btn", onclick: async () => { try { await postJson("/v1/open-folder", { target: "artifacts", artifact_id: a.artifact_id }); } catch (e) { toast(e.message, "err"); } } }, "📂 Mở thư mục"),
       (a.mime || "").startsWith("text/") && h("button", { class: "btn", onclick: () => edit(a, cur, ctxRefresh) }, "✎ Sửa nội dung"),
       h("button", { class: "btn danger", onclick: async () => {
-        if (!confirm(`Xóa hẳn file "${base(a.path)}" khỏi máy?`)) return;
-        try { await api(`/v1/artifacts/${a.artifact_id}`, { method: "DELETE" }); toast("Đã xóa"); ctxRefresh(); } catch (e) { toast(e.message, "err"); }
+        if (!confirm(`Chuyển file "${base(a.path)}" vào thùng rác?`)) return;
+        try { await api(`/v1/artifacts/${a.artifact_id}`, { method: "DELETE" }); toast("Đã chuyển vào thùng rác"); ctxRefresh(); } catch (e) { toast(e.message, "err"); }
       } }, "Xóa")));
   const where = h("div", { class: "where" }, h("span", { class: "dim" }, "Lưu tại máy bạn: "), h("code", {}, cur.abs_path || loc?.path || "—"),
     loc && !loc.exists ? h("span", { class: "pill bad" }, "file không còn trên đĩa") : null);

@@ -21,7 +21,9 @@ async def _run() -> None:
     cfg = config.resolve()  # ADR-0038: env > ~/.paos/config.json > mặc định
     config.apply_to_environment(cfg)
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
-    daemon = await build_daemon(cfg.db_path, workspace_root=cfg.data_dir)
+    daemon = await build_daemon(
+        cfg.db_path, workspace_root=cfg.data_dir, backup_dir=cfg.backup_dir, housekeeping=True
+    )
     server = uvicorn.Server(
         uvicorn.Config(
             daemon.app,

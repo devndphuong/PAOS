@@ -18,6 +18,7 @@ from fastapi import FastAPI
 
 from apps.paosd.app import create_app
 from apps.paosd.artifact_store import ArtifactStore
+from apps.paosd.backup import BackupStore
 from apps.paosd.decision_engine import DecisionEngine
 from apps.paosd.knowledge_extractor import KnowledgeExtractor
 from apps.paosd.knowledge_provider import KnowledgeProviderAdapter
@@ -37,6 +38,10 @@ from kernel.state.db import StateStore
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PAOS_VERSION = "0.0.1"  # khớp [project].version ở pyproject.toml
 
+# Việc nặng cùng loại chạy lần lượt: card 4 GB không chứa nổi hai mô hình, còn mỗi lượt dựng hình
+# đã tự chia nhiều tiến trình (ADR-0061). Trước đây bảng này rỗng nên `resources:` vô tác dụng.
+_CAPACITY = {"gpu": 1, "cpu_heavy": 1}
+
 
 @dataclass
 class Daemon:
@@ -48,17 +53,21 @@ class Daemon:
     app: FastAPI
     started_at: float
     worker_task: asyncio.Task[None]
+    housekeeping_task: asyncio.Task[None] | None = None
 
     async def stop(self) -> None:
         """Tắt có kiểm soát: hủy worker trước — KHÔNG đợi job đang chạy xong,
         nhất quán với triết lý "kill -9 rồi phục hồi" đã kiểm ở M0/M1-1 (resume
         thật từ checkpoint là M1-4, ngoài phạm vi M1-2) — rồi phát kernel.shutdown,
         rồi mới đóng StateStore (event này cần actor loop còn sống để ghi được)."""
-        self.worker_task.cancel()
-        try:
-            await self.worker_task
-        except asyncio.CancelledError:
-            pass
+        for task in (self.housekeeping_task, self.worker_task):
+            if task is None:
+                continue
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         await self.events.publish(
             EventType.KERNEL_SHUTDOWN.value,
             source="paosd",
@@ -76,9 +85,12 @@ async def build_daemon(
     adapter_overrides: dict[str, Any] | None = None,
     energy_policy_path: Path | None = None,
     time_policy_path: Path | None = None,
+    backup_dir: Path | None = None,
+    housekeeping: bool = False,
 ) -> Daemon:
     """`workspace_root` mặc định `<repo>/workspace` cho daemon thật — test truyền
     `tmp_path` riêng để không ghi artifact vào cây thư mục repo thật.
+    `housekeeping` bật vòng nền (lịch chạy, sao lưu, dọn thùng rác) — chỉ daemon thật bật.
     `max_parallel`/`resource_capacity` xem `apps/paosd/runner.py::Runner` (M1-3a).
     `adapter_overrides` ({provider_id: instance}) chỉ dùng cho test — thay
     adapter thật bằng adapter giả điều khiển được (`Registry.preload_adapter()`,
@@ -150,7 +162,7 @@ async def build_daemon(
         store,
         resolved_workspace_root,
         max_parallel=max_parallel,
-        resource_capacity=resource_capacity,
+        resource_capacity=_CAPACITY if resource_capacity is None else resource_capacity,
         energy_policy_path=energy_policy_path,
         time_policy_path=time_policy_path,
         on_plugin_spend_exceeded=_on_plugin_spend_exceeded,
@@ -246,6 +258,7 @@ async def build_daemon(
         decision_engine,
         registry,
         plugin_manager,
+        BackupStore(db_path, resolved_workspace_root, backup_dir),
     )
     return Daemon(
         store=store,
@@ -256,4 +269,5 @@ async def build_daemon(
         app=app,
         started_at=started_at,
         worker_task=worker_task,
+        housekeeping_task=asyncio.create_task(app.state.housekeeping()) if housekeeping else None,
     )

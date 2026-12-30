@@ -43,6 +43,7 @@ from typing import Any
 import aiosqlite
 import yaml
 
+from apps.paosd import config
 from apps.paosd.cache_store import CacheHit, CacheStore
 from apps.paosd.cost_engine import CostEngine, compute_actual_amount
 from apps.paosd.energy_engine import EnergyCheck, EnergyEngine
@@ -56,6 +57,7 @@ from kernel.permission.guard import PermissionGuard
 from kernel.redact import redact
 from kernel.registry.registry import CapabilitySpec, ProviderManifest, Registry
 from kernel.state.db import StateStore
+from providers import media_common as mc
 from sdk.provider import CallContext, ProviderError
 
 _CPU_POLL_S = 2.0
@@ -185,8 +187,10 @@ class Router:
         energy_engine: EnergyEngine | None = None,
         time_engine: TimeEngine | None = None,
         on_plugin_spend_exceeded: Callable[[str, str, float, float], Awaitable[None]] | None = None,
+        allow_stubs: bool | None = None,
     ) -> None:
         self._registry = registry
+        self._allow_stubs = mc.stub_only() if allow_stubs is None else allow_stubs
         self._events = events
         self._store = store
         self._resource_semaphores = resource_semaphores
@@ -582,7 +586,7 @@ class Router:
         đúng thứ tự doc 06 §6 (Time Engine trước Energy Engine trước Cost
         Engine). Phát `time.window.blocked`. CHƯA chuyển Process sang WAITING
         thật (BL-022, docs/backlog.md, cùng Energy Engine)."""
-        check = self._time_engine.check(capability_ref, clock.now())
+        check = self._time_engine.check(capability_ref, clock.now().astimezone(config.zone()))
         if check.allowed:
             return None
 
@@ -775,6 +779,10 @@ class Router:
                 reason = "EXCLUDED_GENERATOR"
             elif not manifest.enabled:
                 reason = "DISABLED"
+            elif manifest.provider_id.startswith("stub.") and not self._allow_stubs:
+                # Bản giả lập chỉ dành cho kiểm thử: chạy thật mà rơi về nó thì việc sẽ báo
+                # THÀNH CÔNG với sản phẩm giả (ADR-0061). Thiếu engine thì phải báo lỗi.
+                reason = "STUB_DISABLED"
             elif self._breaker_open(manifest.provider_id):
                 reason = "BREAKER_OPEN"
             elif contains_private_l3 and manifest.provider_class == "cloud":

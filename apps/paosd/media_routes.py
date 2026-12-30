@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 
 from apps.paosd import killswitch
 from apps.paosd.media_store import MediaError, MediaStore
+from apps.paosd.trash import Trash
 from providers import media_common as mc
 from providers.local_docread.adapter import read_document
 from providers.local_studio.classify import classify
@@ -51,7 +52,7 @@ def register_story_routes(app: FastAPI, media: MediaStore) -> None:
         return FileResponse(path, media_type="audio/wav")
 
 
-def register_media_routes(app: FastAPI, media: MediaStore) -> None:
+def register_media_routes(app: FastAPI, media: MediaStore, trash: Trash) -> None:
     register_story_routes(app, media)
 
     @app.get("/v1/media")
@@ -90,7 +91,7 @@ def register_media_routes(app: FastAPI, media: MediaStore) -> None:
     @app.delete("/v1/media/{name}")
     async def delete_media(name: str) -> dict[str, str]:
         try:
-            media.delete(name)
+            await trash.put("media", name, [media.path_of(name)])
         except MediaError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"deleted": name}

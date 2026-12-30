@@ -10,6 +10,8 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from apps.paosd.trash import Trash
+
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f.]+')
 _MAX_BYTES = 200_000
 
@@ -18,7 +20,7 @@ class FlowBody(BaseModel):
     graph: dict[str, Any]
 
 
-def register_flow_routes(app: FastAPI, workspace_root: Path) -> None:
+def register_flow_routes(app: FastAPI, workspace_root: Path, trash: Trash) -> None:
     root = workspace_root.resolve() / "flows"
 
     def path_of(name: str) -> Path:
@@ -47,5 +49,5 @@ def register_flow_routes(app: FastAPI, workspace_root: Path) -> None:
         target = path_of(name)
         if not target.is_file():
             raise HTTPException(status_code=404, detail="Không có quy trình này")
-        target.unlink()
+        await trash.put("flow", target.stem, [target])
         return {"deleted": target.stem}

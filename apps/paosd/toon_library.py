@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agents.dialogue import bilingual, native, things, writer
 from agents.dialogue.actions import ACTS, PROPS
 from agents.dialogue.director import CAMERAS
+from apps.paosd.trash import Trash
 from providers import media_common as mc
 from providers.local_toon import cast3d, drawn, things2d
 from providers.local_toon.produce import progress
@@ -212,7 +213,8 @@ def _register_pictures(app: FastAPI) -> None:
         return [x["thing"] for x in rows]
 
 
-def register_library_routes(app: FastAPI, data_dir: Path) -> None:
+def register_library_routes(app: FastAPI, data_dir: Path, trash: Trash | None = None) -> None:
+    trash = trash or Trash(None, data_dir)
     _register_pictures(app)
     folder = data_dir / "toon-cast"
 
@@ -244,8 +246,10 @@ def register_library_routes(app: FastAPI, data_dir: Path) -> None:
         return data
 
     @app.delete("/v1/toon/cast/{character_id}")
-    def delete_cast(character_id: str) -> dict[str, bool]:
-        _file(character_id).unlink(missing_ok=True)
+    async def delete_cast(character_id: str) -> dict[str, bool]:
+        path = _file(character_id)
+        if path.is_file():
+            await trash.put("character", character_id, [path])
         return {"ok": True}
 
     @app.post("/v1/toon/portrait")

@@ -296,7 +296,7 @@ class Runner:
         # M0-M2). WorkflowRunner tự quyết định SUCCEEDED/FAILED/COMPENSATING —
         # return ngay, không rơi xuống nhánh agent đơn bên dưới.
         if workflow_ref.startswith("workflow:"):
-            await self._run_workflow(process_id, workflow_ref)
+            await self._run_workflow(process_id, workflow_ref, resume=was_resuming)
             return
 
         match = _resolve_agent(self._registry, workflow_ref)
@@ -350,7 +350,9 @@ class Runner:
 
         await self._manager.transition(process_id, ProcessState.SUCCEEDED)
 
-    async def _run_workflow(self, process_id: str, workflow_ref: str) -> None:
+    async def _run_workflow(
+        self, process_id: str, workflow_ref: str, *, resume: bool = False
+    ) -> None:
         """P-M3-2 — đối xứng với `_run_agent`/`_resume_agent` nhưng cho
         `workflow:<id>@<version>`. Tự quản lý toàn bộ transition cuối
         (SUCCEEDED / FAILED / FAILED->COMPENSATING->FAILED_FINAL) vì chỉ ở
@@ -374,7 +376,7 @@ class Runner:
         payload = await self._load_created_payload(process_id)
         inputs = payload.get("spec", {})
         try:
-            await self._workflow_runner.run(process_id, spec, inputs)
+            await self._workflow_runner.run(process_id, spec, inputs, resume=resume)
         except StepExecutionFailed as failure:
             cause = failure.cause
             code = cause.code.value if hasattr(cause, "code") else KernelErrorCode.INTERNAL.value

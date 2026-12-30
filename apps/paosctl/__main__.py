@@ -1248,6 +1248,112 @@ def doctor(ctx: click.Context) -> None:
     click.echo(f"✓ paosd OK tại {api_url}")
 
 
+@cli.group()
+def backup() -> None:
+    """Sao lưu và khôi phục dữ liệu (ADR-0061)."""
+
+
+def _backup_store() -> tuple[Any, Any]:
+    from apps.paosd import config  # noqa: PLC0415
+    from apps.paosd.backup import BackupStore  # noqa: PLC0415
+
+    cfg = config.resolve()
+    return cfg, BackupStore(cfg.db_path, cfg.data_dir, cfg.backup_dir)
+
+
+@backup.command("list")
+def backup_list() -> None:
+    """Liệt kê các bản sao lưu, mới nhất trước."""
+    _cfg, store = _backup_store()
+    items = store.list()
+    for item in items:
+        click.echo(f"{item['name']}  {item['bytes'] / 1e6:.1f} MB  {item['path']}")
+    if not items:
+        click.echo("Chưa có bản sao lưu nào. Tạo ngay: paosctl backup create")
+
+
+@backup.command("create")
+def backup_create() -> None:
+    """Sao lưu ngay (paosd đang chạy cũng được)."""
+    cfg, store = _backup_store()
+    if not cfg.db_path.is_file():
+        raise click.ClickException(f"Chưa có dữ liệu ở {cfg.db_path}")
+    click.echo(f"✓ Đã sao lưu -> {store.create()['path']}")
+
+
+@backup.command("restore")
+@click.argument("name")
+@click.option("--yes", is_flag=True, help="Không hỏi lại.")
+@click.pass_context
+def backup_restore(ctx: click.Context, name: str, yes: bool) -> None:
+    """Khôi phục từ một bản sao lưu. Phải tắt paosd trước (paosctl stop)."""
+    from apps.paosd.backup import BackupError  # noqa: PLC0415
+
+    if _daemon_alive(ctx.obj["api_url"]):
+        raise click.ClickException("paosd đang chạy. Tắt trước: paosctl stop")
+    if not yes:
+        click.confirm(
+            f"Đưa dữ liệu về bản {name}? Dữ liệu hiện tại được cất riêng, không bị xóa.",
+            abort=True,
+        )
+    _cfg, store = _backup_store()
+    try:
+        aside = store.restore(name)
+    except BackupError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"✓ Đã khôi phục. Dữ liệu trước đó nằm ở {aside}")
+
+
+@cli.group()
+def trash() -> None:
+    """Thùng rác: xem và lấy lại thứ đã xóa trong 30 ngày."""
+
+
+@trash.command("list")
+@click.pass_context
+def trash_list(ctx: click.Context) -> None:
+    """Liệt kê thứ đang nằm trong thùng rác."""
+    with _client(ctx) as client:
+        for item in _get(client, "/v1/trash").json():
+            click.echo(f"{item['id']}  {item['at'][:16]}  {item['kind']:<10} {item['label']}")
+
+
+@trash.command("restore")
+@click.argument("item_id")
+@click.pass_context
+def trash_restore(ctx: click.Context, item_id: str) -> None:
+    """Đưa một mục về chỗ cũ."""
+    with _client(ctx) as client:
+        body = _post(client, f"/v1/trash/{item_id}/restore").json()
+    click.echo(f"✓ Đã khôi phục {body['label']}")
+
+
+@cli.group()
+def schedule() -> None:
+    """Lịch chạy: hẹn giờ hoặc lặp lại (ADR-0062). Tạo lịch ở màn Công việc."""
+
+
+@schedule.command("list")
+@click.pass_context
+def schedule_list(ctx: click.Context) -> None:
+    """Liệt kê lịch và lần chạy gần nhất."""
+    with _client(ctx) as client:
+        for item in _get(client, "/v1/schedules").json():
+            last = item["runs"][0]["state"] if item["runs"] else "chưa chạy"
+            when = item["next_run_at"] or "—"
+            click.echo(f"{item['schedule_id']}  {item['state']:<7} {when}  {item['name']} ({last})")
+
+
+@schedule.command("cancel")
+@click.argument("schedule_id")
+@click.pass_context
+def schedule_cancel(ctx: click.Context, schedule_id: str) -> None:
+    """Hủy một lịch; lịch sử các lần chạy vẫn giữ."""
+    with _client(ctx) as client:
+        _delete(client, f"/v1/schedules/{schedule_id}")
+    click.echo(f"✓ Đã hủy {schedule_id}")
+
+
 def main() -> None:
     cli()
 

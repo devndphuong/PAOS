@@ -270,7 +270,7 @@ async def test_retry_recovers_from_transient_failure(
             kind: capability
             ref: text.generate@1
             with: {prompt: hello}
-            retry: {max: 2}
+            retry: {max: 2, base_ms: 1}
         """
     )
     process_id = await harness.new_process()
@@ -292,7 +292,7 @@ async def test_retry_exhausted_raises_step_execution_failed(
             kind: capability
             ref: text.generate@1
             with: {prompt: hello}
-            retry: {max: 1}
+            retry: {max: 1, base_ms: 1}
         """
     )
     process_id = await harness.new_process()
@@ -558,3 +558,69 @@ async def test_freeze_writes_workflow_json_into_project_dir(harness: Harness) ->
     frozen = json.loads(frozen_path.read_text(encoding="utf-8"))
     assert frozen["id"] == "demo.pipeline"
     assert frozen["resolved_order"] == ["draft"]
+
+
+_THREE_STEPS = """
+id: t
+version: 1
+steps:
+  - {id: a, kind: capability, ref: text.generate@1, with: {prompt: "${inputs.p}"}}
+  - {id: b, kind: capability, ref: text.generate@1, with: {prompt: "${steps.a.output.text}"}}
+  - {id: c, kind: capability, ref: text.generate@1, with: {prompt: "${steps.b.output.text}"}}
+"""
+
+
+async def test_resume_reuses_finished_steps_and_runs_only_the_rest(
+    harness: Harness, fake_adapter: _FakeAdapter
+) -> None:
+    spec = parse_workflow_spec(_THREE_STEPS)
+    process_id = await harness.new_process()
+    first = await harness.runner().run(process_id, spec, {"p": "x"})
+    assert fake_adapter.calls == 3
+    tasks = TaskStore(harness.store, harness.events)
+    last = await tasks.get_by_step(process_id, "c")
+    assert last is not None
+    await tasks.retry(last.task_id)  # daemon chết khi bước c đang chạy
+
+    again = await harness.runner().run(process_id, spec, {"p": "x"}, resume=True)
+
+    assert fake_adapter.calls == 4  # chỉ bước c chạy lại
+    assert again["steps"]["b"] == first["steps"]["b"]
+    assert again["steps"]["c"]["output"]["text"] == "ok-4-ok-2-ok-1-x"
+
+
+async def test_resume_reruns_everything_after_the_first_unfinished_step(
+    harness: Harness, fake_adapter: _FakeAdapter
+) -> None:
+    """Bước sau có thể còn kết quả của vòng lặp trước: không được ghép với bước trước mới chạy."""
+    spec = parse_workflow_spec(_THREE_STEPS)
+    process_id = await harness.new_process()
+    await harness.runner().run(process_id, spec, {"p": "x"})
+    tasks = TaskStore(harness.store, harness.events)
+    middle = await tasks.get_by_step(process_id, "b")
+    assert middle is not None
+    await tasks.retry(middle.task_id)
+
+    await harness.runner().run(process_id, spec, {"p": "x"}, resume=True)
+
+    assert fake_adapter.calls == 5  # b và c
+
+
+async def test_resume_does_not_reuse_a_step_whose_input_changed(
+    harness: Harness, fake_adapter: _FakeAdapter
+) -> None:
+    spec = parse_workflow_spec(_THREE_STEPS)
+    process_id = await harness.new_process()
+    await harness.runner().run(process_id, spec, {"p": "x"})
+    await harness.runner().run(process_id, spec, {"p": "khác"}, resume=True)
+    assert fake_adapter.calls == 6
+
+
+async def test_step_output_with_a_secret_is_not_stored(harness: Harness) -> None:
+    tasks = TaskStore(harness.store, harness.events)
+    process_id = await harness.new_process()
+    task = await tasks.schedule(
+        process_id=process_id, step_id="s", kind="agent", ref="x@1", depends_on=[], inputs={}
+    )
+    done = await tasks.succeed(task.task_id, output={"access_token": "abcdef123456"})
+    assert not done.has_output

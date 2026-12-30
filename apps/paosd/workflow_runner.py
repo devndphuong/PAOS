@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -30,7 +31,7 @@ from kernel.errors import PaosError
 from kernel.events.bus import EventBus
 from kernel.events.types import EventType
 from kernel.process.manager import ProcessManager
-from kernel.process.tasks import Task, TaskStore
+from kernel.process.tasks import Task, TaskState, TaskStore
 from kernel.redact import redact, redact_deep
 from kernel.registry.registry import Registry
 from kernel.state.db import StateStore
@@ -48,6 +49,8 @@ from sdk.agent import (
 from sdk.provider import ErrorCode as SdkErrorCode
 from sdk.provider import ProviderError
 from sdk.rubric import load_rubric
+
+_MAX_RETRY_WAIT_S = 300.0
 
 
 class StepExecutionFailed(Exception):
@@ -96,9 +99,17 @@ class WorkflowRunner:
         self._provider_stats = ProviderStats(store)
 
     async def run(
-        self, process_id: str, spec: WorkflowSpec, inputs: dict[str, Any]
+        self,
+        process_id: str,
+        spec: WorkflowSpec,
+        inputs: dict[str, Any],
+        *,
+        resume: bool = False,
     ) -> dict[str, Any]:
-        """Chạy trọn DAG cho 1 Process, trả về context cuối (steps đã chạy) khi
+        """`resume=True` (daemon vừa khởi động lại giữa chừng): các bước đầu đã xong thì dùng lại
+        kết quả đã lưu, không gọi lại (BL-005, ADR-0062).
+
+        Chạy trọn DAG cho 1 Process, trả về context cuối (steps đã chạy) khi
         THÀNH CÔNG. Raise `StepExecutionFailed` (có `.context` gắn sẵn — xem
         docstring class) nếu 1 step thất bại không thể phục hồi (hết retry,
         hết loop budget) — caller (`Runner._run_workflow`) quyết định FAILED
@@ -106,7 +117,7 @@ class WorkflowRunner:
         await self._freeze_workflow_json(process_id, spec)
         context: dict[str, Any] = {"inputs": inputs, "steps": {}}
         try:
-            await self._execute_chain(process_id, spec, context)
+            await self._execute_chain(process_id, spec, context, resume=resume)
         except StepExecutionFailed as failure:
             failure.context = context
             raise
@@ -139,7 +150,7 @@ class WorkflowRunner:
                 continue  # dọn tiếp các bước còn lại, không để 1 lỗi chặn hết
 
     async def _execute_chain(
-        self, process_id: str, spec: WorkflowSpec, context: dict[str, Any]
+        self, process_id: str, spec: WorkflowSpec, context: dict[str, Any], *, resume: bool
     ) -> None:
         order = topological_order(spec)
         steps_by_id = {s.step_id: s for s in spec.steps}
@@ -149,6 +160,13 @@ class WorkflowRunner:
         i = 0
         while i < len(order):
             step = steps_by_id[order[i]]
+            if resume:
+                # Chỉ dùng lại ĐOẠN ĐẦU liền nhau: gặp bước đầu tiên phải chạy lại thì mọi bước sau
+                # cũng chạy lại, vì kết quả cũ của chúng có thể thuộc một vòng lặp trước.
+                resume = await self._reuse_step(process_id, step, context)
+                if resume:
+                    i += 1
+                    continue
             try:
                 await self._run_step(process_id, step, context)
             except StepExecutionFailed:
@@ -168,6 +186,31 @@ class WorkflowRunner:
                         continue
                 raise
             i += 1
+
+    async def _reuse_step(self, process_id: str, step: Step, context: dict[str, Any]) -> bool:
+        """Nạp kết quả đã lưu của một bước vào `context`. False nếu bước đó phải chạy (lại)."""
+        if step.when is not None and not expr.resolve(step.when, context):
+            context["steps"][step.step_id] = {"output": None, "skipped": True}
+            return True
+        task = await self._tasks.get_by_step(process_id, step.step_id)
+        if task is None or task.state is not TaskState.SUCCEEDED:
+            return False
+        if step.kind == "parallel":
+            group: dict[str, Any] = {}
+            for sub in step.sub_steps:
+                made = await self._tasks.get_by_step(process_id, sub.step_id)
+                done = made is not None and made.state is TaskState.SUCCEEDED
+                if done and made is not None and not made.has_output:
+                    return False
+                output = made.output if done and made is not None else None
+                group[sub.step_id] = {"output": output, "skipped": not done}
+            context["steps"].update(group)
+            context["steps"][step.step_id] = group
+            return True
+        if not task.has_output or task.inputs != expr.resolve_deep(step.with_, context):
+            return False
+        context["steps"][step.step_id] = {"output": task.output, "skipped": False}
+        return True
 
     async def _run_step(self, process_id: str, step: Step, context: dict[str, Any]) -> None:
         if step.when is not None and not expr.resolve(step.when, context):
@@ -288,11 +331,13 @@ class WorkflowRunner:
                 await self._tasks.fail(task.task_id, error_code=exc.code.value)
                 if attempt < step.retry.max:
                     attempt += 1
+                    wait = min(step.retry.base_ms / 1000 * 2 ** (attempt - 1), _MAX_RETRY_WAIT_S)
+                    await asyncio.sleep(wait * random.uniform(1, 1.2))  # noqa: S311 — lệch nhịp, không phải bảo mật
                     task = await self._tasks.retry(task.task_id)
                     continue
                 raise StepExecutionFailed(step.step_id, exc) from exc
             else:
-                await self._tasks.succeed(task.task_id)
+                await self._tasks.succeed(task.task_id, output=output)
                 context["steps"][step.step_id] = {"output": output, "skipped": False}
                 return
 
@@ -395,7 +440,7 @@ class WorkflowRunner:
             code = exc.code.value if hasattr(exc, "code") else KernelErrorCode.INTERNAL.value
             await self._tasks.fail(task.task_id, error_code=code)
             raise StepExecutionFailed(step.step_id, exc) from exc
-        await self._tasks.succeed(task.task_id)
+        await self._tasks.succeed(task.task_id, output=output)
         context["steps"][step.step_id] = {"output": output, "skipped": False}
 
     async def _run_generate_attempt(

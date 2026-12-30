@@ -110,7 +110,7 @@ Thao tác không thể hoàn tác luôn cần xác nhận. Xóa = chuyển vào 
 
 ## 6. Anti-goals (những gì PAOS cố tình KHÔNG làm)
 
-- ❌ Không phải sản phẩm SaaS đa người dùng. v1 là **một người, một máy**.
+- ❌ Không phải dịch vụ SaaS cho thuê. PAOS chạy trên **một máy**, phục vụ nhiều tổ chức và thương hiệu do chủ máy quản lý (ADR-0063).
 - ❌ Không cạnh tranh với ChatGPT về chất lượng model.
 - ❌ Không huấn luyện model nền (foundation model).
 - ❌ Không xây UI đẹp trước khi Kernel đúng.
