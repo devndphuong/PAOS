@@ -102,6 +102,8 @@ class StateStore:
         try:
             await _load_vec_extension(self._write_conn)
             await self._bootstrap(existed_before)
+            # Bật SAU migration: SQLite không cho thêm cột có REFERENCES khi đang kiểm khóa ngoại.
+            await self._write_conn.execute("PRAGMA foreign_keys=ON")
         except sqlite3.DatabaseError as exc:
             # aiosqlite.connect() không tự validate định dạng file — file hỏng thật
             # ("file is not a database", "malformed") chỉ lộ ra ở thao tác đọc/ghi

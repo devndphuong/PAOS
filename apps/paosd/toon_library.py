@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agents.dialogue import bilingual, native, things, writer
 from agents.dialogue.actions import ACTS, PROPS
 from agents.dialogue.director import CAMERAS
+from apps.paosd.tenancy import brand_dir
 from apps.paosd.trash import Trash
 from providers import media_common as mc
 from providers.local_toon import cast3d, drawn, things2d
@@ -216,17 +217,19 @@ def _register_pictures(app: FastAPI) -> None:
 def register_library_routes(app: FastAPI, data_dir: Path, trash: Trash | None = None) -> None:
     trash = trash or Trash(None, data_dir)
     _register_pictures(app)
-    folder = data_dir / "toon-cast"
+
+    def folder() -> Path:
+        return brand_dir(data_dir) / "toon-cast"
 
     def _file(character_id: str) -> Path:
         if not _ID.fullmatch(character_id):
             raise HTTPException(status_code=400, detail="Mã nhân vật không hợp lệ")
-        return folder / f"{character_id}.json"
+        return folder() / f"{character_id}.json"
 
     @app.get("/v1/toon/cast")
     def list_cast() -> list[dict[str, Any]]:
         found = []
-        for path in folder.glob("*.json") if folder.is_dir() else []:
+        for path in folder().glob("*.json") if folder().is_dir() else []:
             try:
                 found.append(dict(json.loads(path.read_text(encoding="utf-8"))))
             except (OSError, ValueError):
@@ -238,7 +241,7 @@ def register_library_routes(app: FastAPI, data_dir: Path, trash: Trash | None = 
         if body.id != character_id:
             raise HTTPException(status_code=400, detail="Mã nhân vật không khớp")
         path = _file(character_id)
-        folder.mkdir(parents=True, exist_ok=True)
+        folder().mkdir(parents=True, exist_ok=True)
         data = body.model_dump() | {"updated": time.time()}
         partial = path.with_suffix(".part")
         partial.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")

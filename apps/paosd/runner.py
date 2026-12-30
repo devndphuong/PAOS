@@ -63,7 +63,9 @@ import aiosqlite
 from apps.paosd.approvals import Approvals
 from apps.paosd.job_folder import folder_for
 from apps.paosd.router import Router
+from apps.paosd.tenancy import Directory
 from apps.paosd.workflow_runner import AwaitingApproval, StepExecutionFailed, WorkflowRunner
+from kernel import scope
 from kernel.errors import ErrorCode as KernelErrorCode
 from kernel.errors import PaosError
 from kernel.events.bus import EventBus, EventEnvelope
@@ -133,11 +135,13 @@ class Runner:
         energy_policy_path: Path | None = None,
         time_policy_path: Path | None = None,
         on_plugin_spend_exceeded: Callable[[str, str, float, float], Awaitable[None]] | None = None,
+        directory: Directory | None = None,
     ) -> None:
         self._manager = manager
         self._events = events
         self._registry = registry
         self._store = store
+        self._directory = directory or Directory(store)
         self._workspace_root = workspace_root
         self._queue: asyncio.PriorityQueue[_QueueItem] = asyncio.PriorityQueue()
         self._enqueue_seq = itertools.count()
@@ -162,6 +166,7 @@ class Runner:
             self._resource_semaphores,
             workspace_root,
             on_plugin_spend_exceeded=on_plugin_spend_exceeded,
+            cloud_allowed=self._directory.cloud_allowed,
             **router_kwargs,
         )
         self.approvals = Approvals(store, events, manager)
@@ -300,6 +305,12 @@ class Runner:
         if process is None or process.state not in (ProcessState.QUEUED, ProcessState.RUNNING):
             return  # đã bị đổi trạng thái trước khi worker kịp chạy (vd cancel — M1-3b)
 
+        with scope.use(await self._directory.scope_of_process(process_id) or scope.DEFAULT):
+            await self._run_scoped(process)
+
+    async def _run_scoped(self, process: Process) -> None:
+        """Chạy một việc trong đúng phạm vi thương hiệu của nó (ADR-0067)."""
+        process_id = process.process_id
         workflow_ref = process.workflow_ref
         # Đã ở RUNNING TRƯỚC khi vào đây == vừa được đưa lại hàng đợi sau crash
         # (`enqueue_existing()`, doc 19 P-M1-4), KHÔNG phải job mới. Đây là điều
@@ -538,11 +549,13 @@ class Runner:
         # redact() cho path (tên/đường dẫn artifact — 1 vị trí doc 19 P-M2-5 nêu tên)
         # + redact_deep() cho produced_by (dict tự do agent điền, có thể chứa prompt/
         # tham số gọi provider) — cả 2 trước khi ghi (doc 09 §6, SEC-01).
+        brand = scope.brand_id()  # đọc Ở ĐÂY: hàm ghi chạy trong luồng của StateStore
+
         async def _insert(conn: aiosqlite.Connection) -> None:
             await conn.execute(
                 "INSERT INTO artifacts(artifact_id, process_id, task_id, type, path, mime, "
-                "sha256, bytes, produced_by_json, quality_json, supersedes, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+                "sha256, bytes, produced_by_json, quality_json, supersedes, created_at, brand_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
                 (
                     artifact.artifact_id,
                     artifact.process_id,
@@ -555,6 +568,7 @@ class Runner:
                     json.dumps(redact_deep(artifact.produced_by), ensure_ascii=False),
                     artifact.supersedes,
                     artifact.created_at,
+                    brand,
                 ),
             )
 

@@ -26,7 +26,7 @@ from apps.paosd.approvals import DEFAULT_TIMEOUT_H, Approvals
 from apps.paosd.job_folder import folder_for
 from apps.paosd.provider_stats import ProviderStats, normalize_task_class
 from apps.paosd.router import Router
-from kernel import clock
+from kernel import clock, scope
 from kernel.errors import ErrorCode as KernelErrorCode
 from kernel.errors import PaosError
 from kernel.events.bus import EventBus
@@ -767,11 +767,13 @@ class WorkflowRunner:
         return write_checkpoint
 
     async def _persist_artifact(self, artifact: Artifact) -> None:
+        brand = scope.brand_id()  # đọc Ở ĐÂY: hàm ghi chạy trong luồng của StateStore
+
         async def _insert(conn: aiosqlite.Connection) -> None:
             await conn.execute(
                 "INSERT INTO artifacts(artifact_id, process_id, task_id, type, path, mime, "
-                "sha256, bytes, produced_by_json, quality_json, supersedes, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+                "sha256, bytes, produced_by_json, quality_json, supersedes, created_at, brand_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
                 (
                     artifact.artifact_id,
                     artifact.process_id,
@@ -784,6 +786,7 @@ class WorkflowRunner:
                     json.dumps(redact_deep(artifact.produced_by), ensure_ascii=False),
                     artifact.supersedes,
                     artifact.created_at,
+                    brand,
                 ),
             )
 

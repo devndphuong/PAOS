@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from apps.paosd.tenancy import brand_dir
 from apps.paosd.trash import Trash
 
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f.]+')
@@ -21,16 +22,18 @@ class FlowBody(BaseModel):
 
 
 def register_flow_routes(app: FastAPI, workspace_root: Path, trash: Trash) -> None:
-    root = workspace_root.resolve() / "flows"
+    def folder() -> Path:
+        return brand_dir(workspace_root.resolve()) / "flows"
 
     def path_of(name: str) -> Path:
         cleaned = _UNSAFE.sub("_", name).strip(" _")[:80]
         if not cleaned:
             raise HTTPException(status_code=400, detail="Tên quy trình không hợp lệ")
-        return root / f"{cleaned}.json"
+        return folder() / f"{cleaned}.json"
 
     @app.get("/v1/flows")
     async def list_flows() -> list[dict[str, Any]]:
+        root = folder()
         files = sorted(root.glob("*.json")) if root.is_dir() else []
         return [{"name": f.stem, "graph": json.loads(f.read_text(encoding="utf-8"))} for f in files]
 
@@ -40,7 +43,7 @@ def register_flow_routes(app: FastAPI, workspace_root: Path, trash: Trash) -> No
         if len(text.encode("utf-8")) > _MAX_BYTES:
             raise HTTPException(status_code=400, detail="Quy trình quá lớn")
         target = path_of(name)
-        root.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
         return {"name": target.stem}
 

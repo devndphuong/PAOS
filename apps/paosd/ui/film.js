@@ -1,5 +1,5 @@
 // Phim bán hàng (ADR-0045): chọn mẫu, điền thông tin, thả ảnh và đoạn quay người mẫu, dựng.
-import { api, h, toast, intro, postJson } from "./lib.js";
+import { draftKey, api, h, toast, intro, postJson } from "./lib.js";
 
 const TEMPLATES = [
   ["alive", "🧸 Hoa văn sống dậy", "Các hình trên áo tự nói và tranh nhau"],
@@ -22,7 +22,7 @@ const SHOTS = [
 ];
 const INFO = [["name", "Tên món đồ", "Áo len thêu hình"], ["brand", "Thương hiệu / shop", ""], ["price", "Giá gốc", "499.000đ"], ["sale", "Giá bán (nếu giảm)", ""], ["sizes", "Size đang có", "M, L, XL"], ["material", "Chất liệu", ""], ["cta", "Lời kêu gọi", "Nhắn tin để đặt"], ["shipping", "Giao hàng", ""]];
 const KIND_LABEL = { hook: "Câu móc", model: "Người mẫu", chapter: "Chuyển phần", detail: "Cận cảnh", alive: "Hoa văn nói", court: "Phiên tòa", board: "Bảng manh mối", quiz: "Câu đố", stats: "Thông số", palette: "Phối màu", chat: "Tin nhắn", versus: "Đấu", eras: "Thời đại", news: "Bản tin", calendar: "Lịch", comment: "Trả lời", offer: "Chốt đơn" };
-const STORE = "paos-film";
+const STORE = draftKey("paos-film");
 const rawUrl = (name) => `/v1/media/${encodeURIComponent(name)}/raw`;
 
 let page = null;

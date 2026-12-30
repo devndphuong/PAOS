@@ -19,7 +19,8 @@ from cronsim import CronSim, CronSimError
 
 from apps.paosd import config
 from apps.paosd.launcher import JobLauncher
-from kernel import clock, ids
+from apps.paosd.tenancy import Directory
+from kernel import clock, ids, scope
 from kernel.permission.guard import insert_audit
 from kernel.state.db import StateStore
 
@@ -29,7 +30,7 @@ _MAX_ACTIVE = 500
 _log = logging.getLogger("paosd.scheduler")
 _COLUMNS = (
     "schedule_id, name, intent, spec_json, workflow_ref, priority, cron, timezone, next_run_at, "
-    "grace_sec, state, created_at, updated_at"
+    "grace_sec, state, created_at, updated_at, brand_id"
 )
 
 
@@ -56,6 +57,7 @@ class Schedule:
     state: str
     created_at: str
     updated_at: str
+    brand_id: str
 
 
 def _schedule(row: Any) -> Schedule:
@@ -75,8 +77,9 @@ def _next(cron: str, zone_name: str, after: datetime) -> datetime:
 
 
 class Scheduler:
-    def __init__(self, store: StateStore, launcher: JobLauncher) -> None:
+    def __init__(self, store: StateStore, launcher: JobLauncher, directory: Directory) -> None:
         self._store = store
+        self._directory = directory
         self._launcher = launcher
 
     async def add(
@@ -122,6 +125,7 @@ class Scheduler:
             "ACTIVE",
             _stamp(now),
             _stamp(now),
+            scope.require("run").brand_id,
         )
 
         async def _insert(conn: aiosqlite.Connection) -> None:
@@ -137,9 +141,13 @@ class Scheduler:
         return _schedule(row)
 
     async def list(self) -> list[dict[str, Any]]:
+        brand = scope.require("read").brand_id
+
         async def _select(conn: aiosqlite.Connection) -> list[dict[str, Any]]:
             cursor = await conn.execute(
-                f"SELECT {_COLUMNS} FROM schedules ORDER BY state, next_run_at"  # noqa: S608 — cột cố định
+                f"SELECT {_COLUMNS} FROM schedules WHERE brand_id = ? "  # noqa: S608 — cột cố định
+                "ORDER BY state, next_run_at",
+                (brand,),
             )
             out = [vars(_schedule(r)) for r in await cursor.fetchall()]
             for item in out:
@@ -155,7 +163,7 @@ class Scheduler:
         return await self._store.read(_select)
 
     async def set_active(self, schedule_id: str, active: bool) -> Schedule:
-        current = await self._get(schedule_id)
+        current = await self._mine(schedule_id)
         if current.state == "DONE":
             raise ScheduleError("Lịch này đã chạy xong")
         due = current.next_run_at
@@ -176,7 +184,7 @@ class Scheduler:
 
     async def cancel(self, schedule_id: str) -> None:
         """Kết thúc lịch nhưng giữ dòng dữ liệu và lịch sử các lần chạy."""
-        await self._get(schedule_id)
+        await self._mine(schedule_id)
 
         async def _update(conn: aiosqlite.Connection) -> None:
             await conn.execute(
@@ -274,14 +282,15 @@ class Scheduler:
 
     async def _start(self, schedule: Schedule, due_at: str) -> int:
         try:
-            process = await self._launcher.launch(
-                intent=schedule.intent,
-                spec=schedule.spec,
-                name=schedule.name,
-                workflow_ref=schedule.workflow_ref,
-                priority=schedule.priority,
-                marker={MARKER: f"{schedule.schedule_id}|{due_at}"},
-            )
+            with scope.use(await self._directory.scope_of(schedule.brand_id)):
+                process = await self._launcher.launch(
+                    intent=schedule.intent,
+                    spec=schedule.spec,
+                    name=schedule.name,
+                    workflow_ref=schedule.workflow_ref,
+                    priority=schedule.priority,
+                    marker={MARKER: f"{schedule.schedule_id}|{due_at}"},
+                )
         except Exception as exc:  # một lịch hỏng không được chặn các lịch khác
             _log.exception("Không tạo được việc cho lịch %s", schedule.schedule_id)
             await self._finish(schedule.schedule_id, due_at, "FAILED", detail=str(exc)[:500])
@@ -318,6 +327,13 @@ class Scheduler:
             return None if row is None else str(row[0])
 
         return await self._store.read(_select)
+
+    async def _mine(self, schedule_id: str) -> Schedule:
+        """Như `_get`, nhưng chỉ thấy lịch của thương hiệu hiện tại."""
+        found = await self._get(schedule_id)
+        if found.brand_id != scope.require("run").brand_id:
+            raise ScheduleMissing("Không có lịch này")
+        return found
 
     async def _get(self, schedule_id: str) -> Schedule:
         async def _select(conn: aiosqlite.Connection) -> Any:

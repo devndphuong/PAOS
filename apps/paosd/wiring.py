@@ -28,6 +28,7 @@ from apps.paosd.memory_writer import MemoryWriter
 from apps.paosd.plugin_manager import PluginManager
 from apps.paosd.provider_stats import ProviderCorrectionUpdater, ProviderStats
 from apps.paosd.runner import Runner
+from apps.paosd.tenancy import Directory
 from kernel.events.bus import EventBus
 from kernel.events.types import EventType
 from kernel.permission.guard import PermissionGuard
@@ -109,6 +110,7 @@ async def build_daemon(
     await store.start()
 
     events = EventBus(store)
+    directory = Directory(store)
     resolved_workspace_root = workspace_root or _REPO_ROOT / "workspace"
     registry = Registry(
         _REPO_ROOT / "capabilities",
@@ -167,6 +169,7 @@ async def build_daemon(
         energy_policy_path=energy_policy_path,
         time_policy_path=time_policy_path,
         on_plugin_spend_exceeded=_on_plugin_spend_exceeded,
+        directory=directory,
     )
     events.subscribe("runner", "kernel.process.created", runner.on_process_created)
 
@@ -191,10 +194,14 @@ async def build_daemon(
     # pattern khác nhau dưới cùng 1 tên.
     memory_writer = MemoryWriter(MemoryStore(store, events))
     events.subscribe(
-        "memory_writer_process", "kernel.process.created", memory_writer.on_process_created
+        "memory_writer_process",
+        "kernel.process.created",
+        directory.scoped(memory_writer.on_process_created),
     )
     events.subscribe(
-        "memory_writer_edit", "quality.artifact.edited", memory_writer.on_artifact_edited
+        "memory_writer_edit",
+        "quality.artifact.edited",
+        directory.scoped(memory_writer.on_artifact_edited),
     )
 
     # KnowledgeExtractor (P-M5-3, doc 07 §4) — quan sát 3 event tạo-artifact
@@ -206,13 +213,19 @@ async def build_daemon(
         KnowledgeStore(store, events), ArtifactStore(store, resolved_workspace_root)
     )
     events.subscribe(
-        "knowledge_extractor_plan", "plan.created", knowledge_extractor.on_artifact_event
+        "knowledge_extractor_plan",
+        "plan.created",
+        directory.scoped(knowledge_extractor.on_artifact_event),
     )
     events.subscribe(
-        "knowledge_extractor_script", "script.created", knowledge_extractor.on_artifact_event
+        "knowledge_extractor_script",
+        "script.created",
+        directory.scoped(knowledge_extractor.on_artifact_event),
     )
     events.subscribe(
-        "knowledge_extractor_summary", "summary.created", knowledge_extractor.on_artifact_event
+        "knowledge_extractor_summary",
+        "summary.created",
+        directory.scoped(knowledge_extractor.on_artifact_event),
     )
 
     # ProviderCorrectionUpdater (P-M6-2, doc 06 §2.4) — "user.correction.made"
@@ -225,7 +238,7 @@ async def build_daemon(
     events.subscribe(
         "provider_stats_correction",
         "quality.artifact.edited",
-        provider_correction.on_artifact_edited,
+        directory.scoped(provider_correction.on_artifact_edited),
     )
 
     await events.start()  # giao lại event chưa dispatch cho từng subscriber (REL-01) —
@@ -240,7 +253,7 @@ async def build_daemon(
     # nhận ra đây là resume (không transition lại) và chạy lại agent từ đầu
     # (doc 19 P-M1-4, Process = 1 agent nên không có tiến độ nội bộ để tiếp).
     for state in (ProcessState.QUEUED, ProcessState.RUNNING):
-        stuck = await manager.list(state=state)
+        stuck = await manager.list(state=state, every_scope=True)
         for process in stuck:
             await runner.enqueue_existing(process.process_id)
 
@@ -260,6 +273,7 @@ async def build_daemon(
         registry,
         plugin_manager,
         BackupStore(db_path, resolved_workspace_root, backup_dir),
+        directory,
     )
     return Daemon(
         store=store,

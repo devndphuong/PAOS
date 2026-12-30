@@ -1229,3 +1229,23 @@ Provider mới phải dùng `media_common.run`, `jobs.execute` và `jobs.Pool`, 
 - Giữ máy thức bằng `wakepy` khi đang có việc hoặc còn dưới 30 phút tới giờ hẹn. Không tự đánh thức máy đang ngủ.
 - Kho bí mật bằng `keyring` (Windows Credential Manager). Cơ sở dữ liệu chỉ giữ tên; bản sao lưu không chứa token, nên khôi phục sang máy khác phải kết nối lại tài khoản.
 - Khám sức khỏe ở `GET /v1/checkup`, màn Tổng quan, Cài đặt và `paosctl doctor`: mỗi vấn đề kèm cách sửa.
+
+---
+
+## ADR-0067 — Tách dữ liệu theo thương hiệu bằng phạm vi bắt buộc (2026-12-30)
+
+**Quyết định.** Ba lớp chặn, lớp sau bắt lỗi của lớp trước:
+1. **Phạm vi** (`kernel/scope.py`): API, bộ chạy việc và bộ lập lịch mở phạm vi; kho dữ liệu đọc phạm vi. Quên mở là lỗi, không đoán.
+2. **Câu truy vấn**: mọi kho lọc theo thương hiệu; bản ghi của thương hiệu khác coi như không tồn tại.
+3. **Cơ sở dữ liệu**: khóa ngoại được bật, khóa ghép `(org_id, brand_id, …)` ở bảng nghiệp vụ, trigger chặn dòng thiếu hoặc đổi `brand_id`.
+
+Tệp của thương hiệu nằm ở `brands/<mã>/`; thương hiệu mặc định giữ chỗ cũ nên không phải di chuyển dữ liệu. Bảng có từ trước chỉ thêm `brand_id`,
+vì thương hiệu đã xác định tổ chức. Cache kết quả AI tách theo thương hiệu. Vai trò `owner`, `manager`, `editor`, `viewer` có trong mã và bảng; hiện chỉ
+chủ hệ thống dùng nên chưa có đăng nhập.
+
+**Dùng chung, có chủ đích:** thống kê provider, kết quả chọn workflow, giọng, nhân vật vẽ sẵn, cache cảnh quay (khóa theo nội dung), chi phí tháng.
+
+**Kiểm chứng.** `tests/apps/paosd/test_tenancy.py` duyệt mọi đường API: đường mới phải vào kiểm thử rò rỉ hoặc khai báo là của hệ thống.
+
+**Đã loại.** SQLAlchemy (viết lại mọi kho mà không tự tách dữ liệu), Casbin (bốn vai trò chỉ cần một bảng nhỏ), mỗi thương hiệu một cơ sở dữ liệu
+(trái quy tắc một cơ sở dữ liệu, khó báo cáo chung).

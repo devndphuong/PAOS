@@ -22,7 +22,7 @@ from typing import Any
 import aiosqlite
 from sqlite_vec import serialize_float32
 
-from kernel import clock, ids
+from kernel import clock, ids, scope
 from kernel.events.bus import EventBus
 from kernel.events.types import EventType
 from kernel.redact import redact, redact_deep
@@ -97,6 +97,7 @@ class MemoryStore:
         nguyên tắc y hệt: DAO không tự gọi ra ngoài). Redact áp cho `content`/
         `meta`/`source` trước khi ghi (doc 09 §6, SEC-01, cùng quy ước
         `artifact_store.py`)."""
+        brand = scope.require("run").brand_id
         memory_id = ids.new_id("mem")
         now = clock.now().isoformat()
         clean_content = redact(content)
@@ -107,7 +108,8 @@ class MemoryStore:
             await conn.execute(
                 "INSERT INTO memory_items(memory_id, tier, scope_id, kind, key, content, "
                 "meta_json, salience, confidence, source_json, expires_at, created_at, "
-                "last_used_at, use_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)",
+                "last_used_at, use_count, brand_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)",
                 (
                     memory_id,
                     tier,
@@ -121,6 +123,7 @@ class MemoryStore:
                     json.dumps(clean_source, ensure_ascii=False),
                     expires_at,
                     now,
+                    brand,
                 ),
             )
             if embedding is not None:
@@ -154,8 +157,12 @@ class MemoryStore:
         )
 
     async def get(self, memory_id: str) -> MemoryItem | None:
+        brand = scope.require("read").brand_id
+
         async def _select(conn: aiosqlite.Connection) -> Any:
-            cursor = await conn.execute(_SELECT_ITEM + "WHERE memory_id = ?", (memory_id,))
+            cursor = await conn.execute(
+                _SELECT_ITEM + "WHERE memory_id = ? AND brand_id = ?", (memory_id, brand)
+            )
             return await cursor.fetchone()
 
         row = await self._store.read(_select)
@@ -163,12 +170,13 @@ class MemoryStore:
 
     async def get_by_key(self, tier: str, key: str) -> MemoryItem | None:
         """Tra cứu chính xác (doc 07 §3 bước 1) — nhanh, tất định, ưu tiên cao nhất."""
+        brand = scope.require("read").brand_id
 
         async def _select(conn: aiosqlite.Connection) -> Any:
             cursor = await conn.execute(
-                _SELECT_ITEM + "WHERE tier = ? AND key = ? "
+                _SELECT_ITEM + "WHERE brand_id = ? AND tier = ? AND key = ? "
                 "AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 1",
-                (tier, key, clock.now().isoformat()),
+                (brand, tier, key, clock.now().isoformat()),
             )
             return await cursor.fetchone()
 
@@ -187,10 +195,11 @@ class MemoryStore:
         mục hết hạn không còn được dùng khi truy hồi. `include_expired=True` cho việc cần
         thấy hết (export, dọn dẹp)."""
         now = clock.now().isoformat()
+        brand = scope.require("read").brand_id
 
         async def _select(conn: aiosqlite.Connection) -> Any:
-            where = "WHERE tier = ?"
-            params: list[Any] = [tier]
+            where = "WHERE brand_id = ? AND tier = ?"
+            params: list[Any] = [brand, tier]
             if scope_id is not None:
                 where += " AND scope_id = ?"
                 params.append(scope_id)
@@ -219,7 +228,7 @@ class MemoryStore:
 
         expired = await self._store.read(_find)
         for memory_id in expired:
-            await self.forget(memory_id)
+            await self._erase(memory_id)
         return len(expired)
 
     async def touch(self, memory_id: str) -> None:
@@ -251,11 +260,7 @@ class MemoryStore:
         if existing is None:
             return False
 
-        async def _delete(conn: aiosqlite.Connection) -> None:
-            await conn.execute("DELETE FROM memory_vectors WHERE memory_id = ?", (memory_id,))
-            await conn.execute("DELETE FROM memory_items WHERE memory_id = ?", (memory_id,))
-
-        await self._store.write(_delete)
+        await self._erase(memory_id)
         await self._events.publish(
             EventType.MEMORY_ITEM_FORGOTTEN.value,
             source="paosd.memory",
@@ -265,6 +270,13 @@ class MemoryStore:
         )
         return True
 
+    async def _erase(self, memory_id: str) -> None:
+        async def _delete(conn: aiosqlite.Connection) -> None:
+            await conn.execute("DELETE FROM memory_vectors WHERE memory_id = ?", (memory_id,))
+            await conn.execute("DELETE FROM memory_items WHERE memory_id = ?", (memory_id,))
+
+        await self._store.write(_delete)
+
     async def export_json(self) -> list[dict[str, Any]]:
         """doc 07 §6 — "Xuất/nhập toàn bộ memory dạng JSON để bạn tự soi và
         tự sửa". KHÔNG xuất `embedding` (BLOB nhị phân, không hợp JSON, và
@@ -272,8 +284,12 @@ class MemoryStore:
         phục hồi vector, caller cần re-embed riêng nếu muốn truy hồi vector
         lại đúng, ngoài phạm vi round-trip "tự soi/tự sửa" mà doc 07 §6 mô tả)."""
 
+        brand = scope.require("read").brand_id
+
         async def _select(conn: aiosqlite.Connection) -> Any:
-            cursor = await conn.execute(_SELECT_ITEM + "ORDER BY created_at")
+            cursor = await conn.execute(
+                _SELECT_ITEM + "WHERE brand_id = ? ORDER BY created_at", (brand,)
+            )
             return await cursor.fetchall()
 
         rows = await self._store.read(_select)
@@ -355,6 +371,8 @@ class MemoryStore:
         "xoá") — chỉ cột có giá trị truyền vào mới bị ghi đè."""
         if content is None and confidence is None and scope_id is None:
             return
+        if await self.get(memory_id) is None:
+            return  # đã bị quên, hoặc của thương hiệu khác
         clean_content = None if content is None else redact(content)
 
         async def _update(conn: aiosqlite.Connection) -> None:

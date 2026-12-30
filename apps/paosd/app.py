@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from apps.paosd import build_id
 from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, ArtifactStore
 from apps.paosd.backup import BackupStore
+from apps.paosd.business_routes import register_business_routes
 from apps.paosd.care_routes import register_care_routes
 from apps.paosd.chatgpt_routes import register_chatgpt_routes
 from apps.paosd.checkup import examine
@@ -37,9 +38,11 @@ from apps.paosd.memory_store import MemoryItem, MemoryStore
 from apps.paosd.plugin_manager import PluginManager, PluginSummary
 from apps.paosd.process_admin import ProcessAdmin
 from apps.paosd.process_routes import register_process_routes
+from apps.paosd.records import Records
 from apps.paosd.review_routes import register_review_routes
 from apps.paosd.runner import Runner
 from apps.paosd.scheduler import Scheduler
+from apps.paosd.tenancy import BrandScope, Directory, brand_dir
 from apps.paosd.toon_library import register_library_routes
 from apps.paosd.toon_routes import register_toon_routes
 from apps.paosd.trash import Trash
@@ -471,6 +474,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     registry: Registry,
     plugin_manager: PluginManager,
     backups: BackupStore,
+    directory: Directory | None = None,
 ) -> FastAPI:
     """Lớp mỏng dịch HTTP <-> Kernel API (doc 04 §1) — không chứa logic nghiệp vụ.
     `store`/`workspace_root` chỉ dùng để dựng `ArtifactStore` (P-M4-3) — cùng
@@ -487,7 +491,10 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     gọi thẳng nó), dựng lại 1 instance khác ở đây sẽ tách rời khỏi cái Router
     đang dùng."""
     app = FastAPI(title="paosd")
-    app.add_middleware(LocalOnly)
+    directory = directory or Directory(store)
+    app.add_middleware(BrandScope, directory=directory)
+    app.add_middleware(LocalOnly)  # thêm sau nên chạy trước
+    register_business_routes(app, directory, Records(store))
     trash = Trash(store, workspace_root)
     artifacts = ArtifactStore(store, workspace_root)
     register_data_routes(app, artifacts, workspace_root)
@@ -508,7 +515,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     cost_engine = CostEngine(store)
     register_process_routes(app, ProcessAdmin(store, workspace_root, trash))
     launcher = JobLauncher(manager, decision_engine, media)
-    scheduler = Scheduler(store, launcher)
+    scheduler = Scheduler(store, launcher, directory)
     register_care_routes(app, scheduler, trash, backups)
     register_control_routes(app, runner, partial(examine, store, runner, backups, workspace_root))
     app.state.housekeeping = partial(run_forever, scheduler, backups, trash, runner)
@@ -584,6 +591,9 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
                 raise HTTPException(status_code=404, detail=f"Process pid={pid} không tồn tại")
             process_id = process.process_id
         trace = await events.events_since(since_seq, process_id)
+        if process_id is None:  # chỉ event của việc thuộc thương hiệu này, và của chính hệ thống
+            mine = {p.process_id for p in await manager.list()}
+            trace = [e for e in trace if e.process_id in mine or e.type.startswith("kernel.s")]
         if tail is not None:  # `tail=N` → N event MỚI NHẤT (giao diện Sự kiện, ADR-0037)
             trace = trace[-max(tail, 0) :] if tail else []
         return [_to_event_response(e) for e in trace]
@@ -725,7 +735,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         """doc 07 §6 — "Xuất toàn bộ memory dạng JSON để bạn tự soi và tự
         sửa". THỦ CÔNG, cùng tiền lệ `/v1/knowledge/export` (P-M5-3)."""
         items = await memory_store.export_json()
-        out_path = workspace_root / "memory" / "export.json"
+        out_path = brand_dir(workspace_root) / "memory" / "export.json"
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
         return MemoryExportResponse(
@@ -773,7 +783,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         "chạy thủ công thay vì lịch tự động" — không có scheduler infra tới
         trước M7), gọi qua `paosctl knowledge export`."""
         graph = await knowledge_store.export_jsonld()
-        out_path = workspace_root / "knowledge" / "graph.jsonld"
+        out_path = brand_dir(workspace_root) / "knowledge" / "graph.jsonld"
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(graph, ensure_ascii=False, indent=2), encoding="utf-8")
         return KGExportResponse(

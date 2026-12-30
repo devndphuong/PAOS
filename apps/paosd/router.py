@@ -49,7 +49,7 @@ from apps.paosd.cost_engine import CostEngine, compute_actual_amount
 from apps.paosd.energy_engine import EnergyCheck, EnergyEngine
 from apps.paosd.provider_stats import ProviderStats, normalize_task_class
 from apps.paosd.time_engine import TimeEngine
-from kernel import clock, ids
+from kernel import clock, ids, scope
 from kernel.errors import PaosError
 from kernel.events.bus import EventBus
 from kernel.events.types import EventType
@@ -189,7 +189,9 @@ class Router:
         time_engine: TimeEngine | None = None,
         on_plugin_spend_exceeded: Callable[[str, str, float, float], Awaitable[None]] | None = None,
         allow_stubs: bool | None = None,
+        cloud_allowed: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
+        self._cloud_allowed = cloud_allowed
         self._registry = registry
         self._allow_stubs = mc.stub_only() if allow_stubs is None else allow_stubs
         self._events = events
@@ -262,7 +264,10 @@ class Router:
         spec = self._registry.get_capability(capability_id, version)
         decision_id = ids.new_id("dec")
         candidates = self._classify(
-            manifests, exclude_provider, contains_private_l3, consented=capability_id in _CONSENTED
+            manifests,
+            exclude_provider,
+            contains_private_l3,
+            consented=await self._consented(capability_id),
         )
         await self._publish_privacy_blocked(decision_id, process_id, capability_ref, candidates)
         eligible = [c for c in candidates if c.eligible]
@@ -289,7 +294,12 @@ class Router:
         cache_key: str | None = None
         if spec.cacheable and spec.cache_key_fields and fb.chosen and fb.chosen_class:
             cache_key = CacheStore.compute_key(
-                capability_id, version, payload, spec.cache_key_fields, fb.chosen_class
+                scope.brand_id(),
+                capability_id,
+                version,
+                payload,
+                spec.cache_key_fields,
+                fb.chosen_class,
             )
 
         rationale = self._rationale(candidates, fb.chosen, fb.error, ranked=ranked)
@@ -327,6 +337,12 @@ class Router:
                 eligible, fb.chosen, capability_ref, payload, process_id
             )
         return fb.result, fb.chosen
+
+    async def _consented(self, capability_id: str) -> bool:
+        """Người dùng chọn dịch vụ ngoài ở màn đó VÀ thương hiệu này cho phép (ADR-0063)."""
+        if capability_id not in _CONSENTED:
+            return False
+        return self._cloud_allowed is None or await self._cloud_allowed()
 
     async def _resolve_profile(self, process_id: str, profile: str) -> str:
         """doc 06 §6 "budget_used_pct>80 -> force_profile economy" (P-M7-1).
@@ -946,7 +962,12 @@ class Router:
                 continue
             seen_classes.add(provider_class)
             cache_key = CacheStore.compute_key(
-                capability_id, version, payload, spec.cache_key_fields, provider_class
+                scope.brand_id(),
+                capability_id,
+                version,
+                payload,
+                spec.cache_key_fields,
+                provider_class,
             )
             hit = await self._cache.lookup(cache_key)
             if hit is not None:

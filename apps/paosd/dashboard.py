@@ -15,7 +15,7 @@ from typing import Any
 import aiosqlite
 import yaml
 
-from kernel import clock
+from kernel import clock, scope
 from kernel.registry.registry import Registry
 from kernel.state.db import StateStore
 
@@ -26,18 +26,20 @@ _RECENT_EVENTS = 15
 _RECENT_PROCESSES = 8
 _POLICY_FILES = ("routing", "budget", "energy", "time", "intents")
 
+_MINE = "IN (SELECT process_id FROM processes WHERE brand_id = :b)"
 _COUNT_QUERIES = {
-    "events": "SELECT COUNT(*) FROM events",
-    "artifacts": "SELECT COUNT(*) FROM artifacts",
-    "kg_nodes": "SELECT COUNT(*) FROM kg_nodes",
-    "kg_edges": "SELECT COUNT(*) FROM kg_edges WHERE invalidated_at IS NULL",
-    "decisions": "SELECT COUNT(*) FROM decisions",
+    "events": f"SELECT COUNT(*) FROM events WHERE process_id {_MINE}",  # noqa: S608 — hằng số
+    "artifacts": "SELECT COUNT(*) FROM artifacts WHERE brand_id = :b",
+    "kg_nodes": "SELECT COUNT(*) FROM kg_nodes WHERE brand_id = :b",
+    "kg_edges": "SELECT COUNT(*) FROM kg_edges WHERE invalidated_at IS NULL "
+    "AND src IN (SELECT node_id FROM kg_nodes WHERE brand_id = :b)",
+    "decisions": f"SELECT COUNT(*) FROM decisions WHERE process_id {_MINE}",  # noqa: S608 — hằng số
     "audit_entries": "SELECT COUNT(*) FROM audit_log",
     "dead_letters": "SELECT COUNT(*) FROM event_deliveries WHERE state = 'dead_letter'",
 }
 
 
-async def _scalar(conn: aiosqlite.Connection, sql: str, params: tuple[Any, ...] = ()) -> Any:
+async def _scalar(conn: aiosqlite.Connection, sql: str, params: dict[str, Any]) -> Any:
     cursor = await conn.execute(sql, params)
     row = await cursor.fetchone()
     return row[0] if row else 0
@@ -47,22 +49,28 @@ async def build_overview(
     store: StateStore, registry: Registry, workspace_root: Path, monthly: dict[str, Any] | None
 ) -> dict[str, Any]:
     now_iso = clock.now().isoformat()
+    mine = {"b": scope.require("read").brand_id}
 
     async def _read(conn: aiosqlite.Connection) -> dict[str, Any]:
-        out: dict[str, Any] = {k: await _scalar(conn, sql) for k, sql in _COUNT_QUERIES.items()}
-        cur = await conn.execute("SELECT state, COUNT(*) FROM processes GROUP BY state")
+        out: dict[str, Any] = {
+            k: await _scalar(conn, sql, mine) for k, sql in _COUNT_QUERIES.items()
+        }
+        cur = await conn.execute(
+            "SELECT state, COUNT(*) FROM processes WHERE brand_id = :b GROUP BY state", mine
+        )
         out["processes_by_state"] = {r[0]: r[1] for r in await cur.fetchall()}
         cur = await conn.execute(
             "SELECT tier, COUNT(*), SUM(CASE WHEN expires_at IS NOT NULL AND expires_at <= ? "
-            "THEN 1 ELSE 0 END) FROM memory_items GROUP BY tier ORDER BY tier",
-            (now_iso,),
+            "THEN 1 ELSE 0 END) FROM memory_items WHERE brand_id = ? GROUP BY tier ORDER BY tier",
+            (now_iso, mine["b"]),
         )
         out["memory_by_tier"] = {
             r[0]: {"total": r[1], "expired": r[2] or 0} for r in await cur.fetchall()
         }
         cur = await conn.execute(
-            "SELECT seq, type, ts, source, process_id FROM events ORDER BY seq DESC LIMIT ?",
-            (_RECENT_EVENTS,),
+            f"SELECT seq, type, ts, source, process_id FROM events WHERE process_id {_MINE} "  # noqa: S608 — hằng số
+            "ORDER BY seq DESC LIMIT :n",
+            {**mine, "n": _RECENT_EVENTS},
         )
         out["recent_events"] = [
             {"seq": r[0], "type": r[1], "ts": r[2], "source": r[3], "process_id": r[4]}
@@ -70,8 +78,8 @@ async def build_overview(
         ]
         cur = await conn.execute(
             "SELECT pid, name, state, started_at, ended_at FROM processes "
-            "ORDER BY pid DESC LIMIT ?",
-            (_RECENT_PROCESSES,),
+            "WHERE brand_id = :b ORDER BY pid DESC LIMIT :n",
+            {**mine, "n": _RECENT_PROCESSES},
         )
         out["recent_processes"] = [
             {"pid": r[0], "name": r[1], "state": r[2], "started_at": r[3], "ended_at": r[4]}

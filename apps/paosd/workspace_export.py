@@ -20,7 +20,8 @@ import aiosqlite
 from apps.paosd.backup import PROJECT_DIRS
 from apps.paosd.knowledge_store import KnowledgeStore
 from apps.paosd.memory_store import MemoryStore
-from kernel import clock
+from apps.paosd.tenancy import all_brand_dirs
+from kernel import clock, scope
 from kernel.redact import redact_deep
 from kernel.state.db import StateStore
 
@@ -29,7 +30,19 @@ FORMAT_VERSION = 1
 
 # Bảng xuất ra data/<bảng>.jsonl (không có cột BLOB). Không xuất: memory_items (đã có
 # memory.json), memory_vectors/cache_entries/checkpoints/provider_stats (dẫn xuất hoặc nhị phân).
+_BUSINESS = (
+    "organizations",
+    "brands",
+    "users",
+    "memberships",
+    "projects",
+    "campaigns",
+    "contents",
+    "content_variants",
+    "social_accounts",
+)
 EXPORT_TABLES = (
+    *_BUSINESS,
     "jobs",
     "processes",
     "process_transitions",
@@ -50,7 +63,7 @@ EXPORT_TABLES = (
 # Bảng được NẠP LẠI khi import (INSERT OR IGNORE theo khóa chính — không ghi đè dữ liệu có sẵn).
 # Thư mục dự án và tư liệu của người dùng: chép nguyên cây, khi nhập không ghi đè file đã có.
 USER_DIRS = (*PROJECT_DIRS, "media")
-IMPORT_TABLES = ("kg_nodes", "kg_edges", "artifacts", "artifact_edits")
+IMPORT_TABLES = (*_BUSINESS, "kg_nodes", "kg_edges", "artifacts", "artifact_edits")
 
 _README = """# Xuất workspace PAOS
 
@@ -116,9 +129,10 @@ def _contained(root: Path, relative: str) -> Path | None:
 def _copy_tree(source: Path, target: Path) -> int:
     """Chép các thư mục của người dùng; file đã có ở đích thì giữ nguyên. Trả số file đã chép."""
     copied = 0
-    for name in USER_DIRS:
-        for path in (source / name).glob("*"):
-            wanted = target / name / path.name
+    folders = [root / name for root in all_brand_dirs(source) for name in USER_DIRS]
+    for folder in folders:
+        for path in folder.glob("*"):
+            wanted = target / path.relative_to(source)
             if path.is_file() and not path.is_symlink() and not wanted.exists():
                 wanted.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, wanted)
@@ -147,6 +161,23 @@ class WorkspaceExporter:
 
         return await self._store.read(_select)
 
+    async def _owners(self) -> list[scope.Scope]:
+        """Xuất dữ liệu là việc của chủ hệ thống nên gồm mọi thương hiệu."""
+        scope.require("admin")
+        rows = await self._dump_table("brands")
+        return [scope.Scope(r["org_id"], r["brand_id"]) for r in rows]
+
+    async def _whole_graph(self) -> dict[str, Any]:
+        graph: dict[str, Any] = {}
+        for owner in await self._owners():
+            with scope.use(owner):
+                part = await self._knowledge.export_jsonld()
+            for node in part["@graph"]:
+                node["brand_id"] = owner.brand_id
+            for key, value in part.items():
+                graph[key] = graph.get(key, []) + value if isinstance(value, list) else value
+        return graph
+
     async def export(self) -> ExportSummary:
         stamp = clock.now().strftime("%Y%m%dT%H%M%S")
         dest = self._root / "exports" / f"paos-export-{stamp}"
@@ -168,11 +199,15 @@ class WorkspaceExporter:
                 "".join(line + "\n" for line in lines), encoding="utf-8"
             )
 
-        memory = await self._memory.export_json()
+        memory: list[dict[str, Any]] = []
+        for owner in await self._owners():
+            with scope.use(owner):
+                items = await self._memory.export_json()
+            memory += [{**i, "brand_id": owner.brand_id} for i in items]
         (dest / "memory.json").write_text(
             json.dumps(memory, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        graph = await self._knowledge.export_jsonld()
+        graph = await self._whole_graph()
         (dest / "knowledge.jsonld").write_text(
             json.dumps(graph, ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -227,11 +262,6 @@ class WorkspaceExporter:
             )
 
         summary = ImportSummary()
-        memory_path = source / "memory.json"
-        if memory_path.is_file():
-            items = json.loads(memory_path.read_text(encoding="utf-8"))
-            summary.memory_items = await self._memory.import_json(items)
-
         for table in IMPORT_TABLES:
             data_path = source / "data" / f"{table}.jsonl"
             if not data_path.is_file():
@@ -245,6 +275,15 @@ class WorkspaceExporter:
                 rows = self._restore_artifact_files(source, rows, summary)
             summary.rows_added[table] = await self._insert_ignore(table, rows)
 
+        memory_path = source / "memory.json"
+        if memory_path.is_file():
+            items = json.loads(memory_path.read_text(encoding="utf-8"))
+            for owner in await self._owners():
+                mine = [
+                    i for i in items if i.get("brand_id", scope.DEFAULT_BRAND) == owner.brand_id
+                ]
+                with scope.use(owner):
+                    summary.memory_items += await self._memory.import_json(mine)
         summary.user_files = _copy_tree(source / "user", self._root)
 
         plugins_dir = source / "plugins"
@@ -284,6 +323,8 @@ class WorkspaceExporter:
                 row = redact_deep({k: v for k, v in raw.items() if k in columns})
                 if not row:
                     continue
+                if table in ("artifacts", "kg_nodes"):  # bản xuất cũ chưa có thương hiệu
+                    row.setdefault("brand_id", scope.DEFAULT_BRAND)
                 names = ", ".join(row)
                 marks = ", ".join("?" for _ in row)
                 cur = await conn.execute(

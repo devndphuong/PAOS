@@ -254,6 +254,10 @@ CREATE TABLE schedule_runs (
   schedule_id TEXT, due_at TEXT, state TEXT, process_id TEXT, detail TEXT, at TEXT,
   PRIMARY KEY(schedule_id, due_at));                  -- CLAIMED | STARTED | MISSED | FAILED
 
+-- === Tổ chức, thương hiệu (ADR-0067) === đầy đủ ở kernel/state/migrations/014_tenancy.sql
+-- organizations → brands → projects → campaigns → contents → content_variants; social_accounts,
+-- users, memberships. processes, artifacts, memory_items, kg_nodes, schedules có cột brand_id.
+
 -- === Chờ duyệt, mục lục bí mật (ADR-0065, ADR-0066) ===
 CREATE TABLE approvals (
   approval_id TEXT PRIMARY KEY, process_id TEXT, step_id TEXT, title TEXT, detail_json TEXT,

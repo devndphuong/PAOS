@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from apps.paosd.tenancy import brand_dir
 from apps.paosd.trash import Trash
 
 _ID = re.compile(r"[a-z0-9-]{6,40}")
@@ -116,20 +117,25 @@ def _summary(data: dict[str, Any]) -> dict[str, Any]:
 
 def register_review_routes(app: FastAPI, data_dir: Path, trash: Trash | None = None) -> None:
     trash = trash or Trash(None, data_dir)
-    _register(app, data_dir / "reviews", "/v1/reviews", ReviewProject, trash)
-    _register(app, data_dir / "stories", "/v1/stories", StoryProject, trash)
-    _register(app, data_dir / "toons", "/v1/toons", ToonProject, trash)
+    _register(app, data_dir, "reviews", "/v1/reviews", ReviewProject, trash)
+    _register(app, data_dir, "stories", "/v1/stories", StoryProject, trash)
+    _register(app, data_dir, "toons", "/v1/toons", ToonProject, trash)
 
 
-def _register(app: FastAPI, root: Path, url: str, schema: type[BaseModel], trash: Trash) -> None:
+def _register(  # noqa: PLR0915 — mỗi route là một hàm con ngắn
+    app: FastAPI, data_dir: Path, kind: str, url: str, schema: type[BaseModel], trash: Trash
+) -> None:
+    def folder() -> Path:
+        return brand_dir(data_dir) / kind
+
     def _file(project_id: str) -> Path:
         if not _ID.fullmatch(project_id):
             raise HTTPException(status_code=400, detail="Mã dự án không hợp lệ")
-        return root / f"{project_id}.json"
+        return folder() / f"{project_id}.json"
 
     def list_projects() -> list[dict[str, Any]]:
         found = []
-        for path in root.glob("*.json") if root.is_dir() else []:
+        for path in folder().glob("*.json"):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -158,7 +164,7 @@ def _register(app: FastAPI, root: Path, url: str, schema: type[BaseModel], trash
             raise HTTPException(
                 status_code=413, detail="Dự án quá lớn: chia truyện thành nhiều tập"
             )
-        root.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         partial = path.with_suffix(".part")
         partial.write_text(text, encoding="utf-8")
         partial.replace(path)
@@ -168,7 +174,7 @@ def _register(app: FastAPI, root: Path, url: str, schema: type[BaseModel], trash
         path = _file(project_id)
         if path.is_file():
             title = _summary(read_project(project_id))["title"]
-            await trash.put("project", f"{root.name}: {title}", [path])
+            await trash.put("project", f"{kind}: {title}", [path])
         return {"ok": True}
 
     app.get(url)(list_projects)

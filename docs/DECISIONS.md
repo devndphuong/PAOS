@@ -14,5 +14,6 @@ Mục lục. Nội dung đầy đủ và lý do nằm trong [ADR log](15-adr-log
 | Hủy việc dừng cả tiến trình con | 0064 |
 | Bước duyệt là rào chắn, gắn với đúng nội dung | 0065 |
 | Tự bật bằng khóa Run; token trong Credential Manager | 0066 |
+| Tách dữ liệu theo thương hiệu: phạm vi bắt buộc, truy vấn, trigger | 0067 |
 | Mô hình ngôn ngữ không chạy trên GPU bằng Vulkan | 0058 |
 | Hoạt hình, quảng cáo, đọc truyện dựng trên máy | 0042, 0050, 0053 |

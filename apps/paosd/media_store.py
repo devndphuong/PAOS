@@ -10,6 +10,8 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+from apps.paosd.tenancy import brand_dir
+
 MEDIA_SUBDIR = "media"
 MAX_BYTES = 500 * 1024 * 1024
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -122,7 +124,12 @@ def _toon_refs(ask: Any) -> list[str]:
 
 class MediaStore:
     def __init__(self, workspace_root: Path) -> None:
-        self.root = workspace_root.resolve() / MEDIA_SUBDIR
+        self._data = workspace_root.resolve()
+
+    @property
+    def root(self) -> Path:
+        """Kho riêng của thương hiệu hiện tại."""
+        return brand_dir(self._data) / MEDIA_SUBDIR
 
     def list(self) -> list[dict[str, Any]]:
         if not self.root.is_dir():

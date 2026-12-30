@@ -47,6 +47,10 @@ Số liệu ngày 2026-12-30 lấy từ PyPI và GitHub. "Có từ trước" ngh
 | tenacity 9.2.1 | Apache-2.0, 8.855 | Chỉ cần một dòng tính thời gian chờ |
 | Send2Trash 2.2.0 | BSD-3-Clause, 324 | Thùng rác Windows không khôi phục được dòng dữ liệu đi kèm |
 
+**Phase 3 và 4**, đã xem và không dùng: SQLAlchemy 2.1.10 (MIT, 12.388 sao) và Casbin 1.43.0 (Apache-2.0, 1.788) vì lý do ở ADR-0067; LangGraph 1.3.6 (MIT, 46.990),
+CrewAI 1.15.56 (MIT, 62.396), PydanticAI 2.85.0 (MIT, 22.006) vì mang theo bộ chạy riêng, trùng với workflow, hàng đợi và router của PAOS; dateparser 1.5.1
+(BSD-3-Clause, 2.869) vì chỉ hiểu 3 trên 8 cách nói ngày tiếng Việt đã thử.
+
 **Phân loại Phase 2:** lịch lặp REUSE; hàng đợi giữ nguyên; sao lưu REUSE (`sqlite3` backup API); lập lịch, thùng rác, chặn trang lạ, chạy tiếp theo bước BUILD vì phải ghi cùng transaction với dữ liệu PAOS.
 
 ## Có từ trước

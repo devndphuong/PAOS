@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from apps.paosd.tenancy import all_brand_dirs
 from kernel import clock
 
 KEEP = 14
@@ -63,6 +64,14 @@ def _set_aside(path: Path, target: Path) -> None:
             return
 
 
+def _ours(name: str) -> bool:
+    """`toons/a.json` hoặc `brands/<mã>/toons/a.json`; mọi thứ khác trong tệp nén đều bỏ qua."""
+    parts = name.split("/")
+    if parts[0] == "brands":
+        parts = parts[2:]
+    return len(parts) == 2 and parts[0] in PROJECT_DIRS and ".." not in name  # noqa: PLR2004
+
+
 class BackupStore:
     """Hàm đồng bộ, gọi qua `asyncio.to_thread`."""
 
@@ -95,9 +104,10 @@ class BackupStore:
         try:
             _copy_db(self._db, partial / "state.db")
             with zipfile.ZipFile(partial / "projects.zip", "w", zipfile.ZIP_DEFLATED) as out:
-                for folder in PROJECT_DIRS:
-                    for path in sorted((self._data / folder).glob("*.json")):
-                        out.write(path, f"{folder}/{path.name}")
+                for root in all_brand_dirs(self._data):
+                    for folder in PROJECT_DIRS:
+                        for path in sorted((root / folder).glob("*.json")):
+                            out.write(path, path.relative_to(self._data).as_posix())
             shutil.rmtree(self.root / name, ignore_errors=True)  # gọi hai lần trong một giây
             partial.rename(self.root / name)
         except (OSError, sqlite3.Error) as exc:
@@ -118,17 +128,19 @@ class BackupStore:
         aside = self.root / f"before-restore-{clock.now().strftime(_STAMP)}"
         aside.mkdir(parents=True)
         current = [self._db.with_name(self._db.name + s) for s in ("", "-wal", "-shm")]
-        current += [self._data / folder for folder in PROJECT_DIRS]
+        current += [root / f for root in all_brand_dirs(self._data) for f in PROJECT_DIRS]
         moved: list[tuple[Path, Path]] = []
         try:
             for path in current:
                 if path.exists():
-                    _set_aside(path, aside / path.name)
-                    moved.append((aside / path.name, path))
+                    kept = aside / path.relative_to(self._data)
+                    kept.parent.mkdir(parents=True, exist_ok=True)
+                    _set_aside(path, kept)
+                    moved.append((kept, path))
             self._db.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / "state.db", self._db)
             with zipfile.ZipFile(source / "projects.zip") as packed:
-                names = [n for n in packed.namelist() if n.partition("/")[0] in PROJECT_DIRS]
+                names = [n for n in packed.namelist() if _ours(n)]
                 packed.extractall(self._data, names)
         except (OSError, zipfile.BadZipFile) as exc:
             for kept, original in reversed(moved):

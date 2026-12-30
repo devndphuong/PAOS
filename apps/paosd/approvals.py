@@ -16,7 +16,7 @@ from typing import Any
 
 import aiosqlite
 
-from kernel import clock, ids
+from kernel import clock, ids, scope
 from kernel.events.bus import EventBus
 from kernel.events.types import EventType
 from kernel.permission.guard import PermissionTier, insert_audit
@@ -121,13 +121,16 @@ class Approvals:
 
     async def pending(self) -> list[dict[str, Any]]:
         """Chỉ những yêu cầu mà việc của nó còn đang chờ (việc đã hủy thì không hỏi nữa)."""
+        brand = scope.require("read").brand_id
 
         async def _select(conn: aiosqlite.Connection) -> list[dict[str, Any]]:
             columns = ", ".join(f"a.{c}" for c in _COLUMNS.split(", "))
             cursor = await conn.execute(
                 f"SELECT {columns}, p.pid, p.name FROM approvals a "  # noqa: S608 — cột cố định
                 "JOIN processes p USING (process_id) "
-                "WHERE a.state = 'PENDING' AND p.state = 'WAITING' ORDER BY a.requested_at"
+                "WHERE a.state = 'PENDING' AND p.state = 'WAITING' AND p.brand_id = ? "
+                "ORDER BY a.requested_at",
+                (brand,),
             )
             return [
                 {**vars(_approval(r[:10])), "pid": r[10], "job": r[11]}
@@ -137,7 +140,19 @@ class Approvals:
         return await self._store.read(_select)
 
     async def decide(self, approval_id: str, approved: bool, note: str = "") -> Approval:
-        """Quyết định của chủ máy, từ giao diện hoặc paosctl."""
+        """Quyết định của chủ máy, từ giao diện hoặc paosctl. Chỉ trong thương hiệu hiện tại."""
+        brand = scope.require("approve").brand_id
+
+        async def _mine(conn: aiosqlite.Connection) -> bool:
+            cursor = await conn.execute(
+                "SELECT 1 FROM approvals a JOIN processes p USING (process_id) "
+                "WHERE a.approval_id = ? AND p.brand_id = ?",
+                (approval_id, brand),
+            )
+            return await cursor.fetchone() is not None
+
+        if not await self._store.read(_mine):
+            raise ApprovalMissing("Không có yêu cầu duyệt này")
         return await self._close(approval_id, "APPROVED" if approved else "DENIED", "owner", note)
 
     async def expire(self) -> int:

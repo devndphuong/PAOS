@@ -6,7 +6,7 @@ Cập nhật 2026-12-30. Đọc tệp này trước khi bắt đầu một phiê
 |---|---|
 | 1. Kiểm toán, kiến trúc | Xong ([báo cáo](23-phase01-system-audit.md)) |
 | 2. Hạ tầng lõi | Xong |
-| 3. Nhiều khách hàng, nhiều thương hiệu | **Kế tiếp**, thiết kế ở ADR-0063 |
+| 3. Nhiều khách hàng, nhiều thương hiệu | Xong |
 | 4–8 | Chưa bắt đầu |
 
 ## Phase 2
@@ -30,12 +30,13 @@ Xong và có kiểm thử:
 - [x] Kho token trong Windows Credential Manager (F8, ADR-0066)
 - [x] Khám sức khỏe hệ thống (ADR-0066)
 
-## Phase 3: việc kế tiếp, theo thứ tự
+## Phase 3
 
-- [ ] Bảng tổ chức, thương hiệu, dự án, chiến dịch, nội dung, tài khoản, vai trò; dữ liệu cũ vào tổ chức mặc định
-- [ ] Bật khóa ngoại, `TenantContext`, repository, kiểm thử "A đọc B"
-- [ ] Tách bộ nhớ, tri thức, tư liệu, dự án, cache theo thương hiệu
-- [ ] Màn quản lý tổ chức và thương hiệu, bộ chọn thương hiệu ở mọi màn
+- [x] Tổ chức, thương hiệu, dự án, chiến dịch, nội dung, biến thể, tài khoản, vai trò; dữ liệu cũ vào thương hiệu mặc định
+- [x] Phạm vi bắt buộc, khóa ngoại, trigger; kiểm thử rò rỉ duyệt mọi đường API (ADR-0067)
+- [x] Tách việc, sản phẩm, bộ nhớ, tri thức, tư liệu, dự án, lịch, thùng rác, cache AI
+- [x] Màn khách hàng và thương hiệu, bộ chọn thương hiệu
+- [ ] Đăng nhập cho người dùng khác: để sau (ADR-0063)
 
 ## Giới hạn đã biết
 

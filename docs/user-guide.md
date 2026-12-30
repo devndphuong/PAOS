@@ -102,6 +102,12 @@ flowchart LR
 - **Hủy việc** nay dừng hẳn việc dựng hình đang chạy, trả lại CPU và GPU.
 - **Sức khỏe hệ thống** ở màn Tổng quan và Cài đặt, hoặc `paosctl doctor`: mục nào có vấn đề đều ghi cách sửa.
 
+### Khách hàng và thương hiệu (ADR-0067)
+
+Màn **Khách hàng & thương hiệu** để thêm khách, thêm thương hiệu và điền hồ sơ (khách mục tiêu, giọng điệu, điều cần tránh). Chọn thương hiệu
+đang làm ở đầu thanh bên: mọi màn chỉ còn dữ liệu của thương hiệu đó. Dữ liệu bạn có từ trước nằm ở thương hiệu "Mặc định".
+Thương hiệu mới mặc định không gửi nội dung ra ChatGPT; bật ở hồ sơ nếu muốn. Không có nút xóa thương hiệu, chỉ lưu trữ và mở lại.
+
 ### Studio video (ADR-0042)
 
 Vào **Studio video**: đặt tên → điền brief (Thông điệp, Khách hàng, Sản phẩm, Phong cách, Ưu đãi, Giá, Kêu gọi) → chọn ảnh/clip → **① Lập phân cảnh** → sửa → **▶ Xem trước** → **⚡ Dựng bản cuối**.

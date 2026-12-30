@@ -32,7 +32,7 @@ flowchart TD
 | Media Engine | `providers/local_*` | Có |
 | Content Engine | `agents/*` | Một phần, gắn với video |
 | Research, Knowledge | `plugins/paos_research`, `apps/paosd/*memory*`, `*knowledge*` | Một phần |
-| Tổ chức, thương hiệu, phân quyền | — | Phase 3 (ADR-0063) |
+| Tổ chức, thương hiệu, phân quyền | `kernel/scope.py`, `apps/paosd/tenancy.py`, `records.py` | Có (ADR-0067) |
 | AI Manager | `decision_engine.py` là phần khởi đầu | Phase 4 |
 | Publishing, Analytics | — | Phase 6, 7 |
 
@@ -43,5 +43,5 @@ flowchart TD
 3. **Xóa luôn qua `Trash`, hành động nhạy cảm luôn qua `insert_audit`.**
 4. **Lệnh dài trong provider chạy qua `media_common.run` hoặc `jobs.execute`**, để hủy được.
 5. **Thiếu engine thì báo lỗi.** Provider `stub.*` chỉ chạy khi `PAOS_STUB_ONLY=1`.
-6. **Tenant (Phase 3):** khóa ghép `(org_id, id)`, bật khóa ngoại, repository bắt buộc nhận `TenantContext`, kiểm thử "A đọc B" là cổng CI.
+6. **Dữ liệu khách luôn đi qua phạm vi** (`kernel/scope.py`). Đọc thương hiệu TRƯỚC khi gọi `store.write()`: hàm ghi chạy ở luồng khác. API mới phải vào `test_tenancy.py`.
 7. **Đăng bài (Phase 6):** ghi khóa duy nhất trước khi gọi ra ngoài; mất kết nối thì hỏi lại nền tảng, không gửi lại; chỉ báo đã đăng khi đọc lại được bài.

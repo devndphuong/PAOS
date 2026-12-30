@@ -1,7 +1,7 @@
 // Tạo video (ADR-0046/0047/0048): thả ảnh sản phẩm -> chọn mẫu -> bấm Tạo. Không có gì tự chạy.
 // Có chọn người mẫu thì MỌI video đều dựng quanh người mẫu; chưa mặc thử thì bấm Tạo sẽ mặc trước.
 // Người bán không phải dựng phim: mọi thứ khác đều có mặc định, đổi cũng được.
-import { api, h, toast, intro, postJson } from "./lib.js";
+import { draftKey, api, h, toast, intro, postJson } from "./lib.js";
 
 const TEMPLATES = [
   ["model", "Người mẫu mặc"], ["commercial", "Quảng cáo thời trang"], ["magic", "Hộp quà phép thuật"], ["beatsync", "Ảnh nhảy theo nhịp"],
@@ -16,7 +16,7 @@ const MODELS = [["none", "Chỉ sản phẩm"], ["female", "👩 Người mẫu 
 const MODES = [["text", "Nhạc + Chữ (khuyên dùng)"], ["music", "Chỉ nhạc"], ["voice", "Giọng đọc + Nhạc"]];
 const MUSIC = [["auto", "Tự chọn theo mẫu"], ["fashion", "Thời trang"], ["drop", "Beat drop"], ["cute", "Dễ thương"], ["luxury", "Sang trọng"], ["chill", "Chill"], ["custom", "Nhạc của tôi"], ["none", "Không nhạc (thêm trong TikTok)"]];
 const ASPECTS = [["9:16", "Dọc 9:16"], ["1:1", "Vuông 1:1"], ["16:9", "Ngang 16:9"]];
-const STORE = "paos-create";
+const STORE = draftKey("paos-create");
 const rawUrl = (name) => `/v1/media/${encodeURIComponent(name)}/raw`;
 const artifactUrl = (id) => `/v1/artifacts/${id}/raw`;
 

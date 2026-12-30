@@ -14,6 +14,7 @@ import aiosqlite
 
 from apps.paosd.job_folder import folder_name
 from apps.paosd.trash import Rows, Trash, TrashError
+from kernel import scope
 from kernel.state.db import StateStore
 
 _DONE = {"SUCCEEDED", "FAILED", "FAILED_FINAL", "CANCELLED", "COMPENSATED"}
@@ -55,9 +56,13 @@ class ProcessAdmin:
         self._root = workspace_root.resolve()
 
     async def _row(self, pid: int) -> _Row:
+        brand = scope.require("read").brand_id
+
         async def _select(conn: aiosqlite.Connection) -> _Row | None:
             cursor = await conn.execute(
-                "SELECT process_id, pid, job_id, name, state FROM processes WHERE pid = ?", (pid,)
+                "SELECT process_id, pid, job_id, name, state FROM processes "
+                "WHERE pid = ? AND brand_id = ?",
+                (pid, brand),
             )
             r = await cursor.fetchone()
             return None if r is None else _Row(r[0], int(r[1]), r[2], r[3] or "", r[4])
@@ -183,7 +188,7 @@ class ProcessAdmin:
         rows = await self._store.read(
             lambda conn: _dicts(conn, "artifacts", "artifact_id", artifact_id)
         )
-        if not rows:
+        if not rows or rows[0]["brand_id"] != scope.require("write").brand_id:
             raise ProcessMissing("Không có sản phẩm này")
         target = (self._root / rows[0]["path"]).resolve()
         inside = [target] if self._root in target.parents else []

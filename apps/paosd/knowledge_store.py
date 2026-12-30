@@ -25,7 +25,7 @@ from typing import Any
 
 import aiosqlite
 
-from kernel import clock, ids
+from kernel import clock, ids, scope
 from kernel.events.bus import EventBus
 from kernel.events.types import EventType
 from kernel.redact import redact, redact_deep
@@ -101,6 +101,10 @@ def row_to_edge(row: Any) -> KGEdge:
     )
 
 
+# Hai đầu của một cạnh luôn cùng thương hiệu (trigger kg_edges_one_brand) nên kiểm một đầu là đủ.
+_EDGE_IN_BRAND = "src IN (SELECT node_id FROM kg_nodes WHERE brand_id = ?)"
+
+
 class KnowledgeStore:
     def __init__(self, store: StateStore, events: EventBus) -> None:
         self._store = store
@@ -115,7 +119,9 @@ class KnowledgeStore:
         alias tập trung MỘT chỗ, `sdk/kg_extract.py`)."""
 
         async def _select(conn: aiosqlite.Connection) -> Any:
-            cursor = await conn.execute(_SELECT_NODE + "WHERE type = ?", (type,))
+            cursor = await conn.execute(
+                _SELECT_NODE + "WHERE brand_id = ? AND type = ?", (scope.brand_id(), type)
+            )
             return await cursor.fetchall()
 
         rows = await self._store.read(_select)
@@ -158,6 +164,7 @@ class KnowledgeStore:
                 last_seen=now,
             )
 
+        brand = scope.require("run").brand_id
         node_id = ids.new_id("kgn")
         clean_label = redact(label)
         clean_aliases = redact_deep(aliases or [])
@@ -166,7 +173,7 @@ class KnowledgeStore:
         async def _insert(conn: aiosqlite.Connection) -> None:
             await conn.execute(
                 "INSERT INTO kg_nodes(node_id, type, label, aliases_json, props_json, "
-                "confidence, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "confidence, first_seen, last_seen, brand_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     node_id,
                     type,
@@ -176,6 +183,7 @@ class KnowledgeStore:
                     KG_INITIAL_NODE_CONFIDENCE,
                     now,
                     now,
+                    brand,
                 ),
             )
 
@@ -199,7 +207,9 @@ class KnowledgeStore:
 
     async def get_node(self, node_id: str) -> KGNode | None:
         async def _select(conn: aiosqlite.Connection) -> Any:
-            cursor = await conn.execute(_SELECT_NODE + "WHERE node_id = ?", (node_id,))
+            cursor = await conn.execute(
+                _SELECT_NODE + "WHERE node_id = ? AND brand_id = ?", (node_id, scope.brand_id())
+            )
             return await cursor.fetchone()
 
         row = await self._store.read(_select)
@@ -209,12 +219,14 @@ class KnowledgeStore:
         async def _select(conn: aiosqlite.Connection) -> Any:
             if type is None:
                 cursor = await conn.execute(
-                    _SELECT_NODE + "ORDER BY last_seen DESC LIMIT ?", (limit,)
+                    _SELECT_NODE + "WHERE brand_id = ? ORDER BY last_seen DESC LIMIT ?",
+                    (scope.brand_id(), limit),
                 )
             else:
                 cursor = await conn.execute(
-                    _SELECT_NODE + "WHERE type = ? ORDER BY last_seen DESC LIMIT ?",
-                    (type, limit),
+                    _SELECT_NODE
+                    + "WHERE brand_id = ? AND type = ? ORDER BY last_seen DESC LIMIT ?",
+                    (scope.brand_id(), type, limit),
                 )
             return await cursor.fetchall()
 
@@ -335,8 +347,8 @@ class KnowledgeStore:
         async def _select(conn: aiosqlite.Connection) -> Any:
             clause = " AND invalidated_at IS NULL" if active_only else ""
             cursor = await conn.execute(
-                _SELECT_EDGE + f"WHERE (src = ? OR dst = ?){clause}",
-                (node_id, node_id),
+                _SELECT_EDGE + f"WHERE (src = ? OR dst = ?){clause} AND {_EDGE_IN_BRAND}",
+                (node_id, node_id, scope.brand_id()),
             )
             return await cursor.fetchall()
 
@@ -379,7 +391,10 @@ class KnowledgeStore:
 
     async def list_edges(self, *, limit: int = 1000) -> list[KGEdge]:
         async def _select(conn: aiosqlite.Connection) -> Any:
-            cursor = await conn.execute(_SELECT_EDGE + "ORDER BY created_at DESC LIMIT ?", (limit,))
+            cursor = await conn.execute(
+                _SELECT_EDGE + f"WHERE {_EDGE_IN_BRAND} ORDER BY created_at DESC LIMIT ?",
+                (scope.brand_id(), limit),
+            )
             return await cursor.fetchall()
 
         rows = await self._store.read(_select)

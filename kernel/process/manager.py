@@ -10,7 +10,7 @@ from typing import Any
 
 import aiosqlite
 
-from kernel import clock, ids
+from kernel import clock, ids, scope
 from kernel.errors import ErrorCode, PaosError
 from kernel.events.bus import EventBus
 from kernel.events.types import EventType
@@ -62,7 +62,7 @@ _PROGRESS_THROTTLE_SEC = 1.0
 
 _PROCESS_COLUMNS = (
     "process_id, pid, job_id, name, workflow_ref, state, progress, "
-    "checkpoint_seq, started_at, ended_at, error_code, error_json"
+    "checkpoint_seq, started_at, ended_at, error_code, error_json, brand_id"
 )
 
 
@@ -87,6 +87,7 @@ class Process:
     ended_at: str | None
     error_code: str | None
     error_json: str | None
+    brand_id: str
 
 
 def _row_to_process(row: aiosqlite.Row | tuple[Any, ...]) -> Process:
@@ -103,6 +104,7 @@ def _row_to_process(row: aiosqlite.Row | tuple[Any, ...]) -> Process:
         ended_at=row[9],
         error_code=row[10],
         error_json=row[11],
+        brand_id=row[12],
     )
 
 
@@ -179,6 +181,8 @@ class ProcessManager:
     async def create(
         self, *, intent: str, spec: dict[str, Any], name: str, workflow_ref: str, priority: int = 5
     ) -> Process:
+        brand = scope.require("run").brand_id
+
         async def _create(conn: aiosqlite.Connection) -> tuple[Process, Any]:
             now = clock.now().isoformat()
             job_id = ids.new_id("job")
@@ -200,8 +204,8 @@ class ProcessManager:
             await conn.execute(
                 # _PROCESS_COLUMNS là hằng số cố định, không phải input — S608 báo giả.
                 f"INSERT INTO processes({_PROCESS_COLUMNS}, schema_version) "  # noqa: S608
-                "VALUES (?, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, NULL, NULL, 1)",
-                (process_id, pid, job_id, name, workflow_ref, ProcessState.CREATED.value),
+                "VALUES (?, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, NULL, NULL, ?, 1)",
+                (process_id, pid, job_id, name, workflow_ref, ProcessState.CREATED.value, brand),
             )
             await conn.execute(
                 "INSERT INTO process_transitions(process_id, from_state, to_state, reason, at) "
@@ -233,6 +237,7 @@ class ProcessManager:
                 ended_at=None,
                 error_code=None,
                 error_json=None,
+                brand_id=brand,
             )
             return process, envelope
 
@@ -451,21 +456,31 @@ class ProcessManager:
         return await self._store.read(_get)
 
     async def get_by_pid(self, pid: int) -> Process | None:
+        """Theo số PID người dùng gõ vào, nên chỉ thấy việc trong phạm vi hiện tại."""
+        brand = scope.require("read").brand_id
+
         async def _get(conn: aiosqlite.Connection) -> Process | None:
-            cursor = await conn.execute(_select_processes_sql(" WHERE pid = ?"), (pid,))
+            cursor = await conn.execute(
+                _select_processes_sql(" WHERE pid = ? AND brand_id = ?"), (pid, brand)
+            )
             row = await cursor.fetchone()
             return _row_to_process(row) if row is not None else None
 
         return await self._store.read(_get)
 
-    async def list(self, *, state: ProcessState | None = None) -> list[Process]:
+    async def list(
+        self, *, state: ProcessState | None = None, every_scope: bool = False
+    ) -> list[Process]:
+        """`every_scope` chỉ dành cho chính hệ thống (khôi phục hàng đợi lúc khởi động)."""
+        brand = None if every_scope else scope.require("read").brand_id
+
         async def _list(conn: aiosqlite.Connection) -> list[Process]:
-            if state is None:
-                cursor = await conn.execute(_select_processes_sql(" ORDER BY pid"))
-            else:
-                cursor = await conn.execute(
-                    _select_processes_sql(" WHERE state = ? ORDER BY pid"), (state.value,)
-                )
+            cursor = await conn.execute(
+                _select_processes_sql(
+                    " WHERE (? IS NULL OR brand_id = ?) AND (? IS NULL OR state = ?) ORDER BY pid"
+                ),
+                (brand, brand, state and state.value, state and state.value),
+            )
             return [_row_to_process(row) for row in await cursor.fetchall()]
 
         return await self._store.read(_list)

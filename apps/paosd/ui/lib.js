@@ -1,11 +1,19 @@
 // Lớp dùng chung: gọi API Kernel (/v1/*, cùng origin), dựng DOM an toàn, hộp thoại "vì sao".
 // Chỉ dùng textContent — KHÔNG gán HTML thô từ dữ liệu API (chống XSS).
 
+export const brandNow = () => decodeURIComponent(/(?:^|; )paos_brand=([^;]*)/.exec(document.cookie)?.[1] || "brand_default");
+/** Khóa lưu nháp trên trình duyệt, riêng cho từng thương hiệu. */
+export const draftKey = (name) => (brandNow() === "brand_default" ? name : `${name}:${brandNow()}`);
+
 export async function api(path, options) {
   const res = await fetch(path, options);
   if (!res.ok) {
     let detail = res.statusText;
-    try { detail = JSON.stringify((await res.json()).detail ?? detail); } catch { /* giữ statusText */ }
+    try {
+      const body = await res.json();
+      if (body.code === "BRAND_MISSING") location.reload(); // đã lưu trữ: máy chủ vừa bỏ cookie
+      detail = JSON.stringify(body.detail ?? detail);
+    } catch { /* giữ statusText */ }
     throw new Error(`${res.status} ${detail}`);
   }
   return res.json();

@@ -14,7 +14,7 @@ from typing import Any
 
 import aiosqlite
 
-from kernel import clock, ids
+from kernel import clock, ids, scope
 from kernel.permission.guard import insert_audit
 from kernel.state.db import StateStore
 
@@ -40,6 +40,11 @@ class TrashError(RuntimeError):
 
 class TrashMissing(LookupError):
     pass
+
+
+def _brand(manifest: dict[str, Any]) -> str:
+    """Mục xóa từ trước khi có thương hiệu thì thuộc thương hiệu mặc định."""
+    return str(manifest.get("brand_id") or scope.DEFAULT_BRAND)
 
 
 def _move_all(pairs: list[tuple[Path, Path]]) -> None:
@@ -76,6 +81,7 @@ class Trash:
             "kind": kind,
             "label": label,
             "at": now.isoformat(),
+            "brand_id": scope.require("write").brand_id,
             "paths": relative,
             "rows": rows,
         }
@@ -116,12 +122,15 @@ class Trash:
         return [r[1] for r in await cursor.fetchall() if r[5]]
 
     def list(self) -> list[dict[str, Any]]:
-        found = [self._summary(self._read(p)) for p in self._dir.glob("*/*/manifest.json")]
-        return sorted(found, key=lambda m: str(m["at"]), reverse=True)
+        found = [self._read(p) for p in self._dir.glob("*/*/manifest.json")]
+        mine = [self._summary(m) for m in found if _brand(m) == scope.require("read").brand_id]
+        return sorted(mine, key=lambda m: str(m["at"]), reverse=True)
 
     async def restore(self, item_id: str) -> dict[str, Any]:
         folder = self._folder(item_id)
         manifest = self._read(folder / "manifest.json")
+        if _brand(manifest) != scope.require("write").brand_id:
+            raise TrashMissing("Không có mục này trong thùng rác")
         pairs = [(folder / "files" / r, self._root / r) for r in manifest["paths"]]
         taken = [str(t) for _s, t in pairs if t.exists()]
         if taken:
@@ -144,6 +153,8 @@ class Trash:
             known = {r[1] for r in await cursor.fetchall()}
             for raw in manifest["rows"].get(table, []):
                 row = {k: v for k, v in raw.items() if k in known}
+                if "brand_id" in known:
+                    row.setdefault("brand_id", _brand(manifest))
                 marks = ", ".join("?" for _ in row)
                 await conn.execute(
                     f"INSERT INTO {table}({', '.join(row)}) VALUES ({marks})",  # noqa: S608 — cột đã lọc theo schema thật

@@ -1,6 +1,6 @@
 // Quy trình kéo-nối (ADR-0044): đặt khối lên bảng, nối cổng ra -> cổng vào, bấm Chạy.
 // Mọi khối chạy trên máy bạn. Đồ thị đang làm dở được giữ trong trình duyệt.
-import { api, h, toast, intro, postJson } from "./lib.js";
+import { draftKey, api, h, toast, intro, postJson } from "./lib.js";
 
 const KINDS = {
   image: { title: "🖼 Ảnh", inputs: [], out: "image" },
@@ -12,7 +12,7 @@ const KINDS = {
 };
 const STYLES = [["burst", "Hoa văn bung ra"], ["orbit", "Xoay quanh, đèn sân khấu"], ["runway", "Sàn diễn lướt ngang"]];
 const ASPECTS = [["9:16", "Dọc 9:16"], ["16:9", "Ngang 16:9"], ["1:1", "Vuông 1:1"]];
-const STORE = "paos-flow";
+const STORE = draftKey("paos-flow");
 const rawUrl = (name) => `/v1/media/${encodeURIComponent(name)}/raw`;
 
 const node = (id, type, x, y, data = {}) => ({ id, type, x, y, data });

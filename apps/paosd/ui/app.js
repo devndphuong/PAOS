@@ -16,8 +16,9 @@ import * as create from "./create.js";
 import * as review from "./review.js";
 import * as read from "./read.js";
 import * as toon from "./toon.js";
+import * as brands from "./brand.js";
 
-const SCREENS = { create, toon, read, review, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
+const SCREENS = { brands, create, toon, read, review, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
 const root = document.getElementById("view");
 const statusEl = document.getElementById("status");
 let timer = null;
@@ -57,6 +58,7 @@ async function show(auto = false) {
 }
 
 addEventListener("hashchange", () => show());
+brands.mountPicker(document.getElementById("brand-pick")).catch(() => {});
 show();
 
 // Nút tắt TOÀN BỘ: mọi paosd ở mọi cổng + Ollama (POST /v1/shutdown-all, ADR-0040).

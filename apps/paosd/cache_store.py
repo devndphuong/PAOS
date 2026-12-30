@@ -25,6 +25,7 @@ from typing import Any
 import aiosqlite
 
 from kernel import clock
+from kernel.scope import DEFAULT_BRAND
 from kernel.state.db import StateStore
 
 
@@ -74,6 +75,7 @@ class CacheStore:
 
     @staticmethod
     def compute_key(
+        brand_id: str,
         capability_id: str,
         version: int,
         payload: dict[str, Any],
@@ -83,6 +85,8 @@ class CacheStore:
         normalized = {k: payload[k] for k in key_fields if k in payload}
         raw = json.dumps(normalized, sort_keys=True, ensure_ascii=True)
         digest_input = f"{capability_id}:{version}:{raw}:{provider_class}"
+        if brand_id != DEFAULT_BRAND:  # mặc định giữ khóa cũ để cache có sẵn còn dùng được
+            digest_input = f"{brand_id}:{digest_input}"
         return hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
 
     def _path_for(self, cache_key: str) -> Path:

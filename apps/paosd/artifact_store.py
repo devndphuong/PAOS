@@ -22,7 +22,7 @@ from typing import Any
 
 import aiosqlite
 
-from kernel import clock, ids
+from kernel import clock, ids, scope
 from kernel.redact import redact, redact_deep
 from kernel.state.db import StateStore
 from sdk.eval import edit_rate
@@ -93,11 +93,13 @@ class ArtifactStore:
         self._workspace_root = workspace_root
 
     async def get(self, artifact_id: str) -> ArtifactRecord | None:
+        brand = scope.require("read").brand_id
+
         async def _select(conn: aiosqlite.Connection) -> tuple[Any, ...] | None:
             cursor = await conn.execute(
                 "SELECT artifact_id, process_id, type, path, mime, created_at, produced_by_json "
-                "FROM artifacts WHERE artifact_id = ?",
-                (artifact_id,),
+                "FROM artifacts WHERE artifact_id = ? AND brand_id = ?",
+                (artifact_id, brand),
             )
             return await cursor.fetchone()
 
@@ -111,15 +113,17 @@ class ArtifactStore:
         thay thế, ADR-0013) — nguồn cho màn hình Projects của UI (P-M8-4). Chỉ
         metadata, KHÔNG đọc nội dung file (UI gọi `get()` + `read_content()` khi cần)."""
 
+        brand = scope.require("read").brand_id
+
         async def _select(conn: aiosqlite.Connection) -> list[Any]:
             sql = (
                 "SELECT artifact_id, process_id, type, path, mime, created_at, "
-                "produced_by_json, supersedes FROM artifacts"
+                "produced_by_json, supersedes FROM artifacts WHERE brand_id = ?"
             )
-            params: tuple[Any, ...] = ()
+            params: tuple[Any, ...] = (brand,)
             if process_id is not None:
-                sql += " WHERE process_id = ?"
-                params = (process_id,)
+                sql += " AND process_id = ?"
+                params = (brand, process_id)
             cursor = await conn.execute(
                 sql + " ORDER BY created_at DESC, rowid DESC LIMIT ?", (*params, limit)
             )
@@ -152,14 +156,15 @@ class ArtifactStore:
         await asyncio.to_thread(_write_text_file, new_path, data)
         relative_path = str(new_path.relative_to(self._workspace_root))
 
+        brand = scope.require("write").brand_id
         edit_id = ids.new_id("edit")
         now = clock.now().isoformat()
 
         async def _insert(conn: aiosqlite.Connection) -> None:
             await conn.execute(
                 "INSERT INTO artifacts(artifact_id, process_id, task_id, type, path, mime, "
-                "sha256, bytes, produced_by_json, quality_json, supersedes, created_at) "
-                "VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+                "sha256, bytes, produced_by_json, quality_json, supersedes, created_at, brand_id) "
+                "VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
                 (
                     new_artifact_id,
                     record.process_id,
@@ -171,6 +176,7 @@ class ArtifactStore:
                     json.dumps(redact_deep(_EDITED_BY_HUMAN), ensure_ascii=False),
                     artifact_id,
                     now,
+                    brand,
                 ),
             )
             await conn.execute(

@@ -410,3 +410,7 @@ a.card:hover { border-color: var(--accent); }
 .tn-full .tn-word.on b { color: #fff; background: #2f5fa8; border-radius: 4px; padding: 0 3px; }
 .tn-block { padding: 10px 12px; }
 .tn-block.dim .tn-word.on b { background: none; padding: 0; }
+
+.brand-pick { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--dim); }
+.brand-pick select { width: 100%; }
+details.where summary { cursor: pointer; padding: 6px 0; }
