@@ -1249,3 +1249,25 @@ chủ hệ thống dùng nên chưa có đăng nhập.
 
 **Đã loại.** SQLAlchemy (viết lại mọi kho mà không tự tách dữ liệu), Casbin (bốn vai trò chỉ cần một bảng nhỏ), mỗi thương hiệu một cơ sở dữ liệu
 (trái quy tắc một cơ sở dữ liệu, khó báo cáo chung).
+
+---
+
+## ADR-0068 — AI Manager trung tâm: mã quyết định, mô hình chỉ viết (2026-12-30)
+
+**Bối cảnh.** Máy này chỉ chạy được mô hình nhỏ bằng CPU. Đo thử: `qwen3.5:4b` viết ý dùng được, khoảng 45 giây mỗi ý, nhưng hay bịa ưu đãi và lặp ý.
+
+**Quyết định.** Một AI Manager cho mọi thương hiệu (`apps/paosd/ai_manager.py`):
+1. **Hiểu** yêu cầu tiếng Việt bằng luật (`agents/strategist/understand.py`): số lượng, ngày giờ, nền tảng. Chỗ nào phải đoán thì nói ra cho người dùng.
+2. **Viết ý** bằng mô hình, theo nhóm 3, mỗi ý một góc nhìn, kèm hồ sơ thương hiệu và tiêu đề đã dùng. Yêu cầu được đưa vào như dữ liệu, không phải mệnh lệnh.
+3. **Lọc** bằng mã: bỏ câu hứa hẹn hay nêu con số không có trong yêu cầu hoặc hồ sơ, từ cấm của thương hiệu, tiêu đề gần giống bài cũ. Ý hỏng được viết lại riêng.
+4. **Duyệt**: workflow `manager.plan@1` dùng bước duyệt của ADR-0065. Chưa duyệt thì không tạo gì.
+5. **Thực hiện**: tạo chiến dịch, nội dung, chú thích; dựng từng video một, ưu tiên thấp hơn việc bạn tự giao; lỗi thì thử lại một lần rồi báo.
+6. **Báo cáo** chỉ từ dữ liệu, không hỏi mô hình.
+
+Trạng thái nằm hết trong cơ sở dữ liệu; event và nhịp nền chỉ nhắc xem lại, nên tắt máy giữa chừng không mất và không làm hai lần. Video chỉ được
+coi là xong khi có tệp video thật.
+
+**Giới hạn.** Hai loại yêu cầu: chiến dịch video và báo cáo. Video theo mẫu Studio (chữ động, giọng đọc, ảnh của bạn nếu chọn), chưa dùng hoạt hình
+vì màn đó cần bạn xác nhận từng lời. Bộ lọc nội dung bịa dựa trên từ khóa nên vẫn phải đọc lại trước khi đăng. Tối đa 30 nội dung mỗi lần.
+
+**Đã loại.** LangGraph, CrewAI, PydanticAI: mang theo bộ chạy riêng, trùng với workflow, hàng đợi và router sẵn có. dateparser: chỉ hiểu 3 trên 8 cách nói ngày đã thử.

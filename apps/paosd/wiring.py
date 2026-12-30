@@ -16,6 +16,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from apps.paosd.ai_manager import AiManager
 from apps.paosd.app import create_app
 from apps.paosd.artifact_store import ArtifactStore
 from apps.paosd.backup import BackupStore
@@ -23,6 +24,8 @@ from apps.paosd.decision_engine import DecisionEngine
 from apps.paosd.knowledge_extractor import KnowledgeExtractor
 from apps.paosd.knowledge_provider import KnowledgeProviderAdapter
 from apps.paosd.knowledge_store import KnowledgeStore
+from apps.paosd.launcher import JobLauncher
+from apps.paosd.media_store import MediaStore
 from apps.paosd.memory_store import MemoryStore
 from apps.paosd.memory_writer import MemoryWriter
 from apps.paosd.plugin_manager import PluginManager
@@ -78,7 +81,7 @@ class Daemon:
         await self.store.stop()
 
 
-async def build_daemon(
+async def build_daemon(  # noqa: PLR0915 — nối dây tuần tự, tăng theo số thành phần
     db_path: Path,
     workspace_root: Path | None = None,
     *,
@@ -188,6 +191,20 @@ async def build_daemon(
         "decision_engine_failed", "kernel.process.failed", decision_engine.record_outcome
     )
 
+    # AI Manager (ADR-0068): đăng ký TRƯỚC events.start() để nhận bù event lỡ lúc daemon tắt.
+    ai_manager = AiManager(
+        store,
+        manager,
+        JobLauncher(manager, decision_engine, MediaStore(resolved_workspace_root)),
+        directory,
+    )
+    for ending in ("completed", "failed", "cancelled"):
+        events.subscribe(
+            f"ai_manager_{ending}",
+            f"kernel.process.{ending}",
+            directory.scoped(ai_manager.on_process_ended),
+        )
+
     # MemoryWriter (P-M5-2, doc 07 §2) — quan sát Event để tự học sở thích.
     # 2 tên subscriber riêng vì EventBus.subscribe() ánh xạ 1 tên -> ĐÚNG 1
     # pattern (kernel/events/bus.py::_subscribers dict) — không gộp được 2
@@ -274,6 +291,7 @@ async def build_daemon(
         plugin_manager,
         BackupStore(db_path, resolved_workspace_root, backup_dir),
         directory,
+        ai_manager,
     )
     return Daemon(
         store=store,

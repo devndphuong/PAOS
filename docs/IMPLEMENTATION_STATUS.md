@@ -7,7 +7,9 @@ Cập nhật 2026-12-30. Đọc tệp này trước khi bắt đầu một phiê
 | 1. Kiểm toán, kiến trúc | Xong ([báo cáo](23-phase01-system-audit.md)) |
 | 2. Hạ tầng lõi | Xong |
 | 3. Nhiều khách hàng, nhiều thương hiệu | Xong |
-| 4–8 | Chưa bắt đầu |
+| 4. AI Manager trung tâm | Xong |
+| 5. Nội dung và media | **Kế tiếp** |
+| 6–8. Đăng bài, số liệu, tối ưu | Chưa bắt đầu |
 
 ## Phase 2
 
@@ -38,7 +40,23 @@ Xong và có kiểm thử:
 - [x] Màn khách hàng và thương hiệu, bộ chọn thương hiệu
 - [ ] Đăng nhập cho người dùng khác: để sau (ADR-0063)
 
+## Phase 4
+
+- [x] Hiểu yêu cầu tiếng Việt, nạp hồ sơ thương hiệu, lập kế hoạch có lọc nội dung bịa
+- [x] Duyệt rồi mới tạo chiến dịch; dựng lần lượt, thử lại, tạm dừng, dựng lại, bỏ
+- [x] Chú thích riêng cho từng nền tảng; báo cáo sản xuất
+- [x] Màn AI Manager là màn đầu tiên
+
+## Phase 5: việc kế tiếp, theo thứ tự
+
+- [ ] Thay thành phần phi thương mại trong thử đồ (`fashn-human-parser`)
+- [ ] Sửa ý, chú thích ngay trên màn AI Manager; dạng ảnh và bài viết, không chỉ video
+- [ ] Một nội dung ra nhiều khung hình; ảnh đại diện; kiểm chất lượng tệp
+- [ ] Nghiên cứu chủ đề (cài plugin, SearXNG) làm đầu vào cho kế hoạch
+
 ## Giới hạn đã biết
+
+- AI Manager viết bằng mô hình nhỏ trên máy: khoảng một phút mỗi ý, câu chữ cần bạn đọc lại.
 
 - Mười bảy agent là bước lớn (thường một bước mỗi workflow), nên tắt máy giữa lúc dựng vẫn làm lại bước đó; phần cảnh quay đã có cache thì không dựng lại.
 - Sao lưu nằm cùng ổ với dữ liệu cho tới khi bạn đặt `backup_dir` sang ổ khác. Video và ảnh không nằm trong bản sao.

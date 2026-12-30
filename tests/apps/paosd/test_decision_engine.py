@@ -253,10 +253,16 @@ async def test_record_outcome_writes_succeeded_true_for_completed_process(
 
     async def _insert_process(conn: aiosqlite.Connection) -> None:
         await conn.execute(
+            "INSERT INTO jobs(job_id, intent, spec_json, created_at, schema_version) "
+            "VALUES ('job_1', 'demo.create', '{}', '2026-01-01', 1)"
+        )
+        await conn.execute(
             "INSERT INTO processes(process_id, pid, job_id, name, workflow_ref, state, "
             "progress, checkpoint_seq, started_at, ended_at, error_code, error_json, "
-            "schema_version) VALUES (?, 1, 'job_1', 'n', 'demo.wf@1', 'SUCCEEDED', 100, 0, "
-            "'2026-01-01T00:00:00+00:00', '2026-01-01T00:00:05+00:00', NULL, NULL, 1)",
+            "schema_version, brand_id) "
+            "VALUES (?, 1, 'job_1', 'n', 'demo.wf@1', 'SUCCEEDED', 100, 0, "
+            "'2026-01-01T00:00:00+00:00', '2026-01-01T00:00:05+00:00', NULL, NULL, 1, "
+            "'brand_default')",
             ("proc_1",),
         )
 

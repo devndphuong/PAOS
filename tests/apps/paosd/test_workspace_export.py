@@ -55,8 +55,10 @@ async def source_env(tmp_path: Path) -> AsyncIterator[Env]:
 
     async def _seed(conn: Any) -> None:
         await conn.execute(
-            "INSERT INTO artifacts(artifact_id, process_id, type, path, mime, created_at) "
-            "VALUES ('art_1', 'proc_1', 'summary', 'summary/s.txt', 'text/plain', '2026-01-01')"
+            "INSERT INTO artifacts(artifact_id, process_id, type, path, mime, created_at, "
+            "brand_id) "
+            "VALUES ('art_1', 'proc_1', 'summary', 'summary/s.txt', 'text/plain', '2026-01-01', "
+            "'brand_default')"
         )
 
     await env.store.write(_seed)
@@ -121,12 +123,8 @@ async def test_import_twice_is_idempotent_for_rows_and_never_overwrites_files(
         await target.exporter.import_dir(exported)
         (target.root / "summary" / "s.txt").write_text("đã sửa tay", encoding="utf-8")
         again = await target.exporter.import_dir(exported)
-        assert again.rows_added == {
-            "kg_nodes": 0,
-            "kg_edges": 0,
-            "artifacts": 0,
-            "artifact_edits": 0,
-        }
+        assert {"kg_nodes", "kg_edges", "artifacts", "brands"} <= set(again.rows_added)
+        assert set(again.rows_added.values()) == {0}
         assert again.artifact_files == 0
         assert (target.root / "summary" / "s.txt").read_text(encoding="utf-8") == "đã sửa tay"
     finally:

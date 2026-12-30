@@ -113,9 +113,9 @@ async def _seed_artifact(store: StateStore, artifact_id: str, produced_by: dict[
     async def _insert(conn):  # type: ignore[no-untyped-def]
         await conn.execute(
             "INSERT INTO artifacts(artifact_id, process_id, task_id, type, path, mime, "
-            "sha256, bytes, produced_by_json, quality_json, supersedes, created_at) "
+            "sha256, bytes, produced_by_json, quality_json, supersedes, created_at, brand_id) "
             "VALUES (?, 'proc_1', NULL, 'script', 'x.txt', 'text/plain', 'x', 1, ?, "
-            "NULL, NULL, '2026-01-01T00:00:00+00:00')",
+            "NULL, NULL, '2026-01-01T00:00:00+00:00', 'brand_default')",
             (artifact_id, json.dumps(produced_by)),
         )
 

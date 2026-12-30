@@ -40,6 +40,7 @@ _BUSINESS = (
     "contents",
     "content_variants",
     "social_accounts",
+    "manager_messages",
 )
 EXPORT_TABLES = (
     *_BUSINESS,

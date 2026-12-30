@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from apps.paosd import build_id
+from apps.paosd.ai_manager import AiManager
 from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, ArtifactStore
 from apps.paosd.backup import BackupStore
 from apps.paosd.business_routes import register_business_routes
@@ -31,6 +32,7 @@ from apps.paosd.knowledge_provider import query_topic
 from apps.paosd.knowledge_store import KGEdge, KGNode, KnowledgeStore
 from apps.paosd.launcher import JobLauncher
 from apps.paosd.local_only import LocalOnly
+from apps.paosd.manager_routes import register_manager_routes
 from apps.paosd.media_routes import register_media_routes
 from apps.paosd.media_store import MediaStore
 from apps.paosd.memory_retriever import MemoryRetriever, RetrievedMemory
@@ -475,6 +477,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     plugin_manager: PluginManager,
     backups: BackupStore,
     directory: Directory | None = None,
+    ai_manager: AiManager | None = None,
 ) -> FastAPI:
     """Lớp mỏng dịch HTTP <-> Kernel API (doc 04 §1) — không chứa logic nghiệp vụ.
     `store`/`workspace_root` chỉ dùng để dựng `ArtifactStore` (P-M4-3) — cùng
@@ -494,7 +497,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     directory = directory or Directory(store)
     app.add_middleware(BrandScope, directory=directory)
     app.add_middleware(LocalOnly)  # thêm sau nên chạy trước
-    register_business_routes(app, directory, Records(store))
+    register_business_routes(app, directory, Records(store), manager)
     trash = Trash(store, workspace_root)
     artifacts = ArtifactStore(store, workspace_root)
     register_data_routes(app, artifacts, workspace_root)
@@ -515,10 +518,12 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     cost_engine = CostEngine(store)
     register_process_routes(app, ProcessAdmin(store, workspace_root, trash))
     launcher = JobLauncher(manager, decision_engine, media)
+    ai_manager = ai_manager or AiManager(store, manager, launcher, directory)
+    register_manager_routes(app, ai_manager)
     scheduler = Scheduler(store, launcher, directory)
     register_care_routes(app, scheduler, trash, backups)
     register_control_routes(app, runner, partial(examine, store, runner, backups, workspace_root))
-    app.state.housekeeping = partial(run_forever, scheduler, backups, trash, runner)
+    app.state.housekeeping = partial(run_forever, scheduler, backups, trash, runner, ai_manager)
 
     @app.post("/v1/jobs", response_model=CreateJobResponse)
     async def create_job(body: CreateJobRequest) -> CreateJobResponse:

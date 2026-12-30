@@ -647,9 +647,10 @@ async def test_list_artifacts_includes_supersedes(
     async def _insert(conn: Any) -> None:
         await conn.execute(
             "INSERT INTO artifacts(artifact_id, process_id, type, path, mime, supersedes, "
-            "created_at) VALUES ('art_1', ?, 'summary', 'a/x.txt', 'text/plain', NULL, "
-            "'2026-01-01'),"
-            " ('art_2', ?, 'summary', 'a/x.txt', 'text/plain', 'art_1', '2026-01-02')",
+            "created_at, brand_id) VALUES ('art_1', ?, 'summary', 'a/x.txt', 'text/plain', NULL, "
+            "'2026-01-01', 'brand_default'),"
+            " ('art_2', ?, 'summary', 'a/x.txt', 'text/plain', 'art_1', '2026-01-02', "
+            "'brand_default')",
             (created["process_id"], created["process_id"]),
         )
 
@@ -847,10 +848,12 @@ async def test_artifact_raw_location_and_binary(
     async def _insert(conn: Any) -> None:
         await conn.execute(
             "INSERT INTO artifacts(artifact_id, process_id, type, path, mime, supersedes, "
-            "created_at) VALUES ('art_v', ?, 'video', 'artifacts/p/clip.mp4', 'video/mp4', NULL, "
-            "'2026-01-01'),"
-            " ('art_t', ?, 'summary', 'artifacts/p/note.txt', 'text/plain', NULL, '2026-01-02'),"
-            " ('art_bad', ?, 'x', '../evil.txt', 'text/plain', NULL, '2026-01-03')",
+            "created_at, brand_id) VALUES ('art_v', ?, 'video', 'artifacts/p/clip.mp4', "
+            "'video/mp4', NULL, '2026-01-01', 'brand_default'),"
+            " ('art_t', ?, 'summary', 'artifacts/p/note.txt', 'text/plain', NULL, "
+            "'2026-01-02', 'brand_default'),"
+            " ('art_bad', ?, 'x', '../evil.txt', 'text/plain', NULL, '2026-01-03', "
+            "'brand_default')",
             (created["process_id"],) * 3,
         )
 

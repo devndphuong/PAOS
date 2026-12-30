@@ -83,9 +83,11 @@ async def test_artifact_edit_demotes_learned_preference_via_real_http(tmp_path: 
             async def _insert_fake_artifact(conn: Any) -> None:
                 await conn.execute(
                     "INSERT INTO artifacts(artifact_id, process_id, task_id, type, path, mime, "
-                    "sha256, bytes, produced_by_json, quality_json, supersedes, created_at) "
+                    "sha256, bytes, produced_by_json, quality_json, supersedes, "
+                    "created_at, brand_id) "
                     "VALUES ('art_fake', ?, NULL, 'script', 'artifacts/fake/script.txt', "
-                    "'text/plain', 'x', 1, '{}', NULL, NULL, '2026-08-16T00:00:00')",
+                    "'text/plain', 'x', 1, '{}', NULL, NULL, '2026-08-16T00:00:00', "
+                    "'brand_default')",
                     (process_id,),
                 )
 

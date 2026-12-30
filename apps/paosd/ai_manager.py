@@ -1,0 +1,378 @@
+"""AI Manager trung tâm (ADR-0068): nhận lời, giao việc lập kế hoạch, và SAU KHI NGƯỜI DÙNG DUYỆT
+thì tạo chiến dịch, dựng từng video, thử lại khi lỗi, báo cáo.
+
+Chỉ một AI Manager cho mọi thương hiệu; mỗi lượt chạy trong phạm vi của đúng một thương hiệu. Mô
+hình ngôn ngữ chỉ viết ý (agents/strategist). Mọi quyết định khác là mã, đi qua đúng những cửa mà
+người dùng cũng đi: `JobLauncher` để tạo việc, `Records` để ghi dữ liệu.
+
+Trạng thái nằm hết trong cơ sở dữ liệu. Event và nhịp nền chỉ là lời nhắc "xem lại đi", nên mọi hàm
+ở đây chạy lại bao nhiêu lần cũng ra một kết quả."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from collections import Counter
+from datetime import datetime
+from typing import Any
+
+import aiosqlite
+
+from agents.strategist.understand import understand
+from apps.paosd import config
+from apps.paosd.launcher import JobLauncher
+from apps.paosd.production import aspect_for, storyboard, variant
+from apps.paosd.records import CAMPAIGNS, CONTENTS, MESSAGES, PROJECTS, VARIANTS, Records
+from apps.paosd.tenancy import Directory
+from kernel import clock, scope
+from kernel.events.bus import EventEnvelope
+from kernel.process.manager import ProcessManager, ProcessState
+from kernel.state.db import StateStore
+
+PLAN_REF = "workflow:manager.plan@1"
+MARKER = "_content_run"
+_MAX_ATTEMPTS = 2
+_LOW_PRIORITY = 2  # việc người dùng tự giao luôn được chạy trước
+_NO_RETRY = {"INVALID_INPUT", "NOT_FOUND", "PERMISSION_DENIED", "BUDGET_EXCEEDED", "CANCELLED"}
+_ENDED = {
+    ProcessState.SUCCEEDED,
+    ProcessState.FAILED,
+    ProcessState.FAILED_FINAL,
+    ProcessState.CANCELLED,
+}
+_STATE_NAMES = {
+    "PLANNED": "chờ dựng",
+    "PRODUCING": "đang dựng",
+    "READY": "dựng xong, chờ bạn xem",
+    "APPROVED": "bạn đã duyệt",
+    "PUBLISHED": "đã đăng",
+    "NEEDS_ATTENTION": "cần bạn xử lý",
+    "CANCELLED": "đã bỏ",
+}
+_HELP = (
+    "Tôi chưa rõ bạn muốn gì. Tôi làm được hai việc: lập và dựng chiến dịch video (ví dụ "
+    "“Làm 5 video TikTok về cà phê phin, từ ngày mai lúc 9 giờ”), và báo cáo (ví dụ “tình hình "
+    "tới đâu rồi”)."
+)
+_log = logging.getLogger("paosd.manager")
+
+
+class AiManager:
+    def __init__(
+        self,
+        store: StateStore,
+        processes: ProcessManager,
+        launcher: JobLauncher,
+        directory: Directory,
+    ) -> None:
+        self._store = store
+        self._processes = processes
+        self._launcher = launcher
+        self._directory = directory
+        self._records = Records(store)
+        # Event và nhịp nền có thể tới cùng lúc; hai lượt xen nhau sẽ dựng một video hai lần.
+        self._lock = asyncio.Lock()
+
+    # --- Nhận lời ----------------------------------------------------------
+
+    async def ask(
+        self, request: str, *, engine: str = "", photos: list[str] | None = None
+    ) -> dict[str, Any]:
+        now = clock.now().astimezone(config.zone())
+        action = understand(request, now).action
+        process_id = None
+        if action == "report":
+            reply = await self.report()
+        elif action == "unclear":
+            reply = _HELP
+        else:
+            used = await self._records.find(CONTENTS, limit=200)
+            process = await self._launcher.launch(
+                intent="manager.plan",
+                spec={
+                    "request": request,
+                    "brand": await self._directory.profile(),
+                    "used_titles": [c["title"] for c in used if c["state"] != "CANCELLED"],
+                    "now": now.isoformat(),
+                    "engine": engine,
+                    "media": photos or [],
+                    "photos": photos or [],
+                },
+                name="Kế hoạch: " + request[:60],
+                workflow_ref=PLAN_REF,
+                priority=7,
+            )
+            process_id = process.process_id
+            reply = "Tôi đang viết kế hoạch. Xong sẽ hỏi bạn duyệt trước khi dựng video nào."
+        return await self._records.add(
+            MESSAGES, request=request, kind=action, reply=reply, process_id=process_id
+        )
+
+    async def messages(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Các lượt gần nhất, mới nhất trước, kèm trạng thái của việc lập kế hoạch."""
+        found = await self._records.find(MESSAGES, limit=limit)
+        for item in found:
+            process = await self._processes.get(item["process_id"]) if item["process_id"] else None
+            item["state"] = process.state.value if process else None
+            item["pid"] = process.pid if process else None
+            item["progress"] = process.progress if process else None
+            item["error"] = json.loads(process.error_json or "{}").get("message") if process else ""
+        return found
+
+    # --- Thực hiện kế hoạch đã duyệt ---------------------------------------
+
+    async def on_process_ended(self, envelope: EventEnvelope) -> None:
+        """Subscriber cho việc kết thúc; chạy trong phạm vi thương hiệu của việc đó."""
+        if envelope.process_id is None:
+            return
+        process = await self._processes.get(envelope.process_id)
+        if process is None:
+            return
+        async with self._lock:
+            if process.workflow_ref == PLAN_REF and process.state is ProcessState.SUCCEEDED:
+                await self._carry_out(process.process_id)
+            else:
+                for content in await self._records.find(CONTENTS, process_id=process.process_id):
+                    await self._settle(content)
+            await self._next()
+
+    async def _carry_out(self, process_id: str) -> None:
+        """Kế hoạch đã duyệt -> chiến dịch và nội dung. Mã bản ghi suy ra từ mã việc nên gọi lại
+        (event giao hai lần, tắt máy giữa chừng) chỉ bù phần còn thiếu."""
+        plan = await self._approved_plan(process_id)
+        if plan is None:
+            return
+        tail = process_id.removeprefix("proc_")
+        owner = scope.current()
+        project = await self._records.ensure(
+            PROJECTS, f"proj_ai_{owner.brand_id}", name="Chiến dịch của AI Manager"
+        )
+        days = [i["planned_at"][:10] for i in plan["items"]]
+        campaign = await self._records.ensure(
+            CAMPAIGNS,
+            f"camp_{tail}",
+            project_id=project["project_id"],
+            name=plan["name"][:120],
+            goal=plan["request"][:2000],
+            platforms=plan["platforms"],
+            starts_on=min(days),
+            ends_on=max(days),
+        )
+        aspect = aspect_for(plan["platforms"])
+        for n, item in enumerate(plan["items"], 1):
+            body = {k: item[k] for k in ("hook", "points", "cta", "tags")}
+            content = await self._records.ensure(
+                CONTENTS,
+                f"cont_{tail}_{n:02d}",
+                campaign_id=campaign["campaign_id"],
+                title=item["title"],
+                brief=item["hook"],
+                body={**body, "photos": plan.get("photos") or [], "aspect": aspect, "seed": n},
+                planned_at=datetime.fromisoformat(item["planned_at"]).isoformat(),
+            )
+            for platform in plan["platforms"]:
+                await self._records.ensure(
+                    VARIANTS,
+                    f"var_{tail}_{n:02d}_{platform}",
+                    content_id=content["content_id"],
+                    **variant(platform, item, aspect),
+                )
+
+    async def _approved_plan(self, process_id: str) -> dict[str, Any] | None:
+        """Đọc đúng bản kế hoạch mà yêu cầu duyệt của việc này đã chấp nhận."""
+
+        async def _select(conn: aiosqlite.Connection) -> Any:
+            cursor = await conn.execute(
+                "SELECT t.output_json FROM tasks t JOIN approvals a USING (process_id) "
+                "WHERE t.process_id = ? AND t.step_id = 'plan' AND a.step_id = 'approve' "
+                "AND a.state = 'APPROVED'",
+                (process_id,),
+            )
+            return await cursor.fetchone()
+
+        row = await self._store.read(_select)
+        return None if row is None or row[0] is None else dict(json.loads(row[0])["plan"])
+
+    async def _next(self) -> None:
+        """Dựng nội dung kế tiếp của thương hiệu này, mỗi lúc một cái, theo thứ tự ngày dự kiến."""
+        if await self._records.find(CONTENTS, limit=1, state="PRODUCING"):
+            return
+        active = [
+            c["campaign_id"]
+            for c in await self._records.find(CAMPAIGNS, state="ACTIVE", limit=5000)
+        ]
+        if not active:
+            return
+        waiting = await self._records.find(
+            CONTENTS, limit=1, state="PLANNED", campaign_id=active, kind="video"
+        )
+        if waiting:
+            await self._produce(waiting[0])
+
+    async def _produce(self, content: dict[str, Any]) -> None:
+        key, attempt = content["content_id"], content["attempts"] + 1
+        # Ghi "đang dựng" TRƯỚC khi tạo việc: tắt máy ở giữa thì `_settle` tìm lại việc theo dấu.
+        await self._records.change(
+            CONTENTS, key, state="PRODUCING", attempts=attempt, process_id=None, error=None
+        )
+        body = content["body"]
+        brand = str((await self._directory.profile())["name"])
+        board = storyboard(
+            {**body, "title": content["title"]},
+            "" if scope.brand_id() == scope.DEFAULT_BRAND else brand,
+            body.get("aspect") or "9:16",
+            int(body.get("seed") or 1),
+        )
+        try:
+            process = await self._launcher.launch(
+                intent="video.create",
+                spec={"text": content["title"], "storyboard": board},
+                name=content["title"],
+                workflow_ref=None,
+                priority=_LOW_PRIORITY,
+                marker={MARKER: f"{key}|{attempt}"},
+            )
+        except Exception as exc:  # vd ảnh đã bị xóa khỏi kho
+            _log.exception("Không giao được việc dựng %s", key)
+            await self._records.change(CONTENTS, key, state="NEEDS_ATTENTION", error=str(exc)[:500])
+            return
+        await self._records.change(CONTENTS, key, process_id=process.process_id)
+
+    async def _settle(self, content: dict[str, Any]) -> None:
+        """Đối chiếu một nội dung đang dựng với việc thật của nó."""
+        if content["state"] != "PRODUCING":
+            return
+        key = content["content_id"]
+        process_id = content["process_id"] or await self._find_run(content)
+        process = await self._processes.get(process_id) if process_id else None
+        if process is None:  # chưa kịp tạo việc, hoặc việc đã bị xóa
+            await self._records.change(
+                CONTENTS, key, state="PLANNED", attempts=max(0, content["attempts"] - 1)
+            )
+            return
+        if content["process_id"] is None:
+            await self._records.change(CONTENTS, key, process_id=process.process_id)
+        if process.state not in _ENDED:
+            return
+        if process.state is ProcessState.SUCCEEDED:
+            if await self._has_video(process.process_id):
+                await self._records.change(CONTENTS, key, state="READY", error=None)
+            else:
+                text = "Việc báo xong nhưng không có tệp video"
+                await self._records.change(CONTENTS, key, state="NEEDS_ATTENTION", error=text)
+            return
+        message = json.loads(process.error_json or "{}").get("message") or "Việc dựng bị dừng"
+        if process.state is ProcessState.CANCELLED:
+            message = "Bạn đã hủy việc dựng"
+        retry = process.error_code not in _NO_RETRY and content["attempts"] < _MAX_ATTEMPTS
+        state = "PLANNED" if retry else "NEEDS_ATTENTION"
+        await self._records.change(CONTENTS, key, state=state, error=message[:500])
+
+    async def _find_run(self, content: dict[str, Any]) -> str | None:
+        run = f"{content['content_id']}|{content['attempts']}"
+
+        async def _select(conn: aiosqlite.Connection) -> Any:
+            cursor = await conn.execute(
+                "SELECT p.process_id FROM processes p JOIN jobs j USING (job_id) "
+                "WHERE json_extract(j.spec_json, ?) = ?",
+                (f"$.{MARKER}", run),
+            )
+            return await cursor.fetchone()
+
+        row = await self._store.read(_select)
+        return None if row is None else str(row[0])
+
+    async def _has_video(self, process_id: str) -> bool:
+        """Không tin lời "xong": phải có tệp video thật. Kiểm thử dùng bản giả lập thì bỏ qua."""
+        if os.environ.get("PAOS_STUB_ONLY", "") not in ("", "0"):
+            return True
+
+        async def _select(conn: aiosqlite.Connection) -> Any:
+            cursor = await conn.execute(
+                "SELECT 1 FROM artifacts WHERE process_id = ? AND mime LIKE 'video/%' "
+                "AND bytes > 0",
+                (process_id,),
+            )
+            return await cursor.fetchone()
+
+        return await self._store.read(_select) is not None
+
+    async def beat(self) -> None:
+        """Nhịp nền: bù mọi lời nhắc bị lỡ, cho từng thương hiệu có việc dở."""
+
+        async def _busy(conn: aiosqlite.Connection) -> list[str]:
+            cursor = await conn.execute(
+                "SELECT DISTINCT c.brand_id FROM contents c JOIN brands b USING (brand_id) "
+                "JOIN organizations o ON o.org_id = b.org_id AND o.state = 'ACTIVE' "
+                "WHERE c.state IN ('PLANNED','PRODUCING') AND b.state = 'ACTIVE'"
+            )
+            return [r[0] for r in await cursor.fetchall()]
+
+        for brand in await self._store.read(_busy):
+            with scope.use(await self._directory.scope_of(brand)):
+                async with self._lock:
+                    for content in await self._records.find(CONTENTS, state="PRODUCING"):
+                        await self._settle(content)
+                    await self._next()
+
+    # --- Người dùng can thiệp ----------------------------------------------
+
+    async def decide(self, content_id: str, action: str) -> dict[str, Any]:
+        """approve: đã xem và ưng · retry: dựng lại · drop: bỏ."""
+        async with self._lock:
+            return await self._decide(content_id, action)
+
+    async def _decide(self, content_id: str, action: str) -> dict[str, Any]:
+        content = await self._records.get(CONTENTS, content_id)
+        allowed = {
+            "approve": ({"READY"}, {"state": "APPROVED"}),
+            "retry": (
+                {"READY", "APPROVED", "NEEDS_ATTENTION", "CANCELLED"},
+                {"state": "PLANNED", "attempts": 0, "error": None, "process_id": None},
+            ),
+            "drop": ({"PLANNED", "READY", "NEEDS_ATTENTION"}, {"state": "CANCELLED"}),
+        }
+        states, values = allowed[action]
+        if content["state"] not in states:
+            now = _STATE_NAMES.get(content["state"], content["state"])
+            raise ValueError(f"Nội dung này {now} nên không làm được")
+        changed = await self._records.change(CONTENTS, content_id, **values)
+        if action == "retry":
+            await self._next()
+            changed = await self._records.get(CONTENTS, content_id)
+        return changed
+
+    async def set_campaign(self, campaign_id: str, state: str) -> dict[str, Any]:
+        async with self._lock:
+            changed = await self._records.change(CAMPAIGNS, campaign_id, state=state)
+            await self._next()
+        return changed
+
+    # --- Báo cáo -----------------------------------------------------------
+
+    async def report(self) -> str:
+        """Chỉ nói điều đọc được từ dữ liệu, không hỏi mô hình."""
+        contents = await self._records.find(CONTENTS, limit=5000)
+        if not contents:
+            return "Thương hiệu này chưa có nội dung nào. Hãy giao tôi một chiến dịch."
+        counts = Counter(c["state"] for c in contents)
+        lines = [f"Có {len(contents)} nội dung:"]
+        lines += [f"• {counts[s]} {name}" for s, name in _STATE_NAMES.items() if counts[s]]
+        for content in [c for c in contents if c["state"] == "NEEDS_ATTENTION"][:5]:
+            lines.append(f"⚠ {content['title']}: {content['error'] or 'xem lại'}")
+        now = clock.now()
+        coming = [
+            c
+            for c in contents
+            if c["planned_at"]
+            and c["state"] not in ("CANCELLED", "PUBLISHED")
+            and datetime.fromisoformat(c["planned_at"]) >= now
+        ]
+        if coming:
+            first = min(coming, key=lambda c: datetime.fromisoformat(c["planned_at"]))
+            when = datetime.fromisoformat(first["planned_at"]).astimezone(config.zone())
+            lines.append(f"Dự kiến gần nhất: {first['title']}, {when:%H:%M %d/%m}.")
+        lines.append("Tự đăng và số liệu sau đăng chưa có, nên báo cáo này chỉ tính phần sản xuất.")
+        return "\n".join(lines)

@@ -234,10 +234,11 @@ async def test_waiting_survives_restart_and_a_crash_right_after_the_decision(
 
 async def test_approval_does_not_carry_over_to_different_content(daemon: Daemon) -> None:
     ask = daemon.runner.approvals.ask
-    first = await ask("proc_x", "ok", "Đăng?", {"text": "bản đầu"}, 1)
+    job = await daemon.manager.create(intent="t", spec={}, name="x", workflow_ref="agent:k")
+    first = await ask(job.process_id, "ok", "Đăng?", {"text": "bản đầu"}, 1)
     await daemon.runner.approvals.decide(first.approval_id, True)
-    assert (await ask("proc_x", "ok", "Đăng?", {"text": "bản đầu"}, 1)).state == "APPROVED"
-    assert (await ask("proc_x", "ok", "Đăng?", {"text": "bản đã sửa"}, 1)).state == "PENDING"
+    assert (await ask(job.process_id, "ok", "Đăng?", {"text": "bản đầu"}, 1)).state == "APPROVED"
+    assert (await ask(job.process_id, "ok", "Đăng?", {"text": "bản đã sửa"}, 1)).state == "PENDING"
 
 
 async def test_cancelled_job_no_longer_asks(daemon: Daemon) -> None:
@@ -367,11 +368,11 @@ async def test_checkup_names_problems_and_fixes(
 async def test_machine_is_kept_awake_only_while_needed(
     daemon: Daemon, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    scheduler, backups, trash, runner = daemon.app.state.housekeeping.args
+    scheduler, backups, trash, runner, manager = daemon.app.state.housekeeping.args
     monkeypatch.setattr(backups, "due", lambda: False)
     asked: list[bool] = []
     awake: Any = SimpleNamespace(set=asked.append)
-    parts = (scheduler, backups, trash, runner)
+    parts = (scheduler, backups, trash, runner, manager)
     await housekeeping._beat(parts, awake, False, 0.0)
     job = {"name": "x", "intent": "s", "spec": {"text": "a"}}
     await scheduler.add(

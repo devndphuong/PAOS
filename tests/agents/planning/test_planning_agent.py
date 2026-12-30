@@ -200,8 +200,8 @@ async def _persist_via_store(store: StateStore, artifact: Artifact) -> None:
     async def _insert(conn: aiosqlite.Connection) -> None:
         await conn.execute(
             "INSERT INTO artifacts(artifact_id, process_id, task_id, type, path, mime, "
-            "sha256, bytes, produced_by_json, quality_json, supersedes, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+            "sha256, bytes, produced_by_json, quality_json, supersedes, created_at, brand_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'brand_default')",
             (
                 artifact.artifact_id,
                 artifact.process_id,

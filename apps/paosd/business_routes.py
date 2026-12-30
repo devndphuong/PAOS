@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from apps.paosd.records import CAMPAIGNS, CONTENTS, PROJECTS, VARIANTS, Records
 from apps.paosd.tenancy import PROFILE, Directory
 from kernel import scope
+from kernel.process.manager import ProcessManager
 
 Name = Field(min_length=1, max_length=120)
 Day = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
@@ -61,14 +62,15 @@ class ContentChange(_Body):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     brief: str | None = Field(default=None, max_length=4000)
     planned_at: str | None = Field(default=None, max_length=40)
-    state: Literal["PLANNED", "APPROVED", "CANCELLED"] | None = None
 
 
 def _given(body: BaseModel) -> dict[str, Any]:
     return {k: v for k, v in body.model_dump().items() if v not in (None, "")}
 
 
-def register_business_routes(app: FastAPI, directory: Directory, records: Records) -> None:
+def register_business_routes(
+    app: FastAPI, directory: Directory, records: Records, processes: ProcessManager
+) -> None:
     @app.get("/v1/directory")
     async def tree() -> dict[str, Any]:
         return {
@@ -116,10 +118,11 @@ def register_business_routes(app: FastAPI, directory: Directory, records: Record
         where = {"campaign_id": campaign_id} if campaign_id else {}
         found = await records.find(CONTENTS, **where)
         variants = await records.find(VARIANTS, limit=5000)
-        return [
-            {**c, "variants": [v for v in variants if v["content_id"] == c["content_id"]]}
-            for c in found
-        ]
+        pids = {p.process_id: p.pid for p in await processes.list()}
+        for content in found:
+            content["pid"] = pids.get(content["process_id"])
+            content["variants"] = [v for v in variants if v["content_id"] == content["content_id"]]
+        return found
 
     @app.patch("/v1/contents/{content_id}")
     async def change_content(content_id: str, body: ContentChange) -> dict[str, Any]:

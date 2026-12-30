@@ -61,6 +61,9 @@ ACCOUNTS = _table(
     "acct",
     "platform handle external_id secret_ref capabilities state",
 )
+MESSAGES = _table(
+    "manager_messages", "message_id", "msg", "request kind reply process_id", "created_at DESC"
+)
 _JSON = frozenset({"platforms", "body", "hashtags", "capabilities"})
 
 
@@ -86,11 +89,19 @@ class Records:
     def __init__(self, store: StateStore) -> None:
         self._store = store
 
+    async def ensure(self, table: Table, key: str, **values: Any) -> dict[str, Any]:
+        """Tạo với mã định sẵn; đã có rồi thì trả bản đang có, không ghi đè."""
+        found = await self.find(table, **{table.key: key})
+        return found[0] if found else await self._insert(table, key, values)
+
     async def add(self, table: Table, **values: Any) -> dict[str, Any]:
+        return await self._insert(table, ids.new_id(table.prefix), values)
+
+    async def _insert(self, table: Table, key: str, values: dict[str, Any]) -> dict[str, Any]:
         owner = scope.require("write")
         now = clock.now().isoformat()
         row = {
-            table.key: ids.new_id(table.prefix),
+            table.key: key,
             "org_id": owner.org_id,
             "brand_id": owner.brand_id,
             **_pack(table, values),
@@ -100,7 +111,7 @@ class Records:
         marks = ", ".join("?" for _ in row)
         sql = f"INSERT INTO {table.name}({', '.join(row)}) VALUES ({marks})"  # noqa: S608 — tên cột đã đối chiếu
         await self._write(sql, tuple(row.values()))
-        return await self.get(table, str(row[table.key]))
+        return await self.get(table, key)
 
     async def get(self, table: Table, key: str) -> dict[str, Any]:
         found = await self.find(table, **{table.key: key})

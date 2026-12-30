@@ -102,6 +102,19 @@ flowchart LR
 - **Hủy việc** nay dừng hẳn việc dựng hình đang chạy, trả lại CPU và GPU.
 - **Sức khỏe hệ thống** ở màn Tổng quan và Cài đặt, hoặc `paosctl doctor`: mục nào có vấn đề đều ghi cách sửa.
 
+### AI Manager (ADR-0068) — màn đầu tiên
+
+Gõ yêu cầu bằng tiếng Việt, ví dụ "Làm 5 video TikTok về cà phê phin, từ ngày mai lúc 9 giờ". Khoảng một phút mỗi ý sau, kế hoạch hiện ở
+khung "Chờ bạn duyệt". Bấm Duyệt thì PAOS dựng từng video; bảng bên dưới cho xem video, chép chú thích, duyệt, dựng lại hoặc bỏ. Gõ "tình hình tới
+đâu" để nghe báo cáo. PAOS **chưa tự đăng**: bạn tải video và chép chú thích để đăng.
+
+```mermaid
+flowchart LR
+  Y[Yêu cầu bằng lời] --> H[Mã đọc số lượng, ngày, nền tảng] --> V[AI viết ý] --> L[Mã lọc ý bịa, ý trùng]
+  L --> D{Bạn duyệt?} -->|có| S[Dựng từng video] --> X[Bạn xem, chép chú thích]
+  D -->|không| K[Không tạo gì]
+```
+
 ### Khách hàng và thương hiệu (ADR-0067)
 
 Màn **Khách hàng & thương hiệu** để thêm khách, thêm thương hiệu và điền hồ sơ (khách mục tiêu, giọng điệu, điều cần tránh). Chọn thương hiệu

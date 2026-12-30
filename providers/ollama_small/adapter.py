@@ -28,7 +28,7 @@ class OllamaSmallAdapter(OllamaAdapter):
         self._model = str(yaml.safe_load(_MANIFEST_PATH.read_text(encoding="utf-8"))["model"])
 
     async def _pick(self, payload: dict[str, Any]) -> str:
-        if payload.get("task_class") != "story_script":
+        if payload.get("task_class") not in ("story_script", "campaign_ideas"):
             return self._model
         try:
             async with httpx.AsyncClient(timeout=3.0) as client:

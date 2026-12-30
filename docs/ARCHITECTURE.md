@@ -33,7 +33,7 @@ flowchart TD
 | Content Engine | `agents/*` | Một phần, gắn với video |
 | Research, Knowledge | `plugins/paos_research`, `apps/paosd/*memory*`, `*knowledge*` | Một phần |
 | Tổ chức, thương hiệu, phân quyền | `kernel/scope.py`, `apps/paosd/tenancy.py`, `records.py` | Có (ADR-0067) |
-| AI Manager | `decision_engine.py` là phần khởi đầu | Phase 4 |
+| AI Manager | `apps/paosd/ai_manager.py`, `production.py`, `agents/strategist` | Có (ADR-0068) |
 | Publishing, Analytics | — | Phase 6, 7 |
 
 ## Quy tắc cho phần sắp xây

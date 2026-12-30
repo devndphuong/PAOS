@@ -1,0 +1,34 @@
+# AI Manager (ADR-0068): yêu cầu bằng lời -> kế hoạch -> người duyệt. Thực hiện kế hoạch là việc của
+# apps/paosd/ai_manager.py, chỉ sau khi việc này kết thúc thành công, tức là đã được duyệt.
+id: manager.plan
+version: 1
+description: Yêu cầu bằng lời -> kế hoạch chiến dịch -> chờ duyệt.
+inputs:
+  request: {type: string, required: true}
+  brand: {type: object, required: false}
+  used_titles: {type: array, required: false}
+  now: {type: string, required: true}
+  engine: {type: string, required: false}
+  photos: {type: array, required: false}
+
+steps:
+  - id: plan
+    kind: agent
+    ref: strategist.agent@1
+    with:
+      request: "${inputs.request}"
+      brand: "${inputs.brand}"
+      used_titles: "${inputs.used_titles}"
+      now: "${inputs.now}"
+      engine: "${inputs.engine}"
+      photos: "${inputs.photos}"
+
+  - id: approve
+    kind: approval
+    with:
+      title: "${steps.plan.output.question}"
+      Kế hoạch: "${steps.plan.output.summary}"
+      timeout_h: 72
+
+outputs:
+  plan: "${steps.plan.output.plan}"

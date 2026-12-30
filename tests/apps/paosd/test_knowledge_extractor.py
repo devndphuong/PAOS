@@ -62,8 +62,9 @@ async def _insert_artifact(
     async def _insert(conn: Any) -> None:
         await conn.execute(
             "INSERT INTO artifacts(artifact_id, process_id, task_id, type, path, mime, "
-            "sha256, bytes, produced_by_json, quality_json, supersedes, created_at) "
-            "VALUES (?, ?, NULL, 'script', ?, ?, 'x', 1, '{}', NULL, NULL, '2026-08-16T00:00:00')",
+            "sha256, bytes, produced_by_json, quality_json, supersedes, created_at, brand_id) "
+            "VALUES (?, ?, NULL, 'script', ?, ?, 'x', 1, '{}', NULL, NULL, '2026-08-16T00:00:00', "
+            "'brand_default')",
             (artifact_id, process_id, rel_path, mime),
         )
 

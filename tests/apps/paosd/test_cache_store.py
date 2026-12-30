@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from pathlib import Path
 
 import aiosqlite
@@ -12,6 +13,7 @@ from apps.paosd.cache_store import CacheStore
 from kernel.state.db import StateStore
 
 _KEY_FIELDS = ["prompt", "system"]
+_key = partial(CacheStore.compute_key, "brand_default")
 
 
 @pytest.fixture
@@ -29,8 +31,8 @@ def cache(store: StateStore, tmp_path: Path) -> CacheStore:
 
 def test_compute_key_deterministic_for_same_input() -> None:
     payload = {"prompt": "xin chào", "system": "vui vẻ", "task_class": "x"}
-    k1 = CacheStore.compute_key("text.generate", 1, payload, _KEY_FIELDS, "local")
-    k2 = CacheStore.compute_key("text.generate", 1, payload, _KEY_FIELDS, "local")
+    k1 = _key("text.generate", 1, payload, _KEY_FIELDS, "local")
+    k2 = _key("text.generate", 1, payload, _KEY_FIELDS, "local")
     assert k1 == k2
 
 
@@ -40,20 +42,28 @@ def test_compute_key_ignores_fields_outside_allowlist() -> None:
     base = {"prompt": "x", "system": "y", "task_class": "a"}
     other = {"prompt": "x", "system": "y", "task_class": "b"}
     assert CacheStore.compute_key(
-        "text.generate", 1, base, _KEY_FIELDS, "local"
-    ) == CacheStore.compute_key("text.generate", 1, other, _KEY_FIELDS, "local")
+        "brand_default", "text.generate", 1, base, _KEY_FIELDS, "local"
+    ) == _key("text.generate", 1, other, _KEY_FIELDS, "local")
 
 
 def test_compute_key_differs_by_provider_class() -> None:
     payload = {"prompt": "x", "system": "y"}
-    local_key = CacheStore.compute_key("text.generate", 1, payload, _KEY_FIELDS, "local")
-    cloud_key = CacheStore.compute_key("text.generate", 1, payload, _KEY_FIELDS, "cloud")
+    local_key = CacheStore.compute_key(
+        "brand_default", "text.generate", 1, payload, _KEY_FIELDS, "local"
+    )
+    cloud_key = CacheStore.compute_key(
+        "brand_default", "text.generate", 1, payload, _KEY_FIELDS, "cloud"
+    )
     assert local_key != cloud_key
 
 
 def test_compute_key_differs_by_key_field_value() -> None:
-    k1 = CacheStore.compute_key("text.generate", 1, {"prompt": "a"}, _KEY_FIELDS, "local")
-    k2 = CacheStore.compute_key("text.generate", 1, {"prompt": "b"}, _KEY_FIELDS, "local")
+    k1 = CacheStore.compute_key(
+        "brand_default", "text.generate", 1, {"prompt": "a"}, _KEY_FIELDS, "local"
+    )
+    k2 = CacheStore.compute_key(
+        "brand_default", "text.generate", 1, {"prompt": "b"}, _KEY_FIELDS, "local"
+    )
     assert k1 != k2
 
 
@@ -64,7 +74,9 @@ async def test_lookup_misses_when_never_stored(cache: CacheStore) -> None:
 async def test_store_then_lookup_hits_and_increments_hit_count(
     cache: CacheStore, store: StateStore
 ) -> None:
-    key = CacheStore.compute_key("text.generate", 1, {"prompt": "x"}, _KEY_FIELDS, "local")
+    key = CacheStore.compute_key(
+        "brand_default", "text.generate", 1, {"prompt": "x"}, _KEY_FIELDS, "local"
+    )
     await cache.store(key, "text.generate", 1, "local", "stub.deterministic", {"text": "ok"})
 
     hit = await cache.lookup(key)
@@ -90,7 +102,9 @@ async def test_lookup_gracefully_misses_when_file_deleted(
 ) -> None:
     """Doc 03 dòng 293: xoá cache/ bất cứ lúc nào không được làm sai kết quả, chỉ
     làm chậm — record DB còn nhưng file mất phải coi là cache miss, không raise."""
-    key = CacheStore.compute_key("text.generate", 1, {"prompt": "x"}, _KEY_FIELDS, "local")
+    key = CacheStore.compute_key(
+        "brand_default", "text.generate", 1, {"prompt": "x"}, _KEY_FIELDS, "local"
+    )
     await cache.store(key, "text.generate", 1, "local", "stub.deterministic", {"text": "ok"})
 
     for f in (tmp_path / "cache").rglob("*.json"):
@@ -102,7 +116,9 @@ async def test_lookup_gracefully_misses_when_file_deleted(
 async def test_concurrent_store_with_same_key_does_not_raise(cache: CacheStore) -> None:
     """Content-addressed: trùng key = trùng nội dung — 2 Process song song (M1-3a)
     cùng miss cache cho cùng nội dung không được vỡ UNIQUE constraint."""
-    key = CacheStore.compute_key("text.generate", 1, {"prompt": "x"}, _KEY_FIELDS, "local")
+    key = CacheStore.compute_key(
+        "brand_default", "text.generate", 1, {"prompt": "x"}, _KEY_FIELDS, "local"
+    )
     await asyncio.gather(
         cache.store(key, "text.generate", 1, "local", "stub.deterministic", {"text": "ok"}),
         cache.store(key, "text.generate", 1, "local", "stub.deterministic", {"text": "ok"}),

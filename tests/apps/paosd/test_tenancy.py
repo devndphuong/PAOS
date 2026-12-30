@@ -162,6 +162,8 @@ _BODIES: dict[str, Any] = {
     "/v1/processes/{pid}": {"name": "đổi"},
     "/v1/artifacts/{artifact_id}/edited": {"text": "đổi"},
     "/v1/contents/{content_id}": {"title": "đổi"},
+    "/v1/contents/{content_id}/decide": {"action": "drop"},
+    "/v1/campaigns/{campaign_id}/state": {"state": "PAUSED"},
 }
 
 
@@ -203,6 +205,8 @@ async def test_no_route_leaks_or_touches_another_brand(daemon: Daemon) -> None:
         for url in ("media", "flows", "toons", "stories", "reviews", "toon/cast", "schedules"):
             assert _MARK in (await mine.get(f"/v1/{url}")).text, url
         assert (await mine.get("/v1/contents")).json()[0]["title"] == _MARK
+        assert (await mine.get("/v1/contents")).json()[0]["state"] == "PLANNED"
+        assert (await mine.get("/v1/campaigns")).json()[0]["state"] == "ACTIVE"
         assert (await mine.get("/v1/schedules")).json()[0]["state"] == "ACTIVE"
 
 

@@ -16,9 +16,10 @@ import * as create from "./create.js";
 import * as review from "./review.js";
 import * as read from "./read.js";
 import * as toon from "./toon.js";
-import * as brands from "./brand.js";
+import * as brands from "./brands.js";
+import * as manager from "./manager.js";
 
-const SCREENS = { brands, create, toon, read, review, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
+const SCREENS = { manager, brands, create, toon, read, review, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
 const root = document.getElementById("view");
 const statusEl = document.getElementById("status");
 let timer = null;
@@ -32,7 +33,7 @@ const playing = () => [...root.querySelectorAll("video, audio")].some((m) => !m.
 
 async function show(auto = false) {
   if (auto === true && (typing() || playing())) { timer = setTimeout(() => show(true), 1000); return; }
-  const [name, arg] = (location.hash.slice(1) || "create").split("/");
+  const [name, arg] = (location.hash.slice(1) || "manager").split("/");
   const screen = SCREENS[name] ?? overview;
   if (auto === true && screen.changed && !(await screen.changed().catch(() => true))) {
     timer = setTimeout(() => show(true), screen.refreshMs);
