@@ -10,11 +10,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from providers import media_common as mc
+from providers.jobs import Pool
 from providers.local_studio import audio, qc
 from providers.local_studio.gfx import caption_chunks, scene_words
 from providers.local_studio.style import style_of
@@ -185,7 +185,7 @@ def compose(payload: dict[str, Any]) -> dict[str, Any]:  # noqa: PLR0915
     warnings: list[str] = []
     clock = [time.monotonic()]
     missing = [(job, out) for job, out in jobs if not out.is_file()]
-    with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+    with Pool(max_workers=_WORKERS) as pool:
         for result in pool.map(lambda x: _render(x[0], x[1], work), missing):
             warnings.extend(result)
 

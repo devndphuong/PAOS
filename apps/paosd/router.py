@@ -57,6 +57,7 @@ from kernel.permission.guard import PermissionGuard
 from kernel.redact import redact
 from kernel.registry.registry import CapabilitySpec, ProviderManifest, Registry
 from kernel.state.db import StateStore
+from providers import jobs
 from providers import media_common as mc
 from sdk.provider import CallContext, ProviderError
 
@@ -470,7 +471,13 @@ class Router:
         )
         try:
             async with self._hold_resources(adapter.manifest.resources):
-                result = await adapter.invoke(capability_ref, payload, call_ctx)
+                with jobs.scope() as job:
+                    try:
+                        result = await adapter.invoke(capability_ref, payload, call_ctx)
+                    except asyncio.CancelledError:
+                        # Dừng tiến trình con TRƯỚC khi nhả GPU/CPU cho việc kế tiếp (ADR-0064).
+                        await asyncio.to_thread(job.cancel)
+                        raise
         except ProviderError as exc:
             candidate.error_code = exc.code.value
             await self._record_failure(

@@ -1,4 +1,5 @@
 // Màn Tổng quan: PAOS đang làm gì, có gì trong máy, tốn bao nhiêu — nhìn một lần là hiểu.
+import { approvalPanel, healthPanel } from "./care.js";
 import { api, h, intro, pill, table, shortTime, bytes, duration, money } from "./lib.js";
 
 const card = (n, l, s, href) => {
@@ -7,7 +8,7 @@ const card = (n, l, s, href) => {
   return h("a", { href, style: "text-decoration:none;color:inherit" }, el);
 };
 
-export async function render(root) {
+export async function render(root, ctx) {
   const [o, health] = await Promise.all([api("/v1/overview"), api("/v1/health")]);
   const st = o.processes_by_state;
   const total = Object.values(st).reduce((a, b) => a + b, 0);
@@ -33,10 +34,12 @@ export async function render(root) {
   const evRows = o.recent_events.map((e) => h("div", { onclick: () => { location.hash = "#events"; } },
     h("span", { class: "t" }, `#${e.seq} ${shortTime(e.ts).split(" ").pop()} `), e.type));
 
+  const [wait, care] = await Promise.all([approvalPanel(ctx.refresh), healthPanel()]);
   root.replaceChildren(
     ...intro("Tổng quan", "Mọi thứ chạy trên máy này, không gửi dữ liệu đi đâu. Trang tự làm mới mỗi 3 giây; bấm vào thẻ hoặc dòng để đi tới chi tiết."),
     h("div", { class: "row" }, pill(health.status === "ok" ? "paosd đang chạy" : "lỗi", health.status === "ok" ? "ok" : "bad"),
       h("span", { class: "hint" }, `chạy được ${duration(sys.uptime_s)} · Python ${sys.python} · ${sys.platform}`)),
+    wait ?? "", care,
     flow,
     h("div", { class: "cards" },
       card(active, "việc đang chạy", `${total} việc tất cả`, "#processes"),

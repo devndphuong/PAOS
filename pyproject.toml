@@ -20,6 +20,8 @@ dependencies = [
     "click>=8.1",           # ADR-0025 — thư viện CLI cho paosctl
     "cronsim>=2.6",         # ADR-0062 — tính giờ chạy kế tiếp của lịch lặp, đúng cả giờ mùa hè
     "tzdata>=2025.1",       # ADR-0062 — Windows không có sẵn dữ liệu múi giờ
+    "keyring>=25",          # ADR-0066 — token nằm trong kho mật khẩu của hệ điều hành
+    "wakepy>=1.0",          # ADR-0066 — không để máy tự ngủ giữa lúc làm việc
     "psutil>=6.0",          # ADR-0030 — đo CPU/RAM/pin thật cho Energy Engine
 ]
 

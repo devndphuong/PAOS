@@ -22,6 +22,7 @@ from typing import Any
 
 import aiosqlite
 
+from apps.paosd.approvals import DEFAULT_TIMEOUT_H, Approvals
 from apps.paosd.job_folder import folder_for
 from apps.paosd.provider_stats import ProviderStats, normalize_task_class
 from apps.paosd.router import Router
@@ -53,6 +54,12 @@ from sdk.rubric import load_rubric
 _MAX_RETRY_WAIT_S = 300.0
 
 
+class AwaitingApproval(Exception):
+    def __init__(self, step_id: str) -> None:
+        super().__init__(step_id)
+        self.step_id = step_id
+
+
 class StepExecutionFailed(Exception):
     """1 step thất bại sau khi hết retry/loop — bọc lỗi gốc (AgentError/
     ProviderError/PaosError, đều có `.code`/`.message`) để `Runner._run_workflow`
@@ -76,7 +83,7 @@ def _iso_duration_ms(start_iso: str, end_iso: str) -> int:
 
 
 class WorkflowRunner:
-    def __init__(
+    def __init__(  # noqa: PLR0917 — đều là dependency nhận từ Runner
         self,
         manager: ProcessManager,
         events: EventBus,
@@ -84,6 +91,7 @@ class WorkflowRunner:
         store: StateStore,
         router: Router,
         workspace_root: Path,
+        approvals: Approvals | None = None,
     ) -> None:
         """P-M3-4 (trả nợ BL-006): agent cho step `kind: agent` nạp qua
         `registry.load_agent()`/`agent_extra_dir()` — không còn dict `agents`
@@ -96,6 +104,7 @@ class WorkflowRunner:
         self._router = router
         self._workspace_root = workspace_root
         self._tasks = TaskStore(store, events)
+        self._approvals = approvals or Approvals(store, events, manager)
         self._provider_stats = ProviderStats(store)
 
     async def run(
@@ -228,7 +237,38 @@ class WorkflowRunner:
         if step.kind == "self_correction":
             await self._run_self_correction_step(process_id, step, context)
             return
+        if step.kind == "approval":
+            await self._run_approval(process_id, step, context)
+            return
         await self._run_single_step_with_retry(process_id, step, context)
+
+    async def _run_approval(self, process_id: str, step: Step, context: dict[str, Any]) -> None:
+        """Hỏi rồi dừng lại; lượt chạy sau khi có quyết định sẽ đi tiếp từ đây (ADR-0065)."""
+        inputs = expr.resolve_deep(step.with_, context)
+        task, _ = await self._schedule_or_retry_task(
+            process_id, step.step_id, step.kind, "", inputs
+        )
+        await self._tasks.start(task.task_id)
+        found = await self._approvals.ask(
+            process_id,
+            step.step_id,
+            str(inputs["title"]),
+            {k: v for k, v in inputs.items() if k not in ("title", "timeout_h")},
+            float(inputs.get("timeout_h") or DEFAULT_TIMEOUT_H),
+        )
+        if found.state == "PENDING":
+            raise AwaitingApproval(step.step_id)
+        if found.state != "APPROVED":
+            await self._tasks.fail(task.task_id, error_code=KernelErrorCode.PERMISSION_DENIED.value)
+            why = "Hết hạn chờ duyệt" if found.state == "EXPIRED" else "Bạn đã từ chối"
+            message = f"{why}: {found.title}" + (f" ({found.note})" if found.note else "")
+            cause = PaosError(
+                KernelErrorCode.PERMISSION_DENIED, message, hint="Giao lại việc nếu vẫn muốn chạy"
+            )
+            raise StepExecutionFailed(step.step_id, cause) from cause
+        output = {"approved": True, "note": found.note or ""}
+        await self._tasks.succeed(task.task_id, output=output)
+        context["steps"][step.step_id] = {"output": output, "skipped": False}
 
     async def _run_parallel(self, process_id: str, group: Step, context: dict[str, Any]) -> None:
         """`group` cũng là 1 Task (kind="parallel") — không chỉ các sub-step —

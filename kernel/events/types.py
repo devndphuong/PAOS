@@ -79,6 +79,8 @@ class EventType(StrEnum):
     # Permission Guard (doc 09 §2/§3/§4, doc 19 P-M2-5).
     PERMISSION_VIOLATION_BLOCKED = "permission.violation.blocked"
     PERMISSION_APPROVAL_REQUESTED = "permission.approval.requested"
+    PERMISSION_APPROVAL_GRANTED = "permission.approval.granted"  # ADR-0065
+    PERMISSION_APPROVAL_DENIED = "permission.approval.denied"
 
     # Quality & Self-Correction (doc 05 §3.4, doc 08 §3/§4, doc 19 P-M4-2) —
     # agents/review/ (Review Agent) là caller thật đầu tiên cho 3 event đầu;

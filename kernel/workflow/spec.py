@@ -17,7 +17,7 @@ import yaml
 from kernel.errors import ErrorCode, PaosError
 from kernel.workflow import expr
 
-_VALID_KINDS = frozenset({"capability", "agent", "parallel", "self_correction"})
+_VALID_KINDS = frozenset({"capability", "agent", "parallel", "self_correction", "approval"})
 _SELF_CORRECTION_REQUIRED_FIELDS = ("generate", "review", "rubric", "max_loops")
 _MIN_STEPS_PATH_SEGMENTS = 2
 
@@ -163,6 +163,15 @@ def _parse_step(data: dict[str, Any], *, in_parallel: bool) -> Step:
             min_improvement=float(data.get("min_improvement", 5.0)),
         )
 
+    if kind == "approval":
+        with_ = dict(data.get("with", {}))
+        if in_parallel or not with_.get("title"):
+            raise _spec_error(
+                f"Step approval '{data['id']}' phải ở cấp cao nhất và có 'with.title'",
+                hint="title là câu hỏi người duyệt sẽ đọc; các khóa khác trong 'with' là nội dung",
+            )
+        return Step(step_id=data["id"], kind=kind, with_=with_, when=data.get("when"))
+
     if "ref" not in data:
         raise _spec_error(
             f"Step '{data['id']}' thiếu 'ref'", hint="capability/agent step cần 'ref'"
@@ -253,6 +262,8 @@ def step_dependencies(spec: WorkflowSpec) -> dict[str, set[str]]:
     bắt đầu khi mọi input của mọi nhánh con đã sẵn sàng)."""
     known = _all_referenceable_step_ids(spec)
     result: dict[str, set[str]] = {}
+    # Bước duyệt là RÀO CHẮN: mọi bước khai báo sau nó phải chờ nó, dù không dùng kết quả của nó.
+    gates: set[str] = set()
     for step in spec.steps:
         if step.kind == "parallel":
             deps: set[str] = set()
@@ -268,7 +279,9 @@ def step_dependencies(spec: WorkflowSpec) -> dict[str, set[str]]:
                 "của một step khác trong cùng workflow",
                 workflow_id=spec.workflow_id,
             )
-        result[step.step_id] = deps - {step.step_id}
+        result[step.step_id] = (deps | gates) - {step.step_id}
+        if step.kind == "approval":
+            gates.add(step.step_id)
     return result
 
 
@@ -371,7 +384,8 @@ def _step_to_dict(step: Step) -> dict[str, Any]:
         if step.when is not None:
             result["when"] = step.when
         return result
-    result["ref"] = step.ref
+    if step.ref is not None:
+        result["ref"] = step.ref
     result["with"] = step.with_
     if step.when is not None:
         result["when"] = step.when

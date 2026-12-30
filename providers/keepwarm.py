@@ -15,6 +15,8 @@ import threading
 from collections import deque
 from pathlib import Path
 
+from providers import jobs
+
 _MARK = "@@"
 
 
@@ -38,18 +40,22 @@ class Warm:
     ) -> tuple[int, str]:
         """Giao một việc. Trả (mã, lỗi) giống `media_common.run`."""
         with self._lock:
+            jobs.check()  # có thể đã bị hủy trong lúc xếp hàng
             if self._timer:
                 self._timer.cancel()
             if not self.running or cmd != self._cmd:
                 self._close()
                 self._open(cmd, env)
-            code, message = self._ask(job, timeout)
+            assert self._proc is not None  # noqa: S101
+            with jobs.owns(self._proc.pid):
+                code, message = self._ask(job, timeout)
             if code != 0:  # tiến trình lỗi có thể đang giữ bộ nhớ hỏng: lần sau mở mới
                 self._close()
             else:
                 self._timer = threading.Timer(self._idle, self._rest)
                 self._timer.daemon = True
                 self._timer.start()
+            jobs.check()
             return code, message
 
     def stop(self) -> None:

@@ -12,13 +12,14 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from providers import jobs
 from providers import media_common as mc
+from providers.jobs import Pool
 from providers.local_studio import audio, qc
 from providers.local_studio.gfx import Canvas
 from providers.local_toon import cast3d, foley, lipsync, transcript
@@ -228,12 +229,13 @@ def _render_all(
         return files, []
     total = len({str(f) for f in files})
     started = time.time()
-    with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+    with Pool(max_workers=len(groups)) as pool:
         running = [pool.submit(_spawn, job, g, work, i) for i, g in enumerate(groups)]
         while not all(r.done() for r in running):
             done = sum(f.is_file() for f in set(files))
             _note(process, done=done, total=total, new=len(todo), seconds=time.time() - started)
             time.sleep(0.7)
+    jobs.check()
     failed = [r for r in running if r.exception() is not None]
     swap, changed = _rescue(job, todo, work) if failed else ({}, [])
     files = [swap.get(str(f), f) for f in files]

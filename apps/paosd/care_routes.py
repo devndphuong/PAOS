@@ -10,15 +10,20 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.paosd.approvals import ApprovalClosed, ApprovalMissing
 from apps.paosd.backup import BackupError, BackupStore
 from apps.paosd.media_store import MediaError
 from apps.paosd.scheduler import DEFAULT_GRACE_SEC, ScheduleError, ScheduleMissing, Scheduler
 from apps.paosd.trash import Trash, TrashError, TrashMissing
+from apps.paosd.vault import VaultError
 from kernel.errors import PaosError
 
 _STATUS: dict[type[Exception], int] = {
     TrashMissing: 404,
     ScheduleMissing: 404,
+    ApprovalMissing: 404,
+    ApprovalClosed: 409,
+    VaultError: 409,
     TrashError: 409,
     BackupError: 500,
     ScheduleError: 400,

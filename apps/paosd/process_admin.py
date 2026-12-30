@@ -17,7 +17,7 @@ from apps.paosd.trash import Rows, Trash, TrashError
 from kernel.state.db import StateStore
 
 _DONE = {"SUCCEEDED", "FAILED", "FAILED_FINAL", "CANCELLED", "COMPENSATED"}
-_OWNED = ("processes", "process_transitions", "tasks", "checkpoints", "artifacts")
+_OWNED = ("processes", "process_transitions", "tasks", "checkpoints", "artifacts", "approvals")
 
 
 async def _dicts(

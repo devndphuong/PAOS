@@ -94,6 +94,14 @@ flowchart LR
   V --> S[Sản phẩm] -->|xóa| T[Thùng rác 30 ngày] -->|khôi phục| S
 ```
 
+### Duyệt việc, tự bật, sức khỏe hệ thống (ADR-0064 đến 0066)
+
+- **Tự bật cùng Windows**: Cài đặt → "Tự bật cùng Windows" → Bật. PAOS chạy ngầm mỗi khi bạn đăng nhập, nên lịch và sao lưu
+  vẫn chạy khi bạn không mở cửa sổ. Tắt ở cùng chỗ, hoặc ở Task Manager → Startup.
+- **Chờ bạn duyệt**: việc cần hỏi ý bạn hiện ở màn Tổng quan và Công việc với nút Duyệt, Từ chối. Quá hạn mà chưa trả lời là từ chối.
+- **Hủy việc** nay dừng hẳn việc dựng hình đang chạy, trả lại CPU và GPU.
+- **Sức khỏe hệ thống** ở màn Tổng quan và Cài đặt, hoặc `paosctl doctor`: mục nào có vấn đề đều ghi cách sửa.
+
 ### Studio video (ADR-0042)
 
 Vào **Studio video**: đặt tên → điền brief (Thông điệp, Khách hàng, Sản phẩm, Phong cách, Ưu đãi, Giá, Kêu gọi) → chọn ảnh/clip → **① Lập phân cảnh** → sửa → **▶ Xem trước** → **⚡ Dựng bản cuối**.

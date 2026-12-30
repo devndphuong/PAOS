@@ -1,5 +1,5 @@
 // Màn "Cài đặt & lưu trữ": xem/đổi nơi lưu dữ liệu (ADR-0038). Mọi thứ chỉ ở máy bạn.
-import { carePanels } from "./care.js";
+import { autostartPanel, carePanels, healthPanel } from "./care.js";
 import { intro, api, h, postJson, toast, pill } from "./lib.js";
 
 const LABEL = { data_dir: "Thư mục lưu dữ liệu", docs_dir: "Thư mục tài liệu tra cứu", port: "Cổng giao diện", searxng_url: "Địa chỉ SearXNG", backup_dir: "Thư mục sao lưu", timezone: "Múi giờ" };
@@ -47,7 +47,7 @@ async function chatgpt() {
 export async function render(root, ctx) {
   const cfg = await api("/v1/config");
   const gpt = await chatgpt();
-  const care = await carePanels(ctx.refresh);
+  const care = [await healthPanel(), await autostartPanel(ctx.refresh), ...await carePanels(ctx.refresh)].filter(Boolean);
   const inputs = {};
   const rows = cfg.items.map((it) => {
     const input = h("input", { value: it.value ?? "", placeholder: String(it.default || "(trống)"), class: "wide", spellcheck: "false" });

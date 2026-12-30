@@ -18,6 +18,8 @@ from apps.paosd.artifact_store import ArtifactNotEditable, ArtifactNotFound, Art
 from apps.paosd.backup import BackupStore
 from apps.paosd.care_routes import register_care_routes
 from apps.paosd.chatgpt_routes import register_chatgpt_routes
+from apps.paosd.checkup import examine
+from apps.paosd.control_routes import register_control_routes
 from apps.paosd.cost_engine import CostEngine
 from apps.paosd.dashboard import build_overview, build_registry, read_policies
 from apps.paosd.data_routes import register_data_routes
@@ -508,7 +510,8 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     launcher = JobLauncher(manager, decision_engine, media)
     scheduler = Scheduler(store, launcher)
     register_care_routes(app, scheduler, trash, backups)
-    app.state.housekeeping = partial(run_forever, scheduler, backups, trash)
+    register_control_routes(app, runner, partial(examine, store, runner, backups, workspace_root))
+    app.state.housekeeping = partial(run_forever, scheduler, backups, trash, runner)
 
     @app.post("/v1/jobs", response_model=CreateJobResponse)
     async def create_job(body: CreateJobRequest) -> CreateJobResponse:

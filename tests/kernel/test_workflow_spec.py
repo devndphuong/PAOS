@@ -3,7 +3,12 @@
 import pytest
 
 from kernel.errors import ErrorCode, PaosError
-from kernel.workflow.spec import parse_workflow_spec, to_json_dict, topological_order
+from kernel.workflow.spec import (
+    parse_workflow_spec,
+    step_dependencies,
+    to_json_dict,
+    topological_order,
+)
 
 _FULL_YAML = """
 id: video.from_pdf
@@ -342,3 +347,31 @@ def test_self_correction_to_json_dict_roundtrips() -> None:
     assert step["min_improvement"] == 5.0
     assert step["with"] == {"plan": "${inputs.plan}"}
     assert "ref" not in step
+
+
+def test_every_step_after_an_approval_waits_for_it() -> None:
+    spec = parse_workflow_spec("""
+id: t
+version: 1
+steps:
+  - {id: draft, kind: capability, ref: x@1}
+  - {id: gate, kind: approval, with: {title: "Đăng?"}}
+  - {id: post, kind: capability, ref: x@1}
+""")
+    assert step_dependencies(spec) == {"draft": set(), "gate": set(), "post": {"gate"}}
+    assert topological_order(spec) == ["draft", "gate", "post"]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        "  - {id: a, kind: approval}",
+        "  - {id: g, kind: parallel, steps: [{id: a, kind: approval, with: {title: x}}]}",
+        # hỏi về thứ chỉ có SAU khi được duyệt
+        '  - {id: a, kind: approval, with: {title: "${steps.b.output}"}}\n'
+        "  - {id: b, kind: capability, ref: x@1}",
+    ],
+)
+def test_unsafe_approval_steps_are_rejected(steps: str) -> None:
+    with pytest.raises(PaosError):
+        parse_workflow_spec(f"id: t\nversion: 1\nsteps:\n{steps}\n")

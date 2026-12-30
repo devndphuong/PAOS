@@ -55,6 +55,7 @@ PAST_TENSE_OK = {
     "crashed",
     "installed",
     "startup",
+    "granted",
     "shutdown",
     "learned",
     "extracted",

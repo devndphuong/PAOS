@@ -65,3 +65,42 @@ export async function carePanels(refresh) {
         h("td", {}, h("button", { class: "btn", onclick: back(t) }, "Khôi phục"))))) : h("p", {}, "Đang trống.")),
   ];
 }
+
+const LEVEL = { ok: ["ổn", "ok"], warn: ["cần xem", "warn"], bad: ["cần sửa", "bad"] };
+
+export async function healthPanel() {
+  const report = await api("/v1/checkup");
+  const rows = report.items.map((i) => h("div", { class: "where" }, pill(...LEVEL[i.level]), " ", h("b", {}, `${i.name}: `), i.text, i.fix ? `. ${i.fix}.` : ""));
+  return h("div", { class: "panel" }, h("h3", {}, "Sức khỏe hệ thống ", pill(...LEVEL[report.level])), ...rows);
+}
+
+/** Việc đang chờ người dùng quyết định. null khi không có gì chờ. */
+export async function approvalPanel(refresh) {
+  const list = await api("/v1/approvals");
+  if (!list.length) return null;
+  const decide = (a, approved) => async () => {
+    const note = approved ? "" : prompt(`Vì sao từ chối "${a.title}"? (có thể để trống)`);
+    if (note === null) return;
+    try {
+      await api(`/v1/approvals/${a.approval_id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approved, note }) });
+      toast(approved ? "Đã duyệt, việc chạy tiếp" : "Đã từ chối"); refresh();
+    } catch (e) { toast(e.message, "err"); }
+  };
+  const show = (v) => (typeof v === "string" ? v : JSON.stringify(v));
+  return h("div", { class: "panel", style: "margin-bottom:16px" }, h("h3", {}, "Chờ bạn duyệt"), ...list.map((a) => h("div", { class: "where" },
+    h("b", {}, a.title), h("div", { class: "hint" }, `Việc ${a.pid} ${a.job}. Quá ${when(a.expires_at)} mà chưa trả lời thì coi là từ chối.`),
+    ...Object.entries(a.detail).map(([k, v]) => h("p", { style: "white-space:pre-wrap" }, h("b", {}, `${k}: `), show(v))),
+    h("div", { class: "row" }, h("button", { class: "btn primary", onclick: decide(a, true) }, "Duyệt"), h("button", { class: "btn danger", onclick: decide(a, false) }, "Từ chối")))));
+}
+
+export async function autostartPanel(refresh) {
+  const s = await api("/v1/autostart");
+  if (!s.supported) return null;
+  const good = s.on && !s.stale;
+  const turn = async () => {
+    try { await api("/v1/autostart", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: !good }) }); refresh(); } catch (e) { toast(e.message, "err"); }
+  };
+  return h("div", { class: "panel" }, h("h3", {}, "Tự bật cùng Windows ", good ? pill("đang bật", "ok") : pill(s.stale ? "trỏ sai chỗ" : "đang tắt", "warn")),
+    h("p", { class: "hint" }, "Lịch chạy và sao lưu chỉ làm việc khi PAOS đang bật. Bật mục này thì PAOS tự chạy ngầm mỗi khi bạn đăng nhập Windows."),
+    h("button", { class: "btn", onclick: turn }, good ? "Tắt" : "Bật"));
+}

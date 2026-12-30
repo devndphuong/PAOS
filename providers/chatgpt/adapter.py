@@ -9,10 +9,10 @@ import asyncio
 import json
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
+from providers import jobs
 from providers import media_common as mc
 from providers.chatgpt import codex
 from sdk.provider import (
@@ -113,17 +113,11 @@ def _ask(payload: dict[str, Any]) -> dict[str, Any]:
     rule = "Trả lời trực tiếp bằng chữ. Không chạy lệnh, không đọc file, không tìm web."
     prompt = "\n\n".join(x for x in (rule, payload.get("system"), payload["prompt"]) if x)
     try:
-        done = subprocess.run(  # noqa: S603 — lệnh cố định, nội dung đi qua stdin
+        done = jobs.execute(
             command(exe, work, bool(schema)),
-            input=prompt,
+            feed=prompt,
             env=codex.environment(),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=_TIMEOUT_S,
-            creationflags=0x08000000 if sys.platform == "win32" else 0,
-            check=False,
         )
         answer = work / "answer.txt"
         text = answer.read_text(encoding="utf-8").strip() if answer.is_file() else ""

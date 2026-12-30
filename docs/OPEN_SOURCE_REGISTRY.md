@@ -25,6 +25,17 @@ Số liệu ngày 2026-12-30 lấy từ PyPI và GitHub. "Có từ trước" ngh
 | Hạn chế | Ít người biết (85 sao), một người duy trì. Chỉ gọi ở một hàm nên thay được dễ | Cập nhật khi đổi luật múi giờ |
 | Dịch vụ ngoài, lỗ hổng đã biết, sửa mã gốc | Không, 0, không | Không, 0, không |
 
+| | keyring | wakepy |
+|---|---|---|
+| Kho | github.com/jaraco/keyring | github.com/wakepy/wakepy |
+| Phiên bản, giấy phép | 25.7.0, MIT | 1.0.0, MIT |
+| Loại | D | D |
+| Dùng để | Lưu token vào kho mật khẩu của hệ điều hành | Không để máy tự ngủ giữa lúc làm việc |
+| Nơi dùng | `apps/paosd/vault.py` | `apps/paosd/awake.py` |
+| Lý do | Lựa chọn phổ biến của Python (1.526 sao), không phải tự viết mã hóa | Lo sẵn phần luồng riêng mà Windows đòi hỏi, không kéo theo gì trên Windows |
+| Hạn chế | Mỗi mục tối đa 2.560 byte nên PAOS tự cắt token dài | Không đánh thức được máy đang ngủ |
+| Dịch vụ ngoài, sửa mã gốc | Không, không | Không, không |
+
 ## Đã xem và không dùng ở Phase 2
 
 | Ứng viên | Giấy phép, sao | Lý do |
@@ -35,8 +46,6 @@ Số liệu ngày 2026-12-30 lấy từ PyPI và GitHub. "Có từ trước" ngh
 | croniter 8.0.1 | MIT, 572 | Dùng được; `cronsim` ít phụ thuộc hơn |
 | tenacity 9.2.1 | Apache-2.0, 8.855 | Chỉ cần một dòng tính thời gian chờ |
 | Send2Trash 2.2.0 | BSD-3-Clause, 324 | Thùng rác Windows không khôi phục được dòng dữ liệu đi kèm |
-
-**Để dành cho Phase 6:** `keyring` 25.7.0 (MIT) để giữ token. Chưa thêm vì chưa có tài khoản nào để lưu.
 
 **Phân loại Phase 2:** lịch lặp REUSE; hàng đợi giữ nguyên; sao lưu REUSE (`sqlite3` backup API); lập lịch, thùng rác, chặn trang lạ, chạy tiếp theo bước BUILD vì phải ghi cùng transaction với dữ liệu PAOS.
 

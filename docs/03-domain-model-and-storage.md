@@ -254,6 +254,12 @@ CREATE TABLE schedule_runs (
   schedule_id TEXT, due_at TEXT, state TEXT, process_id TEXT, detail TEXT, at TEXT,
   PRIMARY KEY(schedule_id, due_at));                  -- CLAIMED | STARTED | MISSED | FAILED
 
+-- === Chờ duyệt, mục lục bí mật (ADR-0065, ADR-0066) ===
+CREATE TABLE approvals (
+  approval_id TEXT PRIMARY KEY, process_id TEXT, step_id TEXT, title TEXT, detail_json TEXT,
+  content_hash TEXT, state TEXT, requested_at TEXT, expires_at TEXT, decided_at TEXT, note TEXT);
+CREATE TABLE secret_refs (ref TEXT PRIMARY KEY, parts INTEGER, created_at TEXT, updated_at TEXT);
+
 CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT);
 ```
 

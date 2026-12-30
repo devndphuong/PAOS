@@ -60,9 +60,10 @@ from typing import Any
 
 import aiosqlite
 
+from apps.paosd.approvals import Approvals
 from apps.paosd.job_folder import folder_for
 from apps.paosd.router import Router
-from apps.paosd.workflow_runner import StepExecutionFailed, WorkflowRunner
+from apps.paosd.workflow_runner import AwaitingApproval, StepExecutionFailed, WorkflowRunner
 from kernel.errors import ErrorCode as KernelErrorCode
 from kernel.errors import PaosError
 from kernel.events.bus import EventBus, EventEnvelope
@@ -163,8 +164,9 @@ class Runner:
             on_plugin_spend_exceeded=on_plugin_spend_exceeded,
             **router_kwargs,
         )
+        self.approvals = Approvals(store, events, manager)
         self._workflow_runner = WorkflowRunner(
-            manager, events, registry, store, self._router, workspace_root
+            manager, events, registry, store, self._router, workspace_root, self.approvals
         )
 
     @property
@@ -249,6 +251,25 @@ class Runner:
         finally:
             self._process_slots.release()
             self._running_tasks.pop(process_id, None)
+
+    async def stop(self) -> None:
+        """Daemon tắt: dừng mọi việc đang chạy cùng tiến trình con, KHÔNG đổi trạng thái. Việc vẫn
+        là RUNNING trong DB nên lần bật sau tự chạy tiếp."""
+        running = list(self._running_tasks.values())
+        for task in running:
+            task.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
+
+    async def resume_decided(self) -> int:
+        """Chạy tiếp các việc vừa được duyệt, bị từ chối hoặc hết hạn chờ (ADR-0065)."""
+        return await self.approvals.wake(self.enqueue_existing, self.is_active)
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._running_tasks)
+
+    def is_active(self, process_id: str) -> bool:
+        return process_id in self._running_tasks
 
     async def cancel(self, process_id: str, reason: str = "user_requested") -> Process:
         """Hủy 1 job — không ảnh hưởng job khác đang chạy song song (doc 13 M1
@@ -377,6 +398,11 @@ class Runner:
         inputs = payload.get("spec", {})
         try:
             await self._workflow_runner.run(process_id, spec, inputs, resume=resume)
+        except AwaitingApproval as waiting:
+            await self._manager.transition(
+                process_id, ProcessState.WAITING, reason=f"approval:{waiting.step_id}"
+            )
+            return
         except StepExecutionFailed as failure:
             cause = failure.cause
             code = cause.code.value if hasattr(cause, "code") else KernelErrorCode.INTERNAL.value

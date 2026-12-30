@@ -204,6 +204,18 @@ class Scheduler:
             else:
                 await self._start(await self._get(schedule_id), due_at)
 
+    async def due_within(self, ahead: timedelta) -> bool:
+        limit = _stamp(clock.now() + ahead)
+
+        async def _any(conn: aiosqlite.Connection) -> bool:
+            cursor = await conn.execute(
+                "SELECT 1 FROM schedules WHERE state = 'ACTIVE' AND next_run_at <= ? LIMIT 1",
+                (limit,),
+            )
+            return await cursor.fetchone() is not None
+
+        return await self._store.read(_any)
+
     async def tick(self) -> int:
         """Tạo việc cho mọi mốc đã tới. Trả số việc đã tạo."""
         now = clock.now()

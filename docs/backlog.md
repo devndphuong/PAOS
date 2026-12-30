@@ -134,6 +134,8 @@
 
 ### BL-021 · PermissionGuard CONFIRM chưa có luồng chờ người duyệt thật (kể cả sau khi thêm `cost.budget_exceeded`)
 
+**Cập nhật 2026-12-30 (ADR-0065):** đã có luồng chờ duyệt cho bước workflow; vượt ngân sách vẫn bị chặn ngay, chưa hỏi.
+
 **Phát sinh:** P-M2-5 (docstring `kernel/permission/guard.py` đã ghi rõ từ đầu), tái xác nhận ở P-M7-1 (2026-08-16, doc 19) khi thêm action CONFIRM thứ 3.
 **Hiện trạng:** `PermissionGuard.check()` cho tier CONFIRM (`fs.write_outside_workspace`, `exec.system_command_outside_whitelist`, và từ P-M7-1: `cost.budget_exceeded`) luôn trả `allowed=False` NGAY LẬP TỨC dạng "pending" — ghi audit_log, phát `permission.approval.requested`, nhưng KHÔNG có cơ chế chờ người dùng thật sự trả lời (không có `ProcessState` riêng để chờ, `paosctl` chưa có lệnh duyệt/từ chối, không có timeout 24h). Với `cost.budget_exceeded`, hệ quả là Router raise `BUDGET_EXCEEDED` ngay — đúng tinh thần P12 "an toàn mặc định" (chặn trước, không bao giờ âm thầm chi tiêu), nhưng người dùng không có đường nào để THỰC SỰ "đồng ý chi thêm" mà không sửa `policies/budget.yaml` thủ công.
 **Vì sao chấp nhận tạm thời:** doc 09 §3 tự nói rõ từ M2-5: "luồng chờ người duyệt thật chưa làm ở M2 — trả pending". P-M7-1 chỉ cần cơ chế "chặn và hỏi" (exit criteria docs 19), không yêu cầu approve/reject thật — tự xây thêm 1 state máy trạng thái mới (WAITING_APPROVAL) cho 1 action CONFIRM là trừu tượng hoá sớm khi chưa rõ UI thật (M8) cần hình dạng gì.

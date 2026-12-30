@@ -13,7 +13,6 @@ import random
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -23,6 +22,7 @@ import numpy as np
 import skia
 
 from providers import media_common as mc
+from providers.jobs import Pool
 from providers.local_studio import audio, cutout, music
 from providers.local_studio.gfx import Canvas, Fonts, to_skia, wrap
 from providers.local_studio.lookbook import (
@@ -1416,7 +1416,7 @@ def compose_promo(payload: dict[str, Any]) -> dict[str, Any]:
             raise RuntimeError(f"Dựng video lỗi (mã {code}): {err}")
 
     chunks = [jobs[n::_WORKERS] for n in range(_WORKERS) if jobs[n::_WORKERS]]
-    with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+    with Pool(max_workers=_WORKERS) as pool:
         list(pool.map(run, chunks, range(len(chunks))))
     videos = [
         {

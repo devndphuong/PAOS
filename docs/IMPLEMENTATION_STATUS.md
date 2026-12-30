@@ -5,8 +5,8 @@ Cập nhật 2026-12-30. Đọc tệp này trước khi bắt đầu một phiê
 | Phase | Trạng thái |
 |---|---|
 | 1. Kiểm toán, kiến trúc | Xong ([báo cáo](23-phase01-system-audit.md)) |
-| 2. Hạ tầng lõi | **Đang làm**, còn 5 mục |
-| 3. Nhiều khách hàng, nhiều thương hiệu | Chưa bắt đầu, thiết kế ở ADR-0063 |
+| 2. Hạ tầng lõi | Xong |
+| 3. Nhiều khách hàng, nhiều thương hiệu | **Kế tiếp**, thiết kế ở ADR-0063 |
 | 4–8 | Chưa bắt đầu |
 
 ## Phase 2
@@ -24,19 +24,27 @@ Xong và có kiểm thử:
 - [x] Thử lại có khoảng chờ tăng dần (F11)
 - [x] Lịch chạy một lần và lặp lại, theo giờ địa phương (F12)
 
-Còn lại, theo thứ tự:
+- [x] Hủy việc và tắt PAOS thì dừng cả tiến trình dựng hình (F9, ADR-0064)
+- [x] Bước duyệt trong workflow, duyệt ở giao diện hoặc `paosctl` (F13, ADR-0065)
+- [x] Tự bật cùng Windows, giữ máy thức khi cần (REL-07, ADR-0066)
+- [x] Kho token trong Windows Credential Manager (F8, ADR-0066)
+- [x] Khám sức khỏe hệ thống (ADR-0066)
 
-- [ ] Hủy việc thì dừng cả tiến trình dựng hình (F9)
-- [ ] Phê duyệt: việc dừng chờ, người dùng duyệt hoặc từ chối (F13)
-- [ ] Tự bật cùng Windows, cảnh báo khi máy ngủ lúc có lịch (REL-07)
-- [ ] Kho token mã hóa bằng `keyring` (F8)
-- [ ] Kiểm tra sức khỏe: dung lượng đĩa, tuổi bản sao lưu, việc kẹt
+## Phase 3: việc kế tiếp, theo thứ tự
+
+- [ ] Bảng tổ chức, thương hiệu, dự án, chiến dịch, nội dung, tài khoản, vai trò; dữ liệu cũ vào tổ chức mặc định
+- [ ] Bật khóa ngoại, `TenantContext`, repository, kiểm thử "A đọc B"
+- [ ] Tách bộ nhớ, tri thức, tư liệu, dự án, cache theo thương hiệu
+- [ ] Màn quản lý tổ chức và thương hiệu, bộ chọn thương hiệu ở mọi màn
 
 ## Giới hạn đã biết
 
 - Mười bảy agent là bước lớn (thường một bước mỗi workflow), nên tắt máy giữa lúc dựng vẫn làm lại bước đó; phần cảnh quay đã có cache thì không dựng lại.
 - Sao lưu nằm cùng ổ với dữ liệu cho tới khi bạn đặt `backup_dir` sang ổ khác. Video và ảnh không nằm trong bản sao.
 - Lịch chỉ chạy khi PAOS đang bật. Máy tắt qua giờ hẹn thì chạy bù một lần trong 12 giờ, quá hạn thì ghi "bỏ lỡ".
+- Máy đang ngủ thì PAOS không tự đánh thức; giờ hẹn được chạy bù khi máy thức.
+- Bước duyệt và kho token đã có nhưng chưa nơi nào dùng cho tới khi có đăng bài (Phase 6).
+- Token không nằm trong bản sao lưu: đổi máy thì phải kết nối lại tài khoản.
 - Thùng rác không trả lại dung lượng ổ đĩa cho tới khi hết 30 ngày.
 
 ## Chờ chủ dự án

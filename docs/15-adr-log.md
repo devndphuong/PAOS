@@ -1195,3 +1195,37 @@ Chủ dự án là người vận hành duy nhất lúc đầu; bảng vai trò 
 Cách cô lập: khóa ghép `(org_id, id)`, bật khóa ngoại, repository bắt buộc nhận `TenantContext`, kiểm thử "tổ chức A đọc B" thành cổng CI.
 
 **Trạng thái.** Đã chốt hướng, chưa có mã.
+
+---
+
+## ADR-0064 — Hủy việc và tắt PAOS thì dừng cả tiến trình con (2026-12-30)
+
+**Bối cảnh.** Việc nặng chạy trong luồng, mà luồng không hủy được từ ngoài. Hủy một việc chỉ đổi trạng thái, còn dựng hình vẫn chiếm máy.
+
+**Quyết định.** `providers/jobs.py` ghi nhận mọi tiến trình con theo từng lần gọi provider. Router nhận lệnh hủy thì giết cả cây tiến trình rồi mới
+nhả GPU/CPU. Lần chạy lệnh kế tiếp trong cùng việc ném `JobCancelled`. Tắt PAOS cũng dừng như vậy nhưng giữ trạng thái `RUNNING`, nên lần bật sau chạy tiếp.
+Provider mới phải dùng `media_common.run`, `jobs.execute` và `jobs.Pool`, không gọi thẳng `subprocess.run` cho việc dài.
+
+**Giới hạn.** Máy dịch trên máy dừng sau câu đang dịch. Vài lệnh ffmpeg ngắn chạy thẳng trong luồng vẫn chạy nốt.
+
+---
+
+## ADR-0065 — Bước duyệt trong workflow (2026-12-30)
+
+**Quyết định.** Bước `kind: approval` có `with.title`; các khóa khác là nội dung cho người duyệt xem. Việc chuyển sang `WAITING`, không giữ chỗ chạy.
+- Quyết định gắn với **đúng nội dung** đã xem (băm tiêu đề và nội dung). Nội dung đổi thì hỏi lại.
+- Bước duyệt là rào chắn: mọi bước khai báo sau nó đều chờ nó, dù không dùng kết quả của nó.
+- Hết hạn (mặc định 24 giờ) là từ chối. Mọi quyết định ghi `audit_log`.
+- Bước duyệt không được nằm trong nhóm song song.
+
+**Giới hạn.** Chưa workflow nào đang dùng; nơi dùng đầu tiên là đăng bài (Phase 6). Vượt ngân sách vẫn bị chặn ngay, chưa hỏi (phần còn lại của BL-021).
+
+---
+
+## ADR-0066 — Tự bật, giữ máy thức, kho bí mật, khám sức khỏe (2026-12-30)
+
+**Quyết định.**
+- Tự bật: khóa `Run` của riêng người dùng Windows, chỉ bật khi người dùng bấm. Không dùng dịch vụ Windows vì cần quyền quản trị và không dùng được GPU.
+- Giữ máy thức bằng `wakepy` khi đang có việc hoặc còn dưới 30 phút tới giờ hẹn. Không tự đánh thức máy đang ngủ.
+- Kho bí mật bằng `keyring` (Windows Credential Manager). Cơ sở dữ liệu chỉ giữ tên; bản sao lưu không chứa token, nên khôi phục sang máy khác phải kết nối lại tài khoản.
+- Khám sức khỏe ở `GET /v1/checkup`, màn Tổng quan, Cài đặt và `paosctl doctor`: mỗi vấn đề kèm cách sửa.

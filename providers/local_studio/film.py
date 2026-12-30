@@ -14,7 +14,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +21,7 @@ import numpy as np
 import skia
 
 from providers import media_common as mc
+from providers.jobs import Pool
 from providers.local_studio import audio
 from providers.local_studio.gfx import Canvas, Fonts, caption_chunks, to_skia, word_timings, wrap
 from providers.local_studio.lookbook import (
@@ -1073,7 +1073,7 @@ def compose_film(payload: dict[str, Any]) -> dict[str, Any]:
             raise RuntimeError(f"Dựng đoạn phim lỗi (mã {code}): {err}")
 
     chunks = [missing[n::_WORKERS] for n in range(_WORKERS) if missing[n::_WORKERS]]
-    with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+    with Pool(max_workers=_WORKERS) as pool:
         list(pool.map(run, chunks, range(len(chunks))))
 
     out = work / "phim.mp4"

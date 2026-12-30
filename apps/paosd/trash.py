@@ -22,7 +22,15 @@ KEEP_DAYS = 30
 _ID = re.compile(r"trash_[0-9A-Z]{26}")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # Thứ tự chèn lại khi khôi phục: bảng cha trước. Xóa thì đi ngược lại.
-_TABLES = ("jobs", "processes", "process_transitions", "tasks", "checkpoints", "artifacts")
+_TABLES = (
+    "jobs",
+    "processes",
+    "process_transitions",
+    "tasks",
+    "checkpoints",
+    "artifacts",
+    "approvals",
+)
 Rows = dict[str, list[dict[str, Any]]]
 
 

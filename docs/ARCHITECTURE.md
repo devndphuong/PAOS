@@ -27,6 +27,7 @@ flowchart TD
 | Hàng đợi việc, event, chạy tiếp sau khi tắt | `kernel/process`, `kernel/events`, `apps/paosd/runner.py` | Có |
 | Lịch chạy | `apps/paosd/scheduler.py`, `housekeeping.py` | Có (ADR-0062) |
 | Sao lưu, thùng rác, nhật ký | `apps/paosd/backup.py`, `trash.py`, bảng `audit_log` | Có (ADR-0061) |
+| Duyệt việc, kho bí mật, khám sức khỏe, tự bật | `apps/paosd/approvals.py`, `vault.py`, `checkup.py`, `autostart.py` | Có (ADR-0065, 0066) |
 | Chọn provider, ngân sách, riêng tư | `apps/paosd/router.py` | Có |
 | Media Engine | `providers/local_*` | Có |
 | Content Engine | `agents/*` | Một phần, gắn với video |
@@ -40,6 +41,7 @@ flowchart TD
 1. **Một cơ sở dữ liệu, một hàng đợi, một bộ lập lịch.** Không thêm Redis, PostgreSQL hay hàng đợi thứ hai khi chưa có số liệu cho thấy cần.
 2. **Lập lịch chỉ tạo việc.** Mọi thứ nặng chạy qua `Runner`.
 3. **Xóa luôn qua `Trash`, hành động nhạy cảm luôn qua `insert_audit`.**
-4. **Thiếu engine thì báo lỗi.** Provider `stub.*` chỉ chạy khi `PAOS_STUB_ONLY=1`.
-5. **Tenant (Phase 3):** khóa ghép `(org_id, id)`, bật khóa ngoại, repository bắt buộc nhận `TenantContext`, kiểm thử "A đọc B" là cổng CI.
-6. **Đăng bài (Phase 6):** ghi khóa duy nhất trước khi gọi ra ngoài; mất kết nối thì hỏi lại nền tảng, không gửi lại; chỉ báo đã đăng khi đọc lại được bài.
+4. **Lệnh dài trong provider chạy qua `media_common.run` hoặc `jobs.execute`**, để hủy được.
+5. **Thiếu engine thì báo lỗi.** Provider `stub.*` chỉ chạy khi `PAOS_STUB_ONLY=1`.
+6. **Tenant (Phase 3):** khóa ghép `(org_id, id)`, bật khóa ngoại, repository bắt buộc nhận `TenantContext`, kiểm thử "A đọc B" là cổng CI.
+7. **Đăng bài (Phase 6):** ghi khóa duy nhất trước khi gọi ra ngoài; mất kết nối thì hỏi lại nền tảng, không gửi lại; chỉ báo đã đăng khi đọc lại được bài.

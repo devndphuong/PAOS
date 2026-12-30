@@ -226,7 +226,7 @@ Thử đồ (`image.tryon`) và Quy trình kéo-nối hầu như không được
 5. **Đăng bài theo máy trạng thái riêng:** `draft → approved → scheduled → uploading → processing → published | failed | unknown`.
    Mỗi lần đăng có khóa duy nhất ghi *trước* khi gọi ra ngoài. Mất kết nối giữa chừng thì vào `unknown` và phải **hỏi lại nền tảng**, không gửi lại.
    Chỉ báo "đã đăng" khi có mã bài và đọc lại được bài đó.
-6. **Kho bí mật** mã hóa bằng Windows DPAPI, mỗi tài khoản một mục. Doc 09 cấm đọc kho mật khẩu của hệ điều hành, nên dùng tệp mã hóa riêng của PAOS.
+6. **Kho bí mật** dùng Windows Credential Manager qua `keyring`, mỗi tài khoản một mục (đúng doc 09 §6).
 7. **Lưu trữ:** cơ sở dữ liệu trên SSD nếu đủ chỗ; video, mô hình, cache, bản sao lưu trên HDD; có hạn mức và dọn cache.
 
 **Rủi ro bên ngoài [giả định, kiểm bằng tài liệu chính thức ở Phase 07]:** cả ba nền tảng yêu cầu duyệt ứng dụng cho một số quyền đăng.

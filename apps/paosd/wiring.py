@@ -68,6 +68,7 @@ class Daemon:
                 await task
             except asyncio.CancelledError:
                 pass
+        await self.runner.stop()
         await self.events.publish(
             EventType.KERNEL_SHUTDOWN.value,
             source="paosd",

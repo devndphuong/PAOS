@@ -9,12 +9,13 @@ import glob
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import uuid
 import wave
 from pathlib import Path
+
+from providers import jobs
 
 _WORK_ROOT = Path(tempfile.gettempdir()) / "paos-media"
 _KEEP_SECONDS = 24 * 3600
@@ -85,23 +86,11 @@ def run(
     env: dict[str, str] | None = None,
 ) -> tuple[int, str]:
     """Chạy lệnh đồng bộ (gọi qua asyncio.to_thread). Trả (mã thoát, đuôi stderr)."""
-    flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
     try:
-        proc = subprocess.run(  # noqa: S603 — lệnh do provider tự dựng, không lấy chuỗi từ ngoài
-            cmd,
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            creationflags=flags,
-            check=False,
-        )
+        done = jobs.execute(cmd, cwd=cwd, env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
         return 124, f"quá {timeout:.0f}s"
-    return proc.returncode, (proc.stderr or "")[-1500:]
+    return done.returncode, done.stderr[-1500:]
 
 
 def wav_duration(path: Path) -> float:

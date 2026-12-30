@@ -1,5 +1,5 @@
 // Màn 1 — Processes (doc 10 §8): bảng như Task Manager, làm mới liên tục.
-import { schedulePanel, whenPicker } from "./care.js";
+import { approvalPanel, schedulePanel, whenPicker } from "./care.js";
 import { postJson, api, h, empty, fmtDuration, money, whyNumber, kv, intro, table } from "./lib.js";
 import { mediaPicker, pickedMedia, setPickedMedia } from "./media.js";
 import { showJob, renameJob, deleteJob } from "./jobs.js";
@@ -81,7 +81,7 @@ export async function changed() {
 export async function render(root, ctx) {
   const processes = await api("/v1/processes");
   drawn = signature(processes);
-  const box = h("div", {}, launcher(ctx), await schedulePanel(ctx.refresh));
+  const box = h("div", {}, await approvalPanel(ctx.refresh), launcher(ctx), await schedulePanel(ctx.refresh));
   if (processes.length === 0) { root.replaceChildren(...intro("Công việc", "Mỗi việc bạn giao là một tiến trình (Process) như trong Task Manager."), box, empty("Chưa có việc nào — giao việc đầu tiên ở khung trên.")); return; }
   const pctOf = (p) => (p.state === "SUCCEEDED" ? 100 : Math.round(p.progress));
   const rows = await Promise.all(processes.map(async (p) => h("tr", {},

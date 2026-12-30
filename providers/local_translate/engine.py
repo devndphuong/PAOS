@@ -18,6 +18,7 @@ from typing import Any
 
 import httpx
 
+from providers import jobs
 from providers import media_common as mc
 from providers.ollama import program
 
@@ -89,6 +90,7 @@ class Server:
     def say(self, prompt: str, variant: int, tokens: int = 400) -> str:
         """Một câu trả lời. Ném httpx.HTTPError hoặc RuntimeError nếu máy dịch không chạy."""
         with self._lock:  # mỗi mô hình một việc một lúc
+            jobs.check()
             self._ensure()
             reply = httpx.post(
                 f"{self._url}/completion",

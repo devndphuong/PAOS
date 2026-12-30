@@ -11,5 +11,8 @@ Mục lục. Nội dung đầy đủ và lý do nằm trong [ADR log](15-adr-log
 | Xóa vào thùng rác; sao lưu hằng ngày; không giao bản giả lập; chỉ nhận lệnh từ máy này | 0012, 0061 |
 | Lịch chạy bền và chạy tiếp theo bước | 0062 |
 | Nhiều tổ chức, nhiều thương hiệu, vẫn một máy | 0063 (thay 0011) |
+| Hủy việc dừng cả tiến trình con | 0064 |
+| Bước duyệt là rào chắn, gắn với đúng nội dung | 0065 |
+| Tự bật bằng khóa Run; token trong Credential Manager | 0066 |
 | Mô hình ngôn ngữ không chạy trên GPU bằng Vulkan | 0058 |
 | Hoạt hình, quảng cáo, đọc truyện dựng trên máy | 0042, 0050, 0053 |

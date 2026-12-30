@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://schemas/events/permission.approval.denied.v1.schema.json",
+  "title": "permission.approval.denied payload",
+  "description": "doc 09 §3, ADR-0065 — quyết định cho một yêu cầu duyệt. by: owner hoặc paosd (hết hạn).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["approval_id", "by"],
+  "properties": {
+    "approval_id": { "type": "string" },
+    "by": { "type": "string" }
+  }
+}

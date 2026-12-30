@@ -511,6 +511,68 @@ def _ensure_ollama() -> None:
             click.echo("Đang bật Ollama…")
 
 
+def _spawn_daemon(url: str) -> bool:
+    """Chạy paosd tách rời; True khi nó đã trả lời."""
+    subprocess.Popen(
+        [sys.executable, "-m", "apps.paosd"],
+        creationflags=0x00000008 | 0x00000200 if sys.platform == "win32" else 0,  # DETACHED | GROUP
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+    )
+    for _ in range(40):
+        time.sleep(0.5)
+        if _daemon_alive(url):
+            return True
+    return False
+
+
+def start_in_background() -> None:
+    """Lúc đăng nhập Windows: không cửa sổ, không in gì (scripts/paos_start.pyw)."""
+    url = _default_api_url()
+    if not _daemon_alive(url):
+        _ensure_ollama()
+        _spawn_daemon(url)
+
+
+@cli.command("autostart")
+@click.argument("mode", type=click.Choice(["on", "off", "status"]))
+def autostart_command(mode: str) -> None:
+    """Tự bật PAOS khi đăng nhập Windows."""
+    from apps.paosd import autostart  # noqa: PLC0415
+
+    now = autostart.status() if mode == "status" else autostart.turn(mode == "on")
+    text = "đang bật" if now["on"] else "đang tắt"
+    click.echo(f"Tự bật cùng Windows: {text}" + (" (trỏ sai chỗ, bật lại)" if now["stale"] else ""))
+
+
+@cli.group()
+def approval() -> None:
+    """Việc đang chờ bạn duyệt."""
+
+
+@approval.command("list")
+@click.pass_context
+def approval_list(ctx: click.Context) -> None:
+    """Liệt kê yêu cầu đang chờ."""
+    with _client(ctx) as client:
+        for item in _get(client, "/v1/approvals").json():
+            click.echo(f"{item['approval_id']}  PID {item['pid']} {item['job']}: {item['title']}")
+
+
+@approval.command("decide")
+@click.argument("approval_id")
+@click.option("--approve/--deny", required=True, default=None, help="Đồng ý hoặc từ chối.")
+@click.option("--note", default="", help="Lý do.")
+@click.pass_context
+def approval_decide(ctx: click.Context, approval_id: str, approve: bool, note: str) -> None:
+    """Duyệt hoặc từ chối một yêu cầu."""
+    with _client(ctx) as client:
+        body = {"approved": approve, "note": note}
+        made = _post(client, f"/v1/approvals/{approval_id}", json=body).json()
+    click.echo(f"✓ {'Đã duyệt' if approve else 'Đã từ chối'}: {made['title']}")
+
+
 @cli.command("app")
 @click.option(
     "--browser/--window", default=False, help="Mở trong trình duyệt thường thay vì cửa sổ app."
@@ -525,19 +587,7 @@ def open_app(ctx: click.Context, browser: bool) -> None:
     _ensure_ollama()
     if not _daemon_alive(url):
         click.echo("paosd chưa chạy — đang khởi động…")
-        flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0  # DETACHED | NEW_GROUP
-        subprocess.Popen(
-            [sys.executable, "-m", "apps.paosd"],
-            creationflags=flags,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-        )
-        for _ in range(40):
-            time.sleep(0.5)
-            if _daemon_alive(url):
-                break
-        else:
+        if not _spawn_daemon(url):
             click.echo("✗ paosd không lên được sau 20s — chạy `python -m apps.paosd` để xem lỗi.")
             raise SystemExit(1)
     exe = next((c for c in _BROWSER_CANDIDATES if Path(c).is_file()), None)
@@ -1246,6 +1296,12 @@ def doctor(ctx: click.Context) -> None:
         click.echo(f"✗ /v1/health trả cấu trúc không đúng: {body}")
         raise SystemExit(1)
     click.echo(f"✓ paosd OK tại {api_url}")
+    with _client(ctx) as client:
+        report = _get(client, "/v1/checkup").json()
+    marks = {"ok": "✓", "warn": "⚠", "bad": "✗"}
+    for item in report["items"]:
+        fix = f" → {item['fix']}" if item["fix"] else ""
+        click.echo(f"{marks[item['level']]} {item['name']}: {item['text']}{fix}")
 
 
 @cli.group()
