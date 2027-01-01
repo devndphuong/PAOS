@@ -228,6 +228,7 @@ class AiManager:
             return
         tail = process_id.removeprefix("proc_")
         owner = scope.current()
+        channel = await self._directory.profile()
         project = await self._records.ensure(
             PROJECTS, f"proj_ai_{owner.brand_id}", name="Chiến dịch của AI Manager"
         )
@@ -264,7 +265,7 @@ class AiManager:
                     VARIANTS,
                     f"var_{tail}_{n:02d}_{platform}",
                     content_id=content["content_id"],
-                    **variant(platform, item, aspects, youtube),
+                    **variant(platform, item, aspects, youtube, channel),
                 )
 
     async def _approved_plan(self, process_id: str) -> dict[str, Any] | None:
@@ -447,7 +448,7 @@ class AiManager:
         }
         states, values = allowed[action]
         if content["body"].get("own"):
-            raise ValueError("Video bạn tự đăng, xem ở màn Đăng bài")
+            raise ValueError("Video bạn tự đăng, xem ở màn Tài khoản và hàng đăng")
         if content["state"] not in states:
             now = STATE_NAMES.get(content["state"], content["state"])
             raise ValueError(f"Nội dung này {now} nên không làm được")
@@ -505,12 +506,14 @@ class AiManager:
             await self._records.change(
                 CONTENTS, content_id, **fresh, state="PLANNED", error=None, process_id=None
             )
+            channel = await self._directory.profile()
             for made in await self._records.find(VARIANTS, content_id=content_id):
                 again = variant(
                     made["platform"],
                     {**body, "title": title},
                     _aspects(body),
                     str(body.get("youtube") or ""),
+                    channel,
                 )
                 del again["platform"]
                 await self._records.change(VARIANTS, made["variant_id"], **again)

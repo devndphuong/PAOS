@@ -59,7 +59,7 @@ class Eraser:
             if post["state"] == "WAITING":
                 raise Linked(
                     f"“{content['title']}” đang chờ đăng lên {place(post)}. Hủy bài đó ở màn "
-                    "Đăng bài rồi xóa"
+                    "Tài khoản và hàng đăng rồi xóa"
                 )
             if post["state"] not in _LOOSE:
                 raise Linked(f"“{content['title']}” đã gắn với {place(post)} nên được giữ lại")
@@ -311,7 +311,7 @@ class Eraser:
                 if account["state"] != "ARCHIVED":
                     raise Linked(
                         f"Kênh “{found['name']}” đang nối với {account['handle']}. Ngắt tài khoản "
-                        "ở màn Đăng bài trước"
+                        "ở màn Tài khoản và hàng đăng trước"
                     )
             for post in await self._records.find(PUBLICATIONS, limit=5000):
                 if post["state"] not in _LOOSE:

@@ -48,6 +48,7 @@ from apps.paosd.process_admin import ProcessAdmin
 from apps.paosd.process_routes import register_process_routes
 from apps.paosd.publisher import Publisher
 from apps.paosd.records import Records
+from apps.paosd.results import Results, register_result_routes
 from apps.paosd.review_routes import register_review_routes
 from apps.paosd.runner import Runner
 from apps.paosd.scheduler import Scheduler
@@ -552,7 +553,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         store=store, records=records, auth=auth, directory=directory, http=social.client
     )
     ai_manager.learn_from(insights.weigh)
-    own = OwnVideos(store, records, publisher, workspace_root)
+    own = OwnVideos(store, records, publisher, workspace_root, directory)
     register_social_routes(
         app, auth, publisher, insights, records, workspace=workspace_root, own=own
     )
@@ -569,6 +570,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         root=workspace_root,
     )
     notifier = Notifier(store)
+    register_result_routes(app, Results(records, publisher, ai_manager, directory))
     register_review_routes(app, workspace_root, trash, eraser.project_runs)
     register_erase_routes(app, eraser, trash)
     register_tracking_routes(app, Tracker(store, records, manager, runner, ai_manager), notifier)

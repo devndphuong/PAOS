@@ -6,6 +6,8 @@ const LOG = { CREATED: "Đã nhận việc", QUEUED: "Xếp hàng", PLANNING: "C
 const COLOR = { PLANNED: "info", PRODUCING: "RUNNING", READY: "warn", APPROVED: "ok", SCHEDULED: "ok", PUBLISHING: "RUNNING", PUBLISHED: "ok", NEEDS_ATTENTION: "bad", CANCELLED: "off" };
 const POST = { WAITING: "chờ tới giờ", SENDING: "đang gửi", CHECKING: "đang kiểm bài", SCHEDULED: "nền tảng đã giữ giờ", HANDED: "chờ bạn đăng trong TikTok", PUBLISHED: "đã lên", FAILED: "chưa đăng được", UNSURE: "cần bạn mở xem", CANCELLED: "đã hủy" };
 
+const DONE = new Set(["READY", "APPROVED", "SCHEDULED", "PUBLISHING", "PUBLISHED"]);
+
 const track = (steps) => (steps.length ? h("ol", { class: "track" }, ...steps.map((s) => h("li", { class: s.state }, s.name))) : "");
 
 function buttons(m, { refresh, edit, open }) {
@@ -14,7 +16,9 @@ function buttons(m, { refresh, edit, open }) {
     try { await postJson(`/v1/manager/work/${m.message_id}/${action}`); toast(action === "stop" ? "Đã dừng" : "Chạy tiếp"); await refresh(); } catch (e) { toast(e.message, "err"); }
   };
   const { can } = m.stage, alive = m.videos.filter((v) => v.state !== "CANCELLED").length;
+  const ready = m.videos.filter((v) => v.state === "READY" || v.state === "APPROVED");
   return h("div", { class: "row wrap" },
+    ready.length && !open ? h("a", { class: "btn primary", href: ready.length === 1 ? `#result/${ready[0].content_id}` : `#manager/${m.message_id}` }, ready.length === 1 ? "Xem và đăng video" : `Xem và đăng ${ready.length} video`) : "",
     open ? "" : h("a", { class: "btn", href: `#manager/${m.message_id}` }, "Xem chi tiết"),
     can.stop ? h("button", { class: "btn", onclick: act("stop", alive ? "Dừng việc này? Video đã dựng xong vẫn còn, video đang dựng dở sẽ dựng lại từ đầu khi bạn chạy tiếp." : "Dừng việc này?") }, "Dừng") : "",
     can.resume ? h("button", { class: "btn primary", onclick: act("resume") }, "Chạy tiếp") : "",
@@ -48,7 +52,7 @@ export async function detailPanel(id, tools) {
   const video = (v) => h("div", { class: "where" }, h("div", { class: "row between" }, h("b", {}, v.title), pill(v.state === "PRODUCING" ? `${v.label} ${v.progress}%` : v.label, COLOR[v.state])),
     h("div", { class: "hint tight" }, `Dự kiến ${when(v.planned_at)}`), v.error ? h("p", { class: "bad" }, v.error) : "",
     ...v.posts.map((p) => h("div", {}, `${p.place}: ${POST[p.state]}`, p.url ? [" ", h("a", { href: p.url, target: "_blank", rel: "noopener" }, "mở bài")] : "", p.error ? ` (${p.error})` : "")),
-    h("div", { class: "row wrap" }, v.pid ? h("a", { class: "btn", href: `#projects/${v.pid}` }, "Xem tệp") : "",
+    h("div", { class: "row wrap" }, DONE.has(v.state) ? h("a", { class: "btn primary", href: `#result/${v.content_id}` }, v.state === "READY" ? "Xem, duyệt và đăng" : "Xem video và bài đăng") : "",
       h("button", { class: "btn danger", onclick: () => erase(`/v1/contents/${v.content_id}`, `Xóa video "${v.title}"?`, tools.refresh) }, "Xóa video")));
   return h("div", { class: "panel" }, h("div", { class: "row between" }, h("h3", { class: "tight" }, "Chi tiết việc"), back), ...head(m, true),
     m.expires_at ? h("p", { class: "hint" }, `Kế hoạch chờ bạn duyệt tới ${when(m.expires_at)}, quá giờ thì coi như từ chối.`) : "",

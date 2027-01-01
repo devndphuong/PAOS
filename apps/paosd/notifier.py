@@ -92,7 +92,8 @@ def _content(r: dict[str, Any]) -> Note:
     link = f"manager/{r['message_id']}" if r["message_id"] else "manager"
     subject = f"content:{r['content_id']}:{r['state']}:{r['process_id'] or ''}"
     if r["state"] == "READY":
-        return Note(r["brand_id"], "ask", "Video dựng xong, chờ bạn xem", r["title"], link,
+        return Note(r["brand_id"], "ask", "Video dựng xong, bấm để xem và đăng", r["title"],
+                    f"result/{r['content_id']}",
                     r["content_id"], subject)  # fmt: skip
     return Note(r["brand_id"], "problem", "Video cần bạn xử lý",
                 f"{r['title']}: {r['error'] or 'xem lại'}", link, r["content_id"],

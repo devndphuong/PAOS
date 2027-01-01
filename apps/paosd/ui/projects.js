@@ -47,6 +47,7 @@ async function view(a, list, byId, detail, owner) {
     h("div", {}, h("h3", { class: "tight" }, base(a.path)), h("div", { class: "meta" }, pill(a.type, "info"), ` ${a.mime} · ${shortTime(a.created_at)}${loc?.bytes != null ? ` · ${bytes(loc.bytes)}` : ""}`)),
     h("div", { class: "row" },
       h("a", { class: "btn", href: rawUrl(a.artifact_id), download: base(a.path) }, "⬇ Tải về"),
+      a.type === "video" && h("a", { class: "btn primary", href: `#post/${a.artifact_id}` }, "Đăng video này"),
       h("button", { class: "btn", onclick: async () => { try { await postJson("/v1/open-folder", { target: "artifacts", artifact_id: a.artifact_id }); } catch (e) { toast(e.message, "err"); } } }, "📂 Mở thư mục"),
       (a.mime || "").startsWith("text/") && h("button", { class: "btn", onclick: () => edit(a, cur, ctxRefresh) }, "✎ Sửa nội dung"),
       h("button", { class: "btn danger", onclick: () => erase(`/v1/artifacts/${a.artifact_id}`, `Xóa tệp "${base(a.path)}"?`, ctxRefresh) }, "Xóa tệp"),

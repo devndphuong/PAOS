@@ -117,8 +117,10 @@ class Publisher:
     async def plan(
         self, content_id: str, platforms: list[str], publish_at: datetime | None,
         options: dict[str, Any], youtube: str = "",
+        chosen: list[tuple[str, str]] | None = None,
     ) -> list[dict[str, Any]]:  # fmt: skip
-        """Xếp hàng đăng một nội dung ĐÃ DUYỆT. Người dùng bấm nút này chính là lời đồng ý đăng."""
+        """Xếp hàng đăng một nội dung ĐÃ DUYỆT. Người dùng bấm nút này chính là lời đồng ý đăng.
+        `chosen`: từng cặp (nền tảng, khung) người dùng chọn, thay cho lựa chọn chung `youtube`."""
         scope.require("approve")
         content = await self._records.get(CONTENTS, content_id)
         if content["state"] not in ("APPROVED", "SCHEDULED", "PUBLISHED"):
@@ -134,7 +136,12 @@ class Publisher:
                 raise PublishRefused(f"Kênh này chưa nối tài khoản {NAMES[platform]}")
             if platform not in variants:
                 raise PublishRefused(f"Nội dung này không có bản cho {NAMES[platform]}")
-            for aspect in _shapes(content, variants[platform], youtube):
+            shapes = (
+                [a for p, a in chosen if p == platform]
+                if chosen
+                else _shapes(content, variants[platform], youtube)
+            )
+            for aspect in shapes:
                 path, seconds = await self._file(content, aspect)
                 if platform == "facebook":
                     if aspect != TALL:
@@ -495,6 +502,31 @@ class Publisher:
             state = "PUBLISHED" if "PUBLISHED" in states else "APPROVED"
         if state != content["state"]:
             await self._records.change(CONTENTS, content_id, state=state)
+
+    async def files(self, content: dict[str, Any]) -> dict[str, str]:
+        """Khung hình -> đường xem video của nội dung, chỉ những tệp còn trên đĩa."""
+        own = content["body"].get("files") or {}
+
+        async def _select(conn: aiosqlite.Connection) -> list[tuple[str, str]]:
+            marks = ", ".join("?" for _ in own)
+            cursor = await conn.execute(
+                "SELECT artifact_id, path FROM artifacts WHERE mime = 'video/mp4' AND brand_id = ? "  # noqa: S608 — chỉ ghép dấu hỏi
+                f"AND (process_id = ? OR path IN ({marks})) ORDER BY created_at",
+                (scope.brand_id(), content["process_id"], *own.values()),
+            )
+            return [(r[0], r[1]) for r in await cursor.fetchall()]
+
+        rows = [(f"/v1/artifacts/{key}/raw", name) for key, name in await self._store.read(_select)]
+        for path in own.values():  # video người dùng tải lên: tên tệp chính là mã của nó
+            if Path(path).stem.startswith("own-"):
+                rows.append((f"/v1/own-videos/{Path(path).stem}/raw", path))
+        found = {}
+        for url, name in rows:
+            path = Path(name) if Path(name).is_absolute() else self._root / name
+            if await asyncio.to_thread(path.is_file):
+                shape = next((a for a, p in own.items() if p == name), None)
+                found[shape or (WIDE if path.stem.endswith("-ngang") else TALL)] = url
+        return found
 
     async def _file(self, content: dict[str, Any], aspect: str) -> tuple[Path, float]:
         """Đúng tệp video của bản đã duyệt, theo khung hình."""

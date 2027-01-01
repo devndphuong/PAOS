@@ -202,6 +202,7 @@ _PARAMS = {
 }
 _BODIES: dict[str, Any] = {
     "/v1/contents/{content_id}/publish": {"platforms": ["tiktok"]},
+    "/v1/contents/{content_id}/release": {"targets": []},
     "/v1/processes/{pid}": {"name": "đổi"},
     "/v1/artifacts/{artifact_id}/edited": {"text": "đổi"},
     "/v1/contents/{content_id}": {"title": "đổi"},

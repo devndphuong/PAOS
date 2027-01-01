@@ -4,7 +4,7 @@ import { api, brandNow, empty, erase, h, intro, pill, postJson, table, toast } f
 
 const NAMES = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const STATE = { WAITING: ["chờ tới giờ", "info"], SENDING: ["đang gửi", "RUNNING"], CHECKING: ["đang kiểm bài", "RUNNING"], SCHEDULED: ["nền tảng đã giữ giờ", "ok"], HANDED: ["chờ bạn đăng trong TikTok", "warn"], PUBLISHED: ["đã lên", "ok"], FAILED: ["chưa đăng được", "bad"], UNSURE: ["cần bạn mở xem", "warn"], CANCELLED: ["đã hủy", "info"] };
-const TALL = "9:16", WIDE = "16:9";
+const TALL = "9:16";
 export const placeName = (p) => p.platform !== "youtube" ? NAMES[p.platform] : p.aspect === TALL ? "YouTube Shorts" : "YouTube video ngang";
 const when = (iso) => new Date(iso).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
 let typing = false;
@@ -76,7 +76,7 @@ function account(platform, data, refresh, name) {
 function row(p, refresh) {
   const act = (action, ask) => async () => { if (ask && !confirm(ask)) return; try { await postJson(`/v1/publications/${p.publication_id}/${action}`, {}); refresh(); } catch (e) { toast(e.message, "err"); } };
   const copy = async () => { try { await navigator.clipboard.writeText(p.caption); toast("Đã chép chú thích, mở TikTok và dán vào"); } catch { toast("Trình duyệt không cho chép", "err"); } };
-  return h("tr", {}, h("td", {}, p.title), h("td", {}, placeName(p)), h("td", {}, when(p.publish_at)),
+  return h("tr", {}, h("td", {}, h("a", { class: "why", href: `#result/${p.content_id}` }, p.title)), h("td", {}, placeName(p)), h("td", {}, when(p.publish_at)),
     h("td", {}, pill(...STATE[p.state]), p.error ? h("div", { class: "hint" }, p.error) : "", ""),
     h("td", {}, h("div", { class: "row wrap" }, p.url ? h("a", { class: "btn", href: p.url, target: "_blank", rel: "noopener" }, "Mở bài") : "",
       p.state === "HANDED" ? h("button", { class: "btn", onclick: copy }, "Chép chú thích") : "",
@@ -88,48 +88,10 @@ function row(p, refresh) {
 export async function render(root, ctx) {
   const [data, posts, channels] = await Promise.all([api("/v1/social"), api("/v1/publications"), api("/v1/channels")]);
   const name = channels.find((c) => c.brand_id === brandNow())?.name ?? "";
-  root.replaceChildren(...intro("Đăng bài", "Tài khoản và hàng chờ của kênh đang làm việc. PAOS chỉ báo “đã lên” khi đọc lại được bài trên nền tảng."),
-    h("div", { class: "row", style: "margin-bottom:12px" }, h("a", { class: "btn primary", href: "#post" }, "Đăng video có sẵn")),
+  root.replaceChildren(...intro("Tài khoản và hàng đăng", "Tài khoản và hàng chờ của kênh đang làm việc. PAOS chỉ báo “đã lên” khi đọc lại được bài trên nền tảng."),
+    h("div", { class: "row", style: "margin-bottom:12px" }, h("a", { class: "btn primary", href: "#post" }, "Xem và đăng video")),
     clusters(channels),
     h("div", { class: "panel" }, h("h3", {}, `Tài khoản của “${name}”`), ...Object.keys(NAMES).map((p) => account(p, data, ctx.refresh, name))),
-    h("div", { class: "panel" }, h("h3", {}, "Hàng chờ và bài đã đăng"), posts.length ? table(["Nội dung", "Nơi đăng", "Giờ đăng", "Trạng thái", ""], posts.slice().reverse().map((p) => row(p, ctx.refresh))) : empty("Chưa có bài nào. Duyệt video ở màn AI Manager rồi bấm Đăng.")));
+    h("div", { class: "panel" }, h("h3", {}, "Hàng chờ và bài đã đăng"), posts.length ? table(["Nội dung", "Nơi đăng", "Giờ đăng", "Trạng thái", ""], posts.slice().reverse().map((p) => row(p, ctx.refresh))) : empty("Chưa có bài nào. Xem và đăng video ở màn “Xem & đăng video”.")));
 }
 export const refreshMs = 8000;
-
-/** Chọn đăng YouTube thành Shorts, video ngang hoặc cả hai, trong các khung đã dựng (ADR-0074). */
-export function youtubePick(content) {
-  const own = content.variants.find((v) => v.platform === "youtube");
-  if (!own) return null;
-  const made = content.body.aspects ?? [own.aspect], chosen = content.body.youtube || (own.aspect === WIDE && made.length < 2 ? "video" : made.length < 2 ? "shorts" : "both");
-  const box = (shape, aspect, text) => { const el = h("input", { type: "checkbox", value: shape }); el.checked = made.includes(aspect) && (chosen === "both" || chosen === shape); el.disabled = !made.includes(aspect); return [el, h("label", { class: "row" }, el, h("span", {}, made.includes(aspect) ? text : `${text}: chưa dựng khung này`))]; };
-  const [short, shortRow] = box("shorts", TALL, "Shorts (khung dọc)"), [wide, wideRow] = box("video", WIDE, "Video thường (khung ngang)");
-  return { el: h("fieldset", {}, h("legend", {}, "Đăng lên YouTube dạng nào"), shortRow, wideRow), value: () => short.checked && wide.checked ? "both" : short.checked ? "shorts" : wide.checked ? "video" : "", onlyOne: made.length < 2 };
-}
-
-/** Hộp đăng dưới một nội dung đã duyệt. Bấm nút ở đây chính là lời đồng ý đăng. */
-export function publishBox(content, accounts, refresh) {
-  const live = Object.fromEntries(accounts.filter((a) => a.state === "CONNECTED").map((a) => [a.platform, a.handle]));
-  const places = content.variants.map((v) => v.platform), able = places.filter((p) => live[p]);
-  if (!able.length) return h("a", { class: "btn", href: "#publish" }, "Nối tài khoản để đăng");
-  const picks = able.map((p) => h("input", { type: "checkbox", value: p, checked: true }));
-  const time = h("input", { type: "datetime-local", "aria-label": "Giờ đăng" });
-  const privacy = h("select", { "aria-label": "Ai xem được trên YouTube" }, ...Object.entries({ public: "Công khai", unlisted: "Ai có liên kết", private: "Riêng tư" }).map(([k, v]) => h("option", { value: k }, v)));
-  const kids = h("input", { type: "checkbox" }), synthetic = h("input", { type: "checkbox" });
-  const shape = able.includes("youtube") ? youtubePick(content) : null;
-  const line = (box, text) => h("label", { class: "row" }, box, h("span", {}, text));
-  const go = async () => {
-    const platforms = picks.filter((b) => b.checked).map((b) => b.value);
-    if (!platforms.length) return;
-    const youtube = platforms.includes("youtube") ? shape.value() : "";
-    if (platforms.includes("youtube") && !youtube) { toast("Chọn Shorts, video ngang hoặc cả hai", "err"); return; }
-    const where = platforms.map((p) => `${p === "youtube" ? { both: "YouTube Shorts và video ngang", shorts: "YouTube Shorts", video: "YouTube video ngang" }[youtube] : NAMES[p]} (${live[p]})`).join(", "), at = time.value ? when(time.value) : "ngay bây giờ";
-    if (!confirm(`Đăng "${content.title}" lên ${where}, ${at}?`)) return;
-    try {
-      await postJson(`/v1/contents/${content.content_id}/publish`, { platforms, youtube, publish_at: time.value ? new Date(time.value).toISOString() : null, options: { privacy: privacy.value, made_for_kids: kids.checked, synthetic: synthetic.checked } });
-      toast("Đã xếp hàng. Theo dõi ở màn Đăng bài"); refresh();
-    } catch (e) { toast(e.message, "err"); }
-  };
-  return h("details", {}, h("summary", { class: "btn primary" }, "Đăng"), ...picks.map((b) => line(b, `${NAMES[b.value]}: ${live[b.value]}${b.value === "tiktok" ? " (gửi bản nháp)" : ""}`)), shape ? shape.el : "",
-    h("div", { class: "field" }, h("label", {}, "Giờ đăng, để trống là đăng ngay"), time), able.includes("youtube") ? h("div", { class: "field" }, h("label", {}, "YouTube: ai xem được"), privacy) : "",
-    able.includes("youtube") ? line(kids, "Nội dung dành cho trẻ em") : "", able.includes("youtube") ? line(synthetic, "Có hình hoặc tiếng AI trông như thật") : "", h("button", { class: "btn primary", onclick: go }, "Đăng hoặc hẹn giờ"));
-}

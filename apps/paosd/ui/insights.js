@@ -20,6 +20,6 @@ export async function render(root) {
     h("div", { class: "panel" }, h("h3", {}, "Từng bài"), d.posts.length ? table(["Bài", "Xem", "Thích", "Bình luận", "Chia sẻ", "Xem được", "Đánh giá"], d.posts.map((p) => h("tr", {},
       h("td", {}, p.url ? h("a", { href: p.url, target: "_blank", rel: "noopener" }, p.title) : p.title, h("div", { class: "hint" }, [p.platform, p.format, when(p.published)].filter(Boolean).join(" · "))),
       ...[p.views, p.likes, p.comments, p.shares].map((v) => h("td", {}, n(v))), h("td", {}, p.watched == null ? "—" : `${n(p.watched)}%`),
-      h("td", {}, pill(...MARK[p.mark]), h("div", { class: "hint" }, p.why), p.note ? h("div", { class: "hint" }, p.note) : "")))) : empty("Chưa có bài nào lên. Nối tài khoản ở màn Đăng bài trước.")));
+      h("td", {}, pill(...MARK[p.mark]), h("div", { class: "hint" }, p.why), p.note ? h("div", { class: "hint" }, p.note) : "")))) : empty("Chưa có bài nào lên. Nối tài khoản ở màn Tài khoản và hàng đăng trước.")));
 }
 export const refreshMs = 60000;

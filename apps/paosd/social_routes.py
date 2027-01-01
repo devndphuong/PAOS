@@ -63,6 +63,7 @@ class OwnPost(_Body):
     description: str = Field(default="", max_length=6000)
     tags: list[str] = Field(default_factory=list, max_length=30)
     each: dict[Name, Words] = Field(default_factory=dict)  # viết riêng cho từng nơi
+    tiktok: Literal["", "9:16", "16:9"] = ""  # có cả hai bản thì gửi TikTok bản nào
     publish_at: datetime | None = None
     options: Options = Field(default_factory=Options)
 
@@ -78,7 +79,7 @@ def _refused(exc: Exception) -> HTTPException:
     return HTTPException(status_code=409, detail=str(exc))
 
 
-def _when(at: datetime | None) -> datetime | None:
+def when_of(at: datetime | None) -> datetime | None:
     """Giờ người dùng chọn, hiểu theo múi giờ của máy. Giờ đã qua thì từ chối."""
     if at is None:
         return None
@@ -136,6 +137,13 @@ def _own_videos(app: FastAPI, own: OwnVideos) -> None:
         except VideoRefused as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/v1/own-videos/{video_id}/words")
+    async def words(video_id: str) -> dict[str, Any]:
+        try:
+            return await own.words(video_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Không có video này") from exc
+
     @app.get("/v1/own-videos/{video_id}/raw")
     async def raw(video_id: str) -> FileResponse:
         try:
@@ -145,12 +153,12 @@ def _own_videos(app: FastAPI, own: OwnVideos) -> None:
 
     @app.post("/v1/own-posts")
     async def post(body: OwnPost) -> list[dict[str, Any]]:
-        when = _when(body.publish_at)
+        when = when_of(body.publish_at)
         words = body.model_dump(include={"title", "description", "tags", "each"})
         try:
             return await own.post(
                 body.videos, list(dict.fromkeys(body.targets)), words, when,
-                body.options.model_dump(),
+                body.options.model_dump(), body.tiktok,
             )  # fmt: skip
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Không có video này") from exc
@@ -247,7 +255,7 @@ def _posts(app: FastAPI, publisher: Publisher, insights: Insights, records: Reco
 
     @app.post("/v1/contents/{content_id}/publish")
     async def publish(content_id: str, body: Order) -> list[dict[str, Any]]:
-        when = _when(body.publish_at)
+        when = when_of(body.publish_at)
         names = list(dict.fromkeys(body.platforms))
         try:
             return await publisher.plan(

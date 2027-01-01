@@ -1465,3 +1465,16 @@ dựng được khung dọc. Chủ sở hữu muốn tự chọn một hoặc c�
 **Giới hạn.** Mục KỊCH BẢN và HÌNH ẢNH chưa điều khiển từng cảnh: mạch video cố định và kế hoạch nói rõ mạch đó. Mẫu câu chỉ có tiếng Nhật. Mỗi video tối đa 6 câu.
 
 **Đã loại.** Để mô hình trên máy hiểu đề bài: chậm trên máy này và hay đọc sai số lượng, ngày giờ. Để nó viết câu Nhật: chưa đủ tin để đem dạy (ADR-0069).
+
+## ADR-0078 — Một màn để xem, duyệt, chọn bản và đăng; tự viết thông tin bài đăng (2027-01-02)
+
+**Bối cảnh.** Dựng xong, chủ kênh phải xem video ở Sản phẩm, duyệt ở AI Manager, chọn khung YouTube trong hộp nhỏ, rồi sang Đăng bài. Video có bản dọc và bản ngang nhưng không thấy nơi nào nhận bản nào. Chú thích chỉ là danh sách ý.
+
+**Quyết định.**
+1. Màn `#result/<nội dung>`: xem cả hai bản, xác nhận đã xem, chọn nơi đăng kèm bản cho từng nơi, sửa thông tin, chọn giờ, bấm một nút. Mọi lối vào (thông báo, AI Manager, Việc đã giao, Sản phẩm, hàng đăng) đều dẫn về đây; các nút duyệt, đăng rời rạc ở AI Manager bị bỏ.
+2. Bốn nơi: Shorts (dọc), YouTube video thường (ngang), Facebook Reels (dọc), TikTok (dọc hoặc ngang). Nơi chưa nhận được thì nói lý do. Thiếu một bản thì có nút dựng thêm.
+3. `release` duyệt và xếp hàng trong một lệnh: một nơi không đăng được thì không nơi nào đăng và video trở lại chờ xem. Nơi không chọn thì chế độ tự đăng cũng không đăng thêm.
+4. `post_words.py` viết tiêu đề, mô tả, hashtag riêng cho từng nơi bằng cách sắp xếp lại kịch bản đã duyệt và hồ sơ kênh, không hỏi mô hình nên không thể nói sai so với video. Video dựng ở màn khác thì đọc lại đơn đặt hàng của nó. Lời bạn đã sửa luôn được giữ.
+5. Tiêu chí duyệt gộp thành một ô xác nhận, danh sách vẫn hiện đủ.
+
+**Giới hạn.** Facebook chưa đăng được bản ngang. Video tải từ ngoài vào thì PAOS không biết nội dung nên không tự viết được. YouTube Shorts và video thường dùng chung tiêu đề, mô tả.

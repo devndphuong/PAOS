@@ -19,10 +19,11 @@ from typing import Any
 
 import aiosqlite
 
+from apps.paosd import post_words
 from apps.paosd.production import TALL, WIDE
 from apps.paosd.publisher import NAMES, Publisher, PublishRefused
 from apps.paosd.records import CAMPAIGNS, CONTENTS, PROJECTS, VARIANTS, Records
-from apps.paosd.tenancy import brand_dir
+from apps.paosd.tenancy import Directory, brand_dir
 from kernel import clock, ids, scope
 from kernel.state.db import StateStore
 from providers import jobs
@@ -79,10 +80,11 @@ def places(info: dict[str, Any]) -> dict[str, str]:
 
 class OwnVideos:
     def __init__(
-        self, store: StateStore, records: Records, publisher: Publisher, root: Path
-    ) -> None:
+        self, store: StateStore, records: Records, publisher: Publisher, root: Path,
+        directory: Directory,
+    ) -> None:  # fmt: skip
         self._store, self._records, self._publisher = store, records, publisher
-        self._root = root
+        self._root, self._directory = root, directory
 
     @property
     def folder(self) -> Path:
@@ -143,18 +145,28 @@ class OwnVideos:
 
         async def _select(conn: aiosqlite.Connection) -> list[Any]:
             cursor = await conn.execute(
-                "SELECT a.artifact_id, a.created_at, p.name, a.path FROM artifacts a "
-                "JOIN processes p USING (process_id) WHERE a.brand_id = ? "
+                "SELECT a.artifact_id, a.created_at, p.name, a.path, a.process_id, c.content_id "
+                "FROM artifacts a JOIN processes p USING (process_id) "
+                "LEFT JOIN contents c ON c.process_id = a.process_id WHERE a.brand_id = ? "
                 "AND a.mime = 'video/mp4' ORDER BY a.created_at DESC LIMIT 60",
                 (scope.brand_id(),),
             )
             return list(await cursor.fetchall())
 
         made = []
-        for key, at, name, path in await self._store.read(_select):
+        for key, at, name, path, run, content in await self._store.read(_select):
             if self._real(path).is_file():
                 wide = " (ngang)" if Path(path).stem.endswith("-ngang") else ""
-                made.append({"id": key, "name": f"{name or 'Video'}{wide}", "at": at, "made": True})
+                made.append(
+                    {
+                        "id": key,
+                        "name": f"{name or 'Video'}{wide}",
+                        "at": at,
+                        "made": True,
+                        "run": run,
+                        "content_id": content,
+                    }
+                )
         return [*sorted(mine, key=lambda x: str(x["at"]), reverse=True), *made]
 
     def _real(self, path: str) -> Path:
@@ -185,12 +197,51 @@ class OwnVideos:
         path = await self.path_of(key)
         return {"id": key, **(info := await asyncio.to_thread(probe, path)), "places": places(info)}
 
+    async def words(self, key: str) -> dict[str, Any]:
+        """Thông tin bài đăng tự viết từ nội dung đã dùng để dựng video này. Video tải từ ngoài vào
+        thì PAOS không biết bên trong nói gì, nên để bạn tự điền."""
+        await self.path_of(key)
+
+        async def _select(conn: aiosqlite.Connection) -> tuple[Any, list[str]]:
+            cursor = await conn.execute(
+                "SELECT p.name, j.spec_json FROM artifacts a JOIN processes p USING (process_id) "
+                "JOIN jobs j USING (job_id) WHERE a.artifact_id = ? AND a.brand_id = ?",
+                (key, scope.brand_id()),
+            )
+            order = await cursor.fetchone()
+            cursor = await conn.execute(
+                "SELECT t.value, COUNT(*) FROM contents c, json_each(c.body_json, '$.tags') t "
+                "WHERE c.brand_id = ? GROUP BY t.value ORDER BY COUNT(*) DESC LIMIT 3",
+                (scope.brand_id(),),
+            )
+            return order, [str(r[0]) for r in await cursor.fetchall()]
+
+        order, usual = await self._store.read(_select)
+        if order is None:
+            return {"known": False}
+        item = post_words.from_order(str(order[0] or ""), json.loads(order[1] or "{}"), usual)
+        if not item["title"]:
+            return {"known": False}
+        channel = await self._directory.profile()
+        made = {p: post_words.compose(p, item, channel) for p in post_words.NAMES}
+        return {
+            "known": True,
+            "title": made["youtube"]["title"],
+            "description": made["youtube"]["text"],
+            "tags": made["youtube"]["tags"],
+            "each": {
+                p: {"title": made[p]["title"], "description": made[p]["text"]}
+                for p in ("facebook", "tiktok")
+            },
+        }
+
     # --- đăng ------------------------------------------------------------------------------
     async def post(
         self, videos: list[str], targets: list[str], words: dict[str, Any],
-        publish_at: datetime | None, options: dict[str, Any],
+        publish_at: datetime | None, options: dict[str, Any], tiktok: str = "",
     ) -> list[dict[str, Any]]:  # fmt: skip
-        """Bấm nút này chính là lời đồng ý đăng. Kiểm hết rồi mới xếp hàng, không đăng một nửa."""
+        """Bấm nút này chính là lời đồng ý đăng. Kiểm hết rồi mới xếp hàng, không đăng một nửa.
+        `tiktok`: khung muốn gửi cho TikTok khi có cả hai bản."""
         scope.require("approve")
         files, allowed = await self._sort(videos)
         for target in targets:
@@ -200,15 +251,26 @@ class OwnVideos:
         youtube = "both" if len(shapes) > 1 else next(iter(shapes), "")
         platforms = list(dict.fromkeys("youtube" if t in shapes else t for t in targets))
         texts = {p: self._words(p, words) for p in platforms}
+        if tiktok and tiktok not in files:
+            raise PublishRefused("Chưa chọn bản video đó cho TikTok")
+        pairs = {
+            "youtube": [a for t, a in (("shorts", TALL), ("video", WIDE)) if t in shapes],
+            "facebook": [TALL],
+            "tiktok": [tiktok or (TALL if TALL in files else WIDE)],
+        }
+        pairs = {p: pairs[p] for p in platforms}
         content = await self._content(words["title"], files, youtube, publish_at)
         for platform in platforms:
-            wide = youtube == "video" if platform == "youtube" else TALL not in files
+            shape = pairs[platform][-1]
             await self._records.add(
                 VARIANTS, content_id=content, platform=platform, **texts[platform],
-                aspect=WIDE if wide else TALL,
+                aspect=shape,
             )  # fmt: skip
         try:
-            return await self._publisher.plan(content, platforms, publish_at, options, youtube)
+            chosen = [(p, a) for p, shapes in pairs.items() for a in shapes]
+            return await self._publisher.plan(
+                content, platforms, publish_at, options, chosen=chosen
+            )
         except PublishRefused:
             await self._records.change(CONTENTS, content, state="CANCELLED")
             raise

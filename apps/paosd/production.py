@@ -6,15 +6,10 @@ from __future__ import annotations
 
 from typing import Any
 
-# Giới hạn độ dài thận trọng; Phase 6 kiểm lại với tài liệu chính thức trước khi đăng.
-_CAPTION = {"tiktok": 2000, "facebook": 5000, "youtube": 4500}
-_TITLE = {"tiktok": 90, "facebook": 120, "youtube": 100}
+from apps.paosd import post_words
+
 TALL, WIDE = "9:16", "16:9"
 _YOUTUBE = {"both": [TALL, WIDE], "shorts": [TALL], "video": [WIDE]}
-
-
-def _short(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0] + "…"
 
 
 def shapes_of(platform: str, youtube: str, aspects: list[str]) -> list[str]:
@@ -30,15 +25,25 @@ def aspects_for(platforms: list[str], shapes: list[str], youtube: str = "both") 
 
 
 def variant(
-    platform: str, item: dict[str, Any], aspects: list[str], youtube: str = "both"
+    platform: str,
+    item: dict[str, Any],
+    aspects: list[str],
+    youtube: str = "both",
+    channel: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    tags = [f"#{t}" for t in item["tags"]]
-    body = "\n".join([item["hook"], "", *(f"• {p}" for p in item["points"]), "", item["cta"]])
-    room = _CAPTION[platform] - len(" ".join(tags)) - 2
+    made = post_words.compose(platform, item, channel or {})
     return {
         "platform": platform,
-        "title": _short(item["title"], _TITLE[platform]),
-        "caption": f"{_short(body, room)}\n\n{' '.join(tags)}".strip(),
-        "hashtags": tags,
+        "title": made["title"],
+        "caption": post_words.caption(platform, made),
+        "hashtags": [f"#{t}" for t in made["tags"]],
         "aspect": shapes_of(platform, youtube, aspects)[-1],
     }
+
+
+def old_caption(item: dict[str, Any]) -> str:
+    """Chú thích máy viết trước ADR-0078. Còn y nguyên nghĩa là bạn chưa sửa, viết lại được."""
+    tags = [f"#{t}" for t in item.get("tags") or []]
+    points = [f"• {p}" for p in item.get("points") or []]
+    body = "\n".join([item.get("hook") or "", "", *points, "", item.get("cta") or ""])
+    return f"{body}\n\n{' '.join(tags)}".strip()

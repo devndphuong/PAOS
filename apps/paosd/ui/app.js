@@ -22,10 +22,11 @@ import * as lessons from "./lessons.js";
 import * as publish from "./publish.js";
 import * as insights from "./insights.js";
 import * as post from "./post.js";
+import * as result from "./result.js";
 import * as manager from "./manager.js";
 import { mountBell } from "./notify.js";
 
-const SCREENS = { manager, channels, post, publish, insights, lessons, brands, create, toon, read, review, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
+const SCREENS = { manager, channels, post, result, publish, insights, lessons, brands, create, toon, read, review, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
 const root = document.getElementById("view");
 const statusEl = document.getElementById("status");
 let timer = null;
@@ -46,8 +47,9 @@ async function show(auto = false) {
     return;
   }
   for (const a of document.querySelectorAll("#nav a")) {
-    a.classList.toggle("active", a.dataset.screen === name);
-    if (a.dataset.screen === name && a.closest("details")) a.closest("details").open = true;
+    const mine = a.dataset.screen === (name === "result" ? "post" : name);
+    a.classList.toggle("active", mine);
+    if (mine && a.closest("details")) a.closest("details").open = true;
   }
   const mine = ++generation;
   const ctx = { arg, refresh: () => show() };

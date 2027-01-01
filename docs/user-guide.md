@@ -110,7 +110,7 @@ flowchart LR
 
 Gõ yêu cầu bằng tiếng Việt, ví dụ "Làm 5 video TikTok về cà phê phin, từ ngày mai lúc 9 giờ". Khoảng một phút mỗi ý sau, kế hoạch hiện ở
 khung "Chờ bạn duyệt". Bấm Duyệt thì PAOS dựng từng video; bảng bên dưới cho xem video, chép chú thích, duyệt, dựng lại hoặc bỏ. Gõ "tình hình tới
-đâu" để nghe báo cáo. Video đã duyệt thì bấm *Đăng* (xem mục Đăng bài).
+đâu" để nghe báo cáo. Video dựng xong thì bấm *Xem, duyệt và đăng*.
 
 ```mermaid
 flowchart LR
@@ -181,7 +181,7 @@ flowchart LR
   K -->|chưa| C[Đợi, kiểm tiếp]
 ```
 
-- Màn **Đăng bài** có sẵn từng bước nối YouTube, Facebook, TikTok. Bạn đăng nhập trên trang của họ; PAOS không thấy mật khẩu.
+- Màn **Tài khoản & hàng đăng** có sẵn từng bước nối YouTube, Facebook, TikTok. Bạn đăng nhập trên trang của họ; PAOS không thấy mật khẩu.
 - **Mỗi kênh một bộ tài khoản.** Một tài khoản không nối được vào hai kênh.
 - **Hẹn giờ:** YouTube và Facebook giữ giờ hộ nên máy tắt vẫn lên. TikTok thì máy phải bật.
 - **TikTok:** PAOS gửi bản nháp vào Hộp thư. Bạn mở TikTok, dán chú thích rồi bấm đăng.
@@ -219,18 +219,33 @@ flowchart LR
 **Chuông Thông báo** ở góc trái gom mọi kênh của bạn: việc chờ duyệt, video xong, việc lỗi, bài đã lên hoặc hỏng, tài khoản
 cần nối lại. Bấm vào là mở đúng chỗ, kể cả ở kênh khác. Chọn *Tự xóa* sau 1, 3, 7, 30 ngày hoặc không tự xóa.
 
+### Xem và đăng video vừa dựng (ADR-0078)
+
+Dựng xong, bấm vào thông báo, hoặc mở **Xem & đăng video** rồi bấm *Xem và đăng*. Một màn có đủ:
+
+1. Xem cả bản dọc và bản ngang, tải về được.
+2. Tích *Tôi đã xem video*.
+3. Chọn nơi đăng. Shorts và Facebook dùng bản dọc, YouTube video thường dùng bản ngang, TikTok chọn bản nào cũng được.
+4. Tiêu đề, mô tả, hashtag đã viết sẵn theo nội dung video, riêng cho từng nơi. Sửa được, hoặc bấm *Viết lại tự động*.
+5. Để trống giờ là đăng ngay. Bấm *Duyệt và đăng*, hoặc *Chỉ duyệt, đăng sau*.
+
+```mermaid
+flowchart LR
+  D[Dựng xong] --> N[Thông báo] --> X[Xem hai bản] --> C[Chọn nơi và bản] --> T[Thông tin viết sẵn] --> P[Duyệt và đăng]
+```
+
 ### Đăng video có sẵn (ADR-0075)
 
 1. Chọn đúng kênh ở góc trên bên trái, mở màn *Đăng video*.
 2. Chọn một video, hoặc hai bản của cùng nội dung: một dọc, một ngang.
 3. Điền tiêu đề, mô tả, hashtag. Muốn mỗi nơi một lời khác thì mở *Viết riêng cho từng nơi*.
 4. Tích nơi đăng. Nơi nào không nhận video này thì PAOS ghi rõ vì sao.
-5. Để trống giờ là đăng ngay. Theo dõi kết quả ở màn *Đăng bài*.
+5. Để trống giờ là đăng ngay. Theo dõi kết quả ở màn *Tài khoản & hàng đăng*.
 
 ### Tự động đăng và đánh giá (ADR-0073)
 
 - **Cụm kênh:** mỗi kênh trong PAOS là một cụm gồm một tài khoản YouTube, một Trang Facebook và một tài khoản TikTok. Một nội dung làm ra được đăng lên cả
-  cụm. Màn *Đăng bài* hiện mọi cụm một lúc; mã ứng dụng khai một lần, tài khoản thì nối riêng từng cụm.
+  cụm. Màn *Tài khoản & hàng đăng* hiện mọi cụm một lúc; mã ứng dụng khai một lần, tài khoản thì nối riêng từng cụm.
 - **Tự động đăng:** ở *Kênh của tôi*, mục *Đăng bài*, chọn một mức: bấm từng bài; duyệt video xong tự lên lịch; duyệt kế hoạch là dựng và đăng luôn.
   Mức này chỉ áp dụng cho kế hoạch duyệt từ lúc đó trở đi, và được ghi rõ trong bản kế hoạch.
 - **YouTube, Shorts hay video ngang:** lúc bấm *Kiểm và duyệt* và trong hộp *Đăng*, tích Shorts, video thường, hoặc cả hai. Đặt sẵn cho kênh ở *Kênh của
