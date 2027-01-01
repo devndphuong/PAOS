@@ -111,13 +111,15 @@ class YouTube:
 
     async def stats(self, ticket: dict[str, Any], evidence: dict[str, Any]) -> Stats:
         reply = await call(
-            self._http, "GET", f"{API}/videos", params={"part": "statistics", "id": ticket["id"]},
-            headers=self._head,
+            self._http, "GET", f"{API}/videos", params={"part": "statistics,status",
+            "id": ticket["id"]}, headers=self._head,
         )  # fmt: skip
         self._check(reply)
         items = body(reply).get("items") or []
         if not items:
             return Stats(note="YouTube không còn video này")
+        if (items[0].get("status") or {}).get("privacyStatus") != "public":
+            return Stats(note="Video chưa công khai nên không tính vào đánh giá")
         found = items[0].get("statistics") or {}
         shares, watched, note = await self._watched(str(ticket["id"]))
         return Stats(

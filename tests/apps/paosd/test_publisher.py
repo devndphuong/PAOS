@@ -478,3 +478,21 @@ async def test_downloaded_google_file_is_used_with_one_press(
         url = (await web.post("/v1/social/youtube/connect")).json()["url"]
     assert "client_id=ma-app" in url
     assert "KHOA-BI-MAT" not in url
+
+
+async def test_private_posts_never_drag_the_channel_down(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await world.connect()
+    content = await world.content()
+    order = {"platforms": ["youtube"], "options": {"privacy": "private"}}
+    async with world.web() as web:
+        assert (await web.post(f"/v1/contents/{content}/publish", json=order)).status_code == 200
+    await world.publisher.beat()
+    now = clock.now() + timedelta(hours=26)
+    monkeypatch.setattr(clock, "now", lambda: now)
+    insights = world.daemon.app.state.insights
+    await insights.beat()
+    with scope.use(scope.DEFAULT):
+        assert await Records(world.daemon.store).find(METRICS) == []
+        assert "chưa công khai" in (await insights.report())["posts"][0]["note"]

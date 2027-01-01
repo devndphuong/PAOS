@@ -9,7 +9,7 @@ Cập nhật 2027-01-01. Đọc tệp này trước khi bắt đầu một phiê
 | 3. Nhiều khách hàng, nhiều thương hiệu | Xong |
 | 4. AI Manager trung tâm | Xong |
 | 5. Nội dung và media | Xong, trừ ba mục chờ chủ sở hữu quyết |
-| 6. Đăng bài | **Đang làm**: mã xong, chờ nối tài khoản thật |
+| 6. Đăng bài | **Đang làm**: YouTube đã đăng thật (riêng tư) 2027-01-01; Facebook, TikTok chưa nối |
 | 7. Số liệu, đánh giá | Mã xong, chờ bài thật để có số liệu |
 | 8. Tối ưu | Một phần: chọn định dạng theo kết quả |
 
@@ -70,7 +70,8 @@ bài giảng dài, mẹo nhớ từ) và bốn định dạng làm ở màn riê
 - [x] Hàng chờ đăng bền, không đăng trùng, đọc lại mới báo đã lên (ADR-0072)
 - [x] YouTube, Facebook Reels, TikTok (bản nháp); hẹn giờ; nối lại khi token hỏng
 - [x] Màn Đăng bài; nút Đăng ở nội dung đã duyệt
-- [ ] Nối tài khoản thật và đăng thử một bài ở chế độ riêng tư: cần chủ sở hữu tạo ứng dụng và đăng nhập
+- [x] YouTube: nối thật bằng app Personal, đăng thử một bài riêng tư, đọc lại được từ YouTube (2027-01-01)
+- [ ] Facebook, TikTok: nối thật và đăng thử
 - [ ] Ảnh bìa riêng cho YouTube; đăng bộ ảnh
 
 - [x] Tự động đăng ba mức theo kênh (ADR-0073)
