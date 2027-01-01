@@ -371,3 +371,11 @@ def test_total_is_not_lost_to_the_daily_pace(text: str, count: int, per_day: int
     """Lỗi thật ngày 2027-01-01: "7 video, mỗi ngày 1 video" chỉ ra một video."""
     ask = understand(text, _NOW)
     assert (ask.count, ask.per_day) == (count, per_day)
+
+
+def test_place_names_keep_their_capitals_in_captions() -> None:
+    """Lỗi thật ngày 2027-01-01: chú thích công khai suýt ghi "Lên taxi nhật"."""
+    assert bank.sentence("LÊN TAXI NHẬT ĐỪNG NÓI THẾ!") == "Lên taxi Nhật đừng nói thế!"
+    assert bank.sentence("HỌC Ở NHẬT BẢN, CHỦ NHẬT SINH NHẬT") == (
+        "Học ở Nhật Bản, chủ nhật sinh nhật"
+    )

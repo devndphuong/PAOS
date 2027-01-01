@@ -18,6 +18,17 @@ _UNSURE = {"日本": "にほん", "辛い": "からい"}
 _STOPS = re.compile(r"(?<=[.!?])\s+")
 
 
+# Tên riêng phải giữ chữ hoa khi dòng chữ to trên hình thành câu chú thích.
+_PLACES = re.compile(
+    r"(?<!chủ )(?<!sinh )(?<!cập )\bnhật\b(?: bản)?|\bviệt nam\b|\b(?:tokyo|osaka|kyoto)\b"
+)
+
+
+def sentence(loud: str) -> str:
+    """CHỮ TO TRÊN HÌNH thành câu thường, không làm mất chữ hoa của tên riêng."""
+    return _PLACES.sub(lambda m: m.group(0).title(), loud.capitalize())
+
+
 @functools.lru_cache(maxsize=1)
 def _bank() -> tuple[dict[str, Any], ...]:
     return tuple(yaml.safe_load(_PATH.read_text(encoding="utf-8")))
@@ -95,7 +106,7 @@ def outline(lesson: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "title": lesson["title"],
-        "hook": " ".join(lesson["hook"]).capitalize(),
+        "hook": sentence(" ".join(lesson["hook"])),
         "points": [
             f"❌ {pair('wrong')}",
             f"✅ {pair('right')}",
