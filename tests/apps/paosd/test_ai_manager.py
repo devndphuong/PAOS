@@ -452,6 +452,19 @@ async def test_content_made_before_formats_can_be_made_again(world: _World) -> N
     assert spec["aspects"] == ["9:16"]
 
 
+async def test_old_content_can_be_edited(world: _World) -> None:
+    async with world.web() as web:
+        await _decide(web, await _planned(web, "Làm 1 video tiktok cà phê từ mai"))
+        [c] = await _poll(lambda: web.get("/v1/contents"), lambda c: _states(c) == ["READY"])
+        old = {k: c["body"][k] for k in ("hook", "points", "cta", "tags")} | {"aspect": "9:16"}
+        with scope.use(scope.DEFAULT):
+            await Records(world.daemon.store).change(CONTENTS, c["content_id"], body=old)
+        url = f"/v1/contents/{c['content_id']}/edit"
+        assert (await web.post(url, json={"hook": "Câu mới"})).is_success
+        await _poll(lambda: web.get("/v1/contents"), lambda c: _states(c) == ["READY"])
+        assert world.studio.made[-1]["aspects"] == ["9:16"]
+
+
 async def test_editing_rebuilds_with_the_new_words_and_captions(world: _World) -> None:
     async with world.web() as web:
         await _decide(web, await _planned(web, "Làm 1 video tiktok và youtube cà phê từ mai"))

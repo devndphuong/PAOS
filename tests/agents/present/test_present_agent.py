@@ -31,6 +31,8 @@ class _Ctx:
 
     async def call(self, ref: str, payload: dict[str, Any]) -> dict[str, Any]:
         self.calls[ref] = payload
+        if ref == "text.generate@1":
+            return {"text": '{"pictures": ["a pot", "a sink", "a plug", "a table"]}'}
         if ref == "audio.narrate@1":
             path = "a.wav" if self.speaks else ""
             return {"scenes": [{"id": s["id"], "path": path} for s in payload["scenes"]]}
@@ -79,6 +81,13 @@ async def test_own_photos_replace_drawings(tmp_path: Path) -> None:
     assert "image.illustrate@1" not in ctx.calls
     used = ctx.calls["video.present@1"]["pictures"]
     assert used == {"hook": "a.jpg", "p1": "b.png", "p2": "a.jpg", "p3": "b.png"}
+
+
+async def test_older_content_still_gets_one_picture_per_scene(tmp_path: Path) -> None:
+    ctx = _Ctx(tmp_path)
+    await _run(ctx, item={**_ITEM, "pictures": None})
+    prompts = [s["prompt"] for s in ctx.calls["image.illustrate@1"]["shots"]]
+    assert len(set(prompts)) == 4
 
 
 async def test_missing_pictures_are_told_and_missing_voice_stops(tmp_path: Path) -> None:

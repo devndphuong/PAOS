@@ -119,8 +119,8 @@ export async function render(root, ctx) {
   formats = Object.fromEntries(library.formats.map((f) => [f.id, f.name]));
   const bare = brand && !(brand.profile.niche && brand.profile.audience);
   root.replaceChildren(...intro("AI Manager", `Giao việc bằng lời cho kênh ${brand?.name ?? ""}. AI viết kế hoạch, bạn duyệt, rồi PAOS dựng từng video. Chưa tự đăng lên mạng xã hội.`),
-    asks ?? "",
     editing && contents.some((c) => c.content_id === editing) ? editor(contents.find((c) => c.content_id === editing)) : "",
+    asks ?? "",
     composer(Boolean(gpt.signed_in && brand?.cloud_ai)),
     bare ? h("div", { class: "note" }, "Kênh này chưa có lĩnh vực hoặc khán giả, nên AI Manager chưa nhận việc. Điền ở màn ", h("a", { href: "#channels" }, "Kênh của tôi"), ".") : "",
     messages.length ? h("div", { class: "panel" }, h("h3", {}, "Trao đổi gần đây"), ...messages.slice(0, 5).map(reply)) : "",

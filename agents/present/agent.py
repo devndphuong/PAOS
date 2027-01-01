@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from agents.strategist import ideas
 from sdk.agent import (
     AgentContext,
     AgentError,
@@ -140,6 +141,8 @@ class PresentAgent:
             return {place: given[n % len(given)] for n, place in enumerate(places)}
         _, brush, style = STYLES.get(str(look.get("art") or ""), STYLES["photo"])
         wanted, redo = item.get("pictures") or [], item.get("redo") or {}
+        if not any(wanted):  # nội dung làm từ trước, hoặc lúc lập kế hoạch chưa tả được
+            wanted = await self._describe(item)
         shots = [
             {
                 "id": place,
@@ -157,6 +160,23 @@ class PresentAgent:
             self._notes.append(f"Dùng nền màu vì chưa vẽ được tranh: {exc}")
             return {}
         return {str(x["id"]): str(x["path"]) for x in out["images"] if x.get("path")}
+
+    async def _describe(self, item: dict[str, Any]) -> list[str]:
+        try:
+            out = await self._ctx.call(
+                "text.generate@1",
+                {
+                    "prompt": ideas.picture_prompt(item),
+                    "json_schema": ideas.picture_schema(len(item["points"]) + 1),
+                    "max_tokens": 220,
+                    "temperature": 0.3,
+                    "task_class": "campaign_ideas",
+                },
+            )
+            return ideas.pictures(json.loads(out["text"])["pictures"])
+        except Exception as exc:
+            self._notes.append(f"Chưa tả được tranh riêng cho từng cảnh: {exc}")
+            return []
 
     async def review(self, result: ExecResult) -> ReviewResult:
         return ReviewResult(passed=bool(self._artifacts), reason="" if self._artifacts else "EMPTY")

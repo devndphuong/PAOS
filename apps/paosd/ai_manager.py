@@ -69,6 +69,11 @@ def _engine(item: dict[str, Any]) -> str:
     return "lesson" if item.get("lesson") else "present"
 
 
+def _aspects(body: dict[str, Any]) -> list[str]:
+    """Khung hình cần dựng; nội dung cũ chỉ ghi một khung, hoặc chưa ghi."""
+    return list(body.get("aspects") or [body.get("aspect") or "9:16"])
+
+
 class AiManager:
     def __init__(
         self,
@@ -308,7 +313,7 @@ class AiManager:
         return {
             "item": item,
             "look": library.look(await self._directory.profile()),
-            "aspects": body.get("aspects") or [body.get("aspect") or "9:16"],
+            "aspects": _aspects(body),
             "media": body.get("photos") or [],
         }
 
@@ -453,7 +458,7 @@ class AiManager:
                 CONTENTS, content_id, **fresh, state="PLANNED", error=None, process_id=None
             )
             for made in await self._records.find(VARIANTS, content_id=content_id):
-                again = variant(made["platform"], {**body, "title": title}, body["aspects"])
+                again = variant(made["platform"], {**body, "title": title}, _aspects(body))
                 del again["platform"]
                 await self._records.change(VARIANTS, made["variant_id"], **again)
             await self._next()
