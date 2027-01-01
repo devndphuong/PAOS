@@ -15,7 +15,8 @@ import json
 import logging
 import os
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any, ClassVar
 
@@ -46,7 +47,7 @@ _ENDED = {
     ProcessState.FAILED_FINAL,
     ProcessState.CANCELLED,
 }
-_STATE_NAMES = {
+STATE_NAMES = {
     "PLANNED": "chờ dựng",
     "PRODUCING": "đang dựng",
     "READY": "dựng xong, chờ bạn xem",
@@ -95,6 +96,22 @@ class AiManager:
         self._records = Records(store)
         # Event và nhịp nền có thể tới cùng lúc; hai lượt xen nhau sẽ dựng một video hai lần.
         self._lock = asyncio.Lock()
+        self._missed: list[tuple[scope.Scope, str]] | None = None
+
+    @asynccontextmanager
+    async def editing(self) -> AsyncIterator[None]:
+        """Ai dừng hay xóa nội dung đang dựng thì làm trong khối này, để nhịp nền không chen vào.
+        Hủy một việc sẽ báo về `on_process_ended` ngay trong lúc khối này đang giữ khóa, nên lời
+        báo được ghi lại và xử lý sau khi ra khỏi khối; đợi khóa ở đó là tự khóa chính mình."""
+        async with self._lock:
+            self._missed = []
+            try:
+                yield
+            finally:
+                missed, self._missed = self._missed, None
+        for owner, process_id in missed:
+            with scope.use(owner):
+                await self._ended(process_id)
 
     def learn_from(self, weigh: Callable[[], Awaitable[dict[str, float]]]) -> None:
         """Nguồn cho biết định dạng nào được xem nhiều hơn ở kênh đang làm việc."""
@@ -180,24 +197,19 @@ class AiManager:
             )
         return ""
 
-    async def messages(self, limit: int = 20) -> list[dict[str, Any]]:
-        """Các lượt gần nhất, mới nhất trước, kèm trạng thái của việc lập kế hoạch."""
-        found = await self._records.find(MESSAGES, limit=limit)
-        for item in found:
-            process = await self._processes.get(item["process_id"]) if item["process_id"] else None
-            item["state"] = process.state.value if process else None
-            item["pid"] = process.pid if process else None
-            item["progress"] = process.progress if process else None
-            item["error"] = json.loads(process.error_json or "{}").get("message") if process else ""
-        return found
-
     # --- Thực hiện kế hoạch đã duyệt ---------------------------------------
 
     async def on_process_ended(self, envelope: EventEnvelope) -> None:
         """Subscriber cho việc kết thúc; chạy trong phạm vi thương hiệu của việc đó."""
         if envelope.process_id is None:
             return
-        process = await self._processes.get(envelope.process_id)
+        if self._missed is not None:
+            self._missed.append((scope.require("write"), envelope.process_id))
+            return
+        await self._ended(envelope.process_id)
+
+    async def _ended(self, process_id: str) -> None:
+        process = await self._processes.get(process_id)
         if process is None:
             return
         async with self._lock:
@@ -437,7 +449,7 @@ class AiManager:
         if content["body"].get("own"):
             raise ValueError("Video bạn tự đăng, xem ở màn Đăng bài")
         if content["state"] not in states:
-            now = _STATE_NAMES.get(content["state"], content["state"])
+            now = STATE_NAMES.get(content["state"], content["state"])
             raise ValueError(f"Nội dung này {now} nên không làm được")
         unseen = [x for x in content["body"].get("checks") or [] if x not in checked]
         if action == "approve" and unseen:
@@ -471,7 +483,7 @@ class AiManager:
         async with self._lock:
             content = await self._records.get(CONTENTS, content_id)
             if content["state"] in ("PRODUCING", "SCHEDULED", "PUBLISHING", "PUBLISHED"):
-                now = _STATE_NAMES[content["state"]]
+                now = STATE_NAMES[content["state"]]
                 raise ValueError(f"Nội dung này {now} nên chưa sửa được")
             body = dict(content["body"])
             if body.get("lesson"):
@@ -524,7 +536,7 @@ class AiManager:
             return "Kênh này chưa có nội dung nào. Hãy giao tôi một chiến dịch."
         counts = Counter(c["state"] for c in contents)
         lines = [f"Có {len(contents)} nội dung:"]
-        lines += [f"• {counts[s]} {name}" for s, name in _STATE_NAMES.items() if counts[s]]
+        lines += [f"• {counts[s]} {name}" for s, name in STATE_NAMES.items() if counts[s]]
         for content in [c for c in contents if c["state"] == "NEEDS_ATTENTION"][:5]:
             lines.append(f"⚠ {content['title']}: {content['error'] or 'xem lại'}")
         now = clock.now()

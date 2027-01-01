@@ -1,7 +1,7 @@
 """Xem chi tiết, đổi tên, xóa một việc — thư mục trên đĩa thay đổi TƯƠNG ỨNG (ADR-0041).
 
-Nhật ký sự kiện, Decision Record và sổ chi phí được GIỮ (lịch sử kiểm toán, doc 05). Việc, sản
-phẩm và file của nó vào thùng rác, khôi phục được trong 30 ngày (ADR-0061)."""
+Xóa là xóa hẳn cả tệp, sự kiện và quyết định của việc đó, vì chúng chứa nội dung người dùng đã viết
+(ADR-0076). Sổ chi phí được giữ: chỉ có số tiền, không có nội dung."""
 
 from __future__ import annotations
 
@@ -18,7 +18,8 @@ from kernel import scope
 from kernel.state.db import StateStore
 
 _DONE = {"SUCCEEDED", "FAILED", "FAILED_FINAL", "CANCELLED", "COMPENSATED"}
-_OWNED = ("processes", "process_transitions", "tasks", "checkpoints", "artifacts", "approvals")
+_OWNED = ("processes", "process_transitions", "tasks", "checkpoints", "artifacts", "approvals",
+          "events", "decisions")  # fmt: skip
 
 
 async def _dicts(
@@ -166,6 +167,11 @@ class ProcessAdmin:
             out: Rows = {}
             for table in _OWNED:
                 out[table] = await _dicts(conn, table, "process_id", row.process_id)
+            out["event_deliveries"] = [
+                x
+                for e in out["events"]
+                for x in await _dicts(conn, "event_deliveries", "event_id", e["event_id"])
+            ]
             cursor = await conn.execute(
                 "SELECT COUNT(*) FROM processes WHERE job_id = ?", (row.job_id,)
             )
@@ -194,6 +200,22 @@ class ProcessAdmin:
         inside = [target] if self._root in target.parents else []
         item = await self._discard("artifact", str(rows[0]["path"]), inside, {"artifacts": rows})
         return {"deleted": artifact_id, "trash_id": item["id"]}
+
+    async def id_of(self, pid: int) -> str:
+        return (await self._row(pid)).process_id
+
+    async def videos_of(self, pid: int) -> list[Path]:
+        files = await self._files((await self._row(pid)).process_id)
+        return [self._root / f["path"] for f in files if str(f["mime"]).startswith("video/")]
+
+    async def artifact_of(self, artifact_id: str) -> tuple[str, Path, str]:
+        """(mã việc, đường dẫn, loại tệp) của một sản phẩm thuộc kênh hiện tại."""
+        rows = await self._store.read(
+            lambda conn: _dicts(conn, "artifacts", "artifact_id", artifact_id)
+        )
+        if not rows or rows[0]["brand_id"] != scope.require("read").brand_id:
+            raise ProcessMissing("Không có sản phẩm này")
+        return rows[0]["process_id"], self._root / rows[0]["path"], str(rows[0]["mime"] or "")
 
     async def _discard(
         self, kind: str, label: str, paths: list[Path], rows: Rows

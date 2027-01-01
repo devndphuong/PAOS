@@ -95,6 +95,17 @@ export async function postJson(path, body) {
   return api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
 }
 
+/** Xóa hẳn: hỏi lại, xóa, rồi nói đúng thứ đã xóa và thứ phải giữ (ADR-0076). */
+export async function erase(path, question, done, body) {
+  if (!confirm(`${question}\n\nXóa cả tệp trên máy này, không lấy lại được.`)) return;
+  const options = body ? { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { method: "DELETE" };
+  try {
+    const { kept = [] } = await api(path, options);
+    toast(kept.length ? `Đã xóa. Giữ lại ${kept.length} mục: ${kept[0]}` : "Đã xóa hẳn");
+  } catch (e) { toast(e.message, "err"); return; }
+  await done();
+}
+
 export function toast(text, kind = "ok") {
   const el = h("div", { class: `toast ${kind}` }, text);
   document.body.append(el);

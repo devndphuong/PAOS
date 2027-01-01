@@ -1,6 +1,6 @@
 // Màn "Sản phẩm" (doc 10 §8): xem NỘI DUNG hoàn thiện (video, ảnh, âm thanh, văn bản, JSON),
 // biết file nằm đâu trên máy, mở thư mục, tải về, so sánh bản gốc/bản sửa tay.
-import { intro, api, h, empty, postJson, toast, bytes, shortTime, pill } from "./lib.js";
+import { erase, intro, api, h, empty, postJson, toast, bytes, shortTime, pill } from "./lib.js";
 
 const ICON = { video: "🎬", image: "🖼", voice: "🔊", audio: "🔊", script: "📝", plan: "🗂", subtitle: "💬", summary: "📄", research: "🔎" };
 let selected = null; // giữ lựa chọn qua các lần vẽ lại
@@ -40,7 +40,7 @@ function edit(a, cur, refresh) {
   dialog.showModal();
 }
 
-async function view(a, list, byId, detail) {
+async function view(a, list, byId, detail, owner) {
   const cur = await api(`/v1/artifacts/${a.artifact_id}`).catch((e) => ({ content: `(không đọc được: ${e.message})`, binary: false, abs_path: "" }));
   const loc = await api(`/v1/artifacts/${a.artifact_id}/location`).catch(() => null);
   const head = h("div", { class: "row between" },
@@ -49,10 +49,8 @@ async function view(a, list, byId, detail) {
       h("a", { class: "btn", href: rawUrl(a.artifact_id), download: base(a.path) }, "⬇ Tải về"),
       h("button", { class: "btn", onclick: async () => { try { await postJson("/v1/open-folder", { target: "artifacts", artifact_id: a.artifact_id }); } catch (e) { toast(e.message, "err"); } } }, "📂 Mở thư mục"),
       (a.mime || "").startsWith("text/") && h("button", { class: "btn", onclick: () => edit(a, cur, ctxRefresh) }, "✎ Sửa nội dung"),
-      h("button", { class: "btn danger", onclick: async () => {
-        if (!confirm(`Chuyển file "${base(a.path)}" vào thùng rác?`)) return;
-        try { await api(`/v1/artifacts/${a.artifact_id}`, { method: "DELETE" }); toast("Đã chuyển vào thùng rác"); ctxRefresh(); } catch (e) { toast(e.message, "err"); }
-      } }, "Xóa")));
+      h("button", { class: "btn danger", onclick: () => erase(`/v1/artifacts/${a.artifact_id}`, `Xóa tệp "${base(a.path)}"?`, ctxRefresh) }, "Xóa tệp"),
+      owner && h("button", { class: "btn danger", onclick: () => erase(`/v1/processes/${owner.pid}`, `Xóa cả việc "${owner.name}" cùng mọi tệp của nó?`, ctxRefresh) }, "Xóa cả việc")));
   const where = h("div", { class: "where" }, h("span", { class: "dim" }, "Lưu tại máy bạn: "), h("code", {}, cur.abs_path || loc?.path || "—"),
     loc && !loc.exists ? h("span", { class: "pill bad" }, "file không còn trên đĩa") : null);
   const parts = [head, where];
@@ -86,7 +84,7 @@ export async function render(root, ctx) {
   const open = async (a) => {
     selected = a.artifact_id;
     for (const [id, li] of lis) li.classList.toggle("sel", id === selected);
-    await view(a, all, byId, detail);
+    await view(a, all, byId, detail, byProc.get(a.process_id));
   };
   const items = list.map((a) => {
     const p = byProc.get(a.process_id);

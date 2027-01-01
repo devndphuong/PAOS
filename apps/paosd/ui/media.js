@@ -1,5 +1,5 @@
 // Chọn ảnh/clip của bạn cho video: tải lên, XEM TRƯỚC, sắp theo thứ tự chọn (ADR-0040).
-import { api, h, toast, bytes } from "./lib.js";
+import { erase, api, h, toast, bytes } from "./lib.js";
 
 const picked = []; // tên file theo đúng thứ tự sẽ xuất hiện trong video
 const rawUrl = (name) => `/v1/media/${encodeURIComponent(name)}/raw`;
@@ -30,10 +30,7 @@ export function mediaPicker() {
       h("figcaption", {}, h("span", { class: "ell", title: m.name }, m.name), h("small", {}, `${m.kind === "clip" ? "clip" : "ảnh"} · ${bytes(m.bytes)}`)),
       h("div", { class: "row between" },
         h("button", { class: order >= 0 ? "btn primary" : "btn", onclick: toggle }, order >= 0 ? `Bỏ cảnh ${order + 1}` : "Chọn"),
-        h("button", { class: "btn danger", title: "Chuyển vào thùng rác", onclick: async () => {
-          if (!confirm(`Chuyển "${m.name}" vào thùng rác?`)) return;
-          try { await api(`/v1/media/${encodeURIComponent(m.name)}`, { method: "DELETE" }); await reload(); } catch (e) { toast(e.message, "err"); }
-        } }, "Xóa")));
+        h("button", { class: "btn danger", title: "Xóa khỏi máy", onclick: () => erase(`/v1/media/${encodeURIComponent(m.name)}`, `Xóa "${m.name}"?`, reload) }, "Xóa")));
   };
 
   const draw = () => {

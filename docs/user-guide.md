@@ -77,12 +77,14 @@ flowchart LR
   P --> R[ffmpeg: ảnh chuyển động + clip + giọng đọc + phụ đề] --> V[video.mp4]
 ```
 
-### Hẹn giờ, thùng rác và sao lưu (ADR-0061, ADR-0062)
+### Hẹn giờ, xóa và sao lưu (ADR-0061, 0062, 0076)
 
 **Hẹn giờ**: màn Công việc → điền việc → chọn giờ ở "Hẹn giờ" → Giao việc. Có thể lặp hằng ngày hoặc hằng tuần. Khung
-"Lịch chạy" cho tạm dừng, bật lại, hủy. PAOS phải đang bật; máy tắt qua giờ hẹn thì bật lại trong 12 giờ sẽ chạy bù một lần.
+"Lịch chạy" cho tạm dừng, bật lại, xóa. PAOS phải đang bật; máy tắt qua giờ hẹn thì bật lại trong 12 giờ sẽ chạy bù một lần.
 
-**Thùng rác**: thứ bạn xóa nằm ở Cài đặt → Thùng rác trong 30 ngày, bấm "Khôi phục" để lấy lại.
+**Xóa**: mọi thứ bạn tạo đều có nút Xóa (việc, video, chiến dịch, dự án, ảnh, lịch, bài lỗi, kênh). Xóa là mất ngay cả trên
+ổ đĩa, không lấy lại được. Thứ đã gắn với mạng xã hội thì PAOS giữ lại và nói rõ lý do. Xóa cả kênh phải gõ đúng tên kênh.
+Thứ bạn xóa trước đây còn nằm ở Cài đặt → Thùng rác cũ: khôi phục, hoặc "Xóa hết thùng rác".
 
 **Sao lưu**: tự chạy mỗi ngày, giữ 14 bản, gồm cơ sở dữ liệu và các dự án (không gồm video, ảnh). Nên đặt "Thư mục sao
 lưu" ở Cài đặt sang ổ khác với dữ liệu. Khôi phục: `paosctl stop`, rồi `paosctl backup list` và `paosctl backup restore <tên bản>`.
@@ -91,7 +93,9 @@ lưu" ở Cài đặt sang ổ khác với dữ liệu. Khôi phục: `paosctl s
 flowchart LR
   L[Lịch] -->|tới giờ, tạo đúng một lần| Q[Hàng đợi] --> V[Chạy từng bước]
   V -->|tắt máy giữa chừng| R[Bật lại: dùng lại bước đã xong] --> V
-  V --> S[Sản phẩm] -->|xóa| T[Thùng rác 30 ngày] -->|khôi phục| S
+  V --> S[Sản phẩm] -->|xóa| T{Đã gắn mạng xã hội?}
+  T -->|chưa| X[Mất hẳn, cả trên đĩa]
+  T -->|rồi| G[Giữ lại, nói rõ bài nào]
 ```
 
 ### Duyệt việc, tự bật, sức khỏe hệ thống (ADR-0064 đến 0066)
@@ -182,6 +186,19 @@ flowchart LR
 - **Hẹn giờ:** YouTube và Facebook giữ giờ hộ nên máy tắt vẫn lên. TikTok thì máy phải bật.
 - **TikTok:** PAOS gửi bản nháp vào Hộp thư. Bạn mở TikTok, dán chú thích rồi bấm đăng.
 - **"Đã lên"** nghĩa là PAOS đã đọc lại được bài. *Cần bạn mở xem* nghĩa là quá 24 giờ chưa thấy.
+
+### Theo dõi việc đã giao và thông báo (ADR-0076)
+
+Màn **AI Manager**, khung *Việc đã giao*: mỗi việc cho thấy đang ở bước nào và trạng thái hiện tại. *Xem chi tiết* mở kế hoạch,
+từng video, các bài đã đăng và nhật ký. Nút làm được tùy lúc: *Dừng*, *Chạy tiếp*, *Sửa và giao lại*, *Xóa*.
+
+```mermaid
+flowchart LR
+  A[Đã nhận] --> B[Lập kế hoạch] --> C[Bạn duyệt kế hoạch] --> D[Dựng video] --> E[Bạn duyệt video] --> F[Đăng]
+```
+
+**Chuông Thông báo** ở góc trái gom mọi kênh của bạn: việc chờ duyệt, video xong, việc lỗi, bài đã lên hoặc hỏng, tài khoản
+cần nối lại. Bấm vào là mở đúng chỗ, kể cả ở kênh khác. Chọn *Tự xóa* sau 1, 3, 7, 30 ngày hoặc không tự xóa.
 
 ### Đăng video có sẵn (ADR-0075)
 

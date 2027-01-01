@@ -1,5 +1,8 @@
 """Thùng rác (ADR-0012, ADR-0061): xóa = chuyển file vào `<data_dir>/trash/<ngày>/<mã>/`, giữ lại
-các dòng dữ liệu để khôi phục được, và luôn ghi `audit_log`. Quá 30 ngày mới dọn hẳn."""
+các dòng dữ liệu để khôi phục được, và luôn ghi `audit_log`. Quá 30 ngày mới dọn hẳn.
+
+Ứng dụng chạy với `keep=False` (ADR-0076): chủ máy muốn xóa là mất thật. Vẫn đi qua thư mục trung
+gian để lỡ hỏng giữa chừng thì trả lại được, xong là xóa hẳn khỏi ổ đĩa."""
 
 from __future__ import annotations
 
@@ -30,6 +33,9 @@ _TABLES = (
     "checkpoints",
     "artifacts",
     "approvals",
+    "events",
+    "event_deliveries",
+    "decisions",
 )
 Rows = dict[str, list[dict[str, Any]]]
 
@@ -62,8 +68,9 @@ def _move_all(pairs: list[tuple[Path, Path]]) -> None:
 
 
 class Trash:
-    def __init__(self, store: StateStore | None, root: Path) -> None:
+    def __init__(self, store: StateStore | None, root: Path, *, keep: bool = True) -> None:
         self._store = store
+        self._keep = keep
         self._root = root.resolve()
         self._dir = self._root / "trash"
 
@@ -84,6 +91,7 @@ class Trash:
             "brand_id": scope.require("write").brand_id,
             "paths": relative,
             "rows": rows,
+            "erase": not self._keep,
         }
         folder.mkdir(parents=True)
         (folder / "manifest.json").write_text(
@@ -101,11 +109,23 @@ class Trash:
             await asyncio.to_thread(_move_all, [(b, a) for a, b in pairs])
             shutil.rmtree(folder, ignore_errors=True)
             raise
+        if not self._keep:  # tệp còn bị giữ thì nhịp dọn hằng ngày xóa nốt
+            await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
         return self._summary(manifest)
 
     async def _forget(
         self, conn: aiosqlite.Connection, kind: str, label: str, item_id: str, rows: Rows
     ) -> None:
+        for process in rows.get("processes", []):
+            # Việc vừa xong có thể ghi thêm vài dòng nhật ký sau lúc ta đọc; xóa cả chúng.
+            mine = (process["process_id"],)
+            await conn.execute(
+                "DELETE FROM event_deliveries WHERE event_id IN "
+                "(SELECT event_id FROM events WHERE process_id = ?)",
+                mine,
+            )
+            for table in ("process_transitions", "tasks", "checkpoints", "events"):
+                await conn.execute(f"DELETE FROM {table} WHERE process_id = ?", mine)  # noqa: S608 — tên bảng cố định
         for table in reversed(_TABLES):
             keys = await self._keys(conn, table) if rows.get(table) else []
             where = " AND ".join(f"{k} = ?" for k in keys)
@@ -114,7 +134,13 @@ class Trash:
                     f"DELETE FROM {table} WHERE {where}",  # noqa: S608 — tên bảng, cột cố định
                     [row[k] for k in keys],
                 )
-        await insert_audit(conn, action=f"{kind}.trash", target=label, detail={"trash_id": item_id})
+        # Xóa hẳn thì nhật ký cũng không giữ tên, chỉ giữ việc "đã xóa một thứ loại này".
+        await insert_audit(
+            conn,
+            action=f"{kind}.{'trash' if self._keep else 'erase'}",
+            target=label if self._keep else item_id,
+            detail={"trash_id": item_id},
+        )
 
     @staticmethod
     async def _keys(conn: aiosqlite.Connection, table: str) -> list[str]:
@@ -123,7 +149,11 @@ class Trash:
 
     def list(self) -> list[dict[str, Any]]:
         found = [self._read(p) for p in self._dir.glob("*/*/manifest.json")]
-        mine = [self._summary(m) for m in found if _brand(m) == scope.require("read").brand_id]
+        mine = [
+            self._summary(m)
+            for m in found
+            if _brand(m) == scope.require("read").brand_id and not m.get("erase")
+        ]
         return sorted(mine, key=lambda m: str(m["at"]), reverse=True)
 
     async def restore(self, item_id: str) -> dict[str, Any]:
@@ -167,8 +197,19 @@ class Trash:
             detail={"trash_id": manifest["id"]},
         )
 
+    async def empty(self) -> int:
+        """Xóa hẳn mọi thứ đang nằm trong thùng rác của kênh hiện tại."""
+        mine = [m["id"] for m in self.list()]
+        for item_id in mine:
+            await asyncio.to_thread(shutil.rmtree, self._folder(item_id))
+        await self._write(partial(insert_audit, action="trash.empty", target=str(len(mine))))
+        return len(mine)
+
     async def purge_expired(self, keep_days: int = KEEP_DAYS) -> int:
         """Dọn hẳn các ngày quá hạn (ADR-0012). Chỉ đụng thư mục đúng dạng ngày do ta tạo."""
+        for path in list(self._dir.glob("*/*/manifest.json")):
+            if self._read(path).get("erase"):
+                await asyncio.to_thread(shutil.rmtree, path.parent, ignore_errors=True)
         limit = clock.now().date() - timedelta(days=keep_days)
         old = [
             d

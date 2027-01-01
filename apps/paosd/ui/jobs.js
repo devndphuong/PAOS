@@ -1,5 +1,5 @@
 // Thao tác trên một việc: xem chi tiết, đổi tên, xóa (thư mục trên đĩa đổi theo), ADR-0041.
-import { api, h, toast, bytes, postJson } from "./lib.js";
+import { api, erase, h, toast, bytes, postJson } from "./lib.js";
 
 const json = (method, body) => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -11,9 +11,7 @@ export async function renameJob(p, refresh) {
 }
 
 export async function deleteJob(p, refresh) {
-  if (!confirm(`Xóa việc "${p.name}" (PID ${p.pid})?\n\nVideo, ảnh, âm thanh, kịch bản của việc này vào Thùng rác, lấy lại được trong 30 ngày ở màn Cài đặt.`)) return;
-  try { await api(`/v1/processes/${p.pid}`, { method: "DELETE" }); toast("Đã chuyển vào thùng rác"); refresh(); }
-  catch (e) { toast(e.message, "err"); }
+  await erase(`/v1/processes/${p.pid}`, `Xóa việc "${p.name}" cùng video, ảnh, âm thanh, kịch bản của nó?`, refresh);
 }
 
 export async function showJob(pid, onReuse) {

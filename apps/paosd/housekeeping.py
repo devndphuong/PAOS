@@ -12,6 +12,7 @@ from typing import Any
 from apps.paosd.ai_manager import AiManager
 from apps.paosd.awake import Awake
 from apps.paosd.backup import BackupStore
+from apps.paosd.notifier import Notifier
 from apps.paosd.publisher import Publisher
 from apps.paosd.runner import Runner
 from apps.paosd.scheduler import Scheduler
@@ -37,6 +38,7 @@ async def run_forever(
     manager: AiManager,
     *,
     publisher: Publisher | None = None,
+    notifier: Notifier | None = None,
     posting_loop: Callable[[], Coroutine[Any, Any, None]] | None = None,
 ) -> None:
     """Không bao giờ tự chết: lỗi thì ghi log rồi thử lại ở nhịp sau."""
@@ -48,6 +50,11 @@ async def run_forever(
             recovered, next_care = await _beat(
                 (scheduler, backups, trash, runner, manager), awake, recovered, next_care, publisher
             )
+            if notifier is not None:
+                try:
+                    await notifier.beat()
+                except Exception:
+                    _log.exception("Không tạo được thông báo, thử lại ở nhịp sau")
             await asyncio.sleep(_TICK_SEC)
     finally:
         awake.set(False)

@@ -25,6 +25,17 @@ export const save = async (work, refresh, done) => {
   try { await work(); editing = false; toast(done); refresh(); mountPicker(document.getElementById("brand-pick")); } catch (e) { toast(e.message, "err"); }
 };
 
+/** Xóa cả kênh hoặc khách hàng: phải gõ đúng tên, vì mất tất cả và không lấy lại được. */
+export function eraseNamed(path, word, name, refresh, mine) {
+  const typed = prompt(`Xóa ${word} "${name}" cùng MỌI nội dung, video, hồ sơ bên trong, cả trên ổ đĩa. Không lấy lại được.\n\nGõ đúng tên để xóa:`);
+  if (typed === null) return;
+  if (typed.trim() !== name) { toast("Tên chưa khớp, chưa xóa gì", "err"); return; }
+  api(path, json("DELETE", { name: typed.trim() })).then(() => {
+    editing = false; toast(`Đã xóa ${word}`);
+    if (mine) useBrand("brand_default"); else { refresh(); mountPicker(document.getElementById("brand-pick")); }
+  }, (e) => toast(e.message, "err"));
+}
+
 /** Một mục hồ sơ: ô nhập và cách đọc giá trị. */
 function control(spec, value) {
   if (spec.kind === "many") {
@@ -46,7 +57,8 @@ export function profileCard(b, fields, refresh, open = false) {
   const write = () => save(() => api(`/v1/brands/${b.brand_id}`, json("PATCH", { name: name.value.trim(), cloud_ai: cloud.checked, profile: Object.fromEntries(Object.entries(inputs).map(([k, x]) => [k, x.read()])) })), refresh, "Đã lưu hồ sơ");
   const move = (state, verb) => () => confirm(`${verb} ${word} "${b.name}"? Dữ liệu vẫn được giữ.`) && save(() => api(`/v1/brands/${b.brand_id}`, json("PATCH", { state })), refresh, "Đã đổi");
   const here = b.brand_id === brandNow();
-  if (b.state !== "ACTIVE") return h("div", { class: "where" }, b.name, " ", pill("đã lưu trữ", "warn"), " ", h("button", { class: "btn", onclick: move("ACTIVE", "Mở lại") }, "Mở lại"));
+  const gone = b.brand_id === "brand_default" ? "" : h("button", { class: "btn danger", onclick: () => eraseNamed(`/v1/brands/${b.brand_id}`, word, b.name, refresh, here) }, `Xóa ${word}`);
+  if (b.state !== "ACTIVE") return h("div", { class: "where" }, b.name, " ", pill("đã lưu trữ", "warn"), " ", h("button", { class: "btn", onclick: move("ACTIVE", "Mở lại") }, "Mở lại"), " ", gone);
   const groups = [...new Set(Object.values(fields).map((f) => f.group))];
   const card = h("details", { class: "where", open }, h("summary", {}, `Hồ sơ ${word} ${b.name}`, b.running ? ` · ${b.running} việc đang chạy` : "", b.waiting ? ` · ${b.waiting} việc chờ duyệt` : ""),
     h("div", { class: "field" }, h("label", {}, `Tên ${word}`), name),
@@ -54,7 +66,7 @@ export function profileCard(b, fields, refresh, open = false) {
     h("label", { class: "row", for: `cloud-${b.brand_id}` }, cloud, h("span", {}, `Cho phép gửi nội dung của ${word} này tới ChatGPT khi tôi chọn`)),
     h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "btn primary", onclick: write }, "Lưu hồ sơ"),
       here ? "" : h("button", { class: "btn", onclick: () => useBrand(b.brand_id) }, `Làm việc với ${word} này`),
-      b.brand_id === "brand_default" ? "" : h("button", { class: "btn danger", onclick: move("ARCHIVED", "Lưu trữ") }, "Lưu trữ")));
+      b.brand_id === "brand_default" ? "" : h("button", { class: "btn danger", onclick: move("ARCHIVED", "Lưu trữ") }, "Lưu trữ"), gone));
   card.addEventListener("input", () => { editing = true; });
   return card;
 }
@@ -71,7 +83,8 @@ export async function render(root, ctx) {
   root.replaceChildren(...intro("Khách hàng", "Việc bạn làm cho người khác, tách hẳn khỏi kênh của bạn. Kênh của riêng bạn nằm ở màn “Kênh của tôi”."),
     ...clients.map((o) => h("div", { class: "panel" }, h("h3", {}, o.name),
       ...o.brands.map((b) => profileCard({ ...b, kind: "client" }, data.profile_fields, ctx.refresh, b.brand_id === brandNow())),
-      adder("Thêm thương hiệu", "Tên thương hiệu mới", (name) => save(() => api(`/v1/organizations/${o.org_id}/brands`, json("POST", { name })), ctx.refresh, "Đã thêm thương hiệu")))),
+      adder("Thêm thương hiệu", "Tên thương hiệu mới", (name) => save(() => api(`/v1/organizations/${o.org_id}/brands`, json("POST", { name })), ctx.refresh, "Đã thêm thương hiệu")),
+      h("button", { class: "btn danger", onclick: () => eraseNamed(`/v1/organizations/${o.org_id}`, "khách hàng", o.name, ctx.refresh, o.brands.some((b) => b.brand_id === brandNow())) }, "Xóa khách hàng này"))),
     h("div", { class: "panel" }, h("h3", {}, "Khách hàng mới"),
       adder("Thêm khách hàng", "Tên công ty hoặc khách hàng", (name) => save(async () => {
         const org = await api("/v1/organizations", json("POST", { name, kind: "client" }));

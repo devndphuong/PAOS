@@ -1,4 +1,4 @@
-"""API xem chi tiết / đổi tên / xóa (ADR-0041)."""
+"""API xem chi tiết và đổi tên việc (ADR-0041). Xóa nằm ở `erase_routes`."""
 
 from __future__ import annotations
 
@@ -31,11 +31,3 @@ def register_process_routes(app: FastAPI, admin: ProcessAdmin) -> None:
     @app.patch("/v1/processes/{pid}")
     async def rename(pid: int, body: Rename) -> dict[str, Any]:
         return await _run(admin.rename(pid, body.name.strip()))
-
-    @app.delete("/v1/processes/{pid}")
-    async def delete(pid: int) -> dict[str, Any]:
-        return await _run(admin.delete(pid))
-
-    @app.delete("/v1/artifacts/{artifact_id}")
-    async def delete_artifact(artifact_id: str) -> dict[str, Any]:
-        return await _run(admin.delete_artifact(artifact_id))

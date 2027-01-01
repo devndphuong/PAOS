@@ -23,6 +23,7 @@ import * as publish from "./publish.js";
 import * as insights from "./insights.js";
 import * as post from "./post.js";
 import * as manager from "./manager.js";
+import { mountBell } from "./notify.js";
 
 const SCREENS = { manager, channels, post, publish, insights, lessons, brands, create, toon, read, review, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
 const root = document.getElementById("view");
@@ -65,6 +66,7 @@ async function show(auto = false) {
 
 addEventListener("hashchange", () => show());
 brands.mountPicker(document.getElementById("brand-pick")).catch(() => {});
+mountBell(document.getElementById("bell"));
 show();
 
 // Nút tắt TOÀN BỘ: mọi paosd ở mọi cổng + Ollama (POST /v1/shutdown-all, ADR-0040).

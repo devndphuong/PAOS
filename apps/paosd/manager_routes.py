@@ -60,10 +60,6 @@ class CampaignState(BaseModel):
 
 
 def register_manager_routes(app: FastAPI, manager: AiManager) -> None:
-    @app.get("/v1/manager")
-    async def messages() -> list[dict[str, Any]]:
-        return await manager.messages()
-
     @app.post("/v1/manager")
     async def ask(body: Request) -> dict[str, Any]:
         try:

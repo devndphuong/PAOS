@@ -1,6 +1,6 @@
 // Đăng bài: nối tài khoản của kênh, hàng chờ, bài đã lên (ADR-0072).
 import { useBrand } from "./brands.js";
-import { api, brandNow, empty, h, intro, pill, postJson, table, toast } from "./lib.js";
+import { api, brandNow, empty, erase, h, intro, pill, postJson, table, toast } from "./lib.js";
 
 const NAMES = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const STATE = { WAITING: ["chờ tới giờ", "info"], SENDING: ["đang gửi", "RUNNING"], CHECKING: ["đang kiểm bài", "RUNNING"], SCHEDULED: ["nền tảng đã giữ giờ", "ok"], HANDED: ["chờ bạn đăng trong TikTok", "warn"], PUBLISHED: ["đã lên", "ok"], FAILED: ["chưa đăng được", "bad"], UNSURE: ["cần bạn mở xem", "warn"], CANCELLED: ["đã hủy", "info"] };
@@ -81,7 +81,8 @@ function row(p, refresh) {
     h("td", {}, h("div", { class: "row wrap" }, p.url ? h("a", { class: "btn", href: p.url, target: "_blank", rel: "noopener" }, "Mở bài") : "",
       p.state === "HANDED" ? h("button", { class: "btn", onclick: copy }, "Chép chú thích") : "",
       ["FAILED", "UNSURE"].includes(p.state) ? h("button", { class: "btn", onclick: act("retry") }, "Thử lại") : "",
-      ["WAITING", "FAILED", "UNSURE"].includes(p.state) ? h("button", { class: "btn danger", onclick: act("cancel", "Hủy bài này?") }, "Hủy") : "")));
+      ["WAITING", "FAILED", "UNSURE"].includes(p.state) ? h("button", { class: "btn danger", onclick: act("cancel", "Hủy bài này?") }, "Hủy") : "",
+      ["FAILED", "CANCELLED"].includes(p.state) ? h("button", { class: "btn danger", onclick: () => erase(`/v1/publications/${p.publication_id}`, `Xóa bài "${p.title}" khỏi danh sách? Video vẫn còn.`, refresh) }, "Xóa") : "")));
 }
 
 export async function render(root, ctx) {

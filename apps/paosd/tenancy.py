@@ -194,7 +194,7 @@ class Directory:
                 "INSERT INTO memberships(org_id, user_id, role) VALUES (?, 'user_owner', 'owner')",
                 (org_id,),
             )
-            await insert_audit(conn, action="org.create", target=org_id, detail={"name": name})
+            await insert_audit(conn, action="org.create", target=org_id)
 
         await self._write(_insert)
         return org_id
@@ -213,7 +213,7 @@ class Directory:
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (brand_id, org_id, name, _profile(profile), now, now),
             )
-            await insert_audit(conn, action="brand.create", target=brand_id, detail={"name": name})
+            await insert_audit(conn, action="brand.create", target=brand_id)
 
         await self._write(_insert)
         return brand_id
@@ -240,6 +240,45 @@ class Directory:
             )
 
         await self._write(_update)
+
+    async def remove(self, brand_id: str) -> None:
+        """Xóa hẳn một kênh cùng mọi dòng dữ liệu mang mã của nó (ADR-0076). Nơi gọi đã kiểm là
+        kênh không gắn với tài khoản mạng xã hội, và đã xóa các việc cùng tệp."""
+        if brand_id == scope.DEFAULT_BRAND:
+            raise DirectoryError("Không xóa được kênh mặc định")
+
+        async def _drop(conn: aiosqlite.Connection) -> None:
+            await conn.execute("PRAGMA defer_foreign_keys = ON")
+            mine = (brand_id,)
+            await conn.execute(
+                "DELETE FROM memory_vectors WHERE memory_id IN "
+                "(SELECT memory_id FROM memory_items WHERE brand_id = ?)", mine)  # fmt: skip
+            await conn.execute(
+                "DELETE FROM kg_edges WHERE src IN "
+                "(SELECT node_id FROM kg_nodes WHERE brand_id = ?) OR dst IN "
+                "(SELECT node_id FROM kg_nodes WHERE brand_id = ?)", mine * 2)  # fmt: skip
+            await conn.execute(
+                "DELETE FROM schedule_runs WHERE schedule_id IN "
+                "(SELECT schedule_id FROM schedules WHERE brand_id = ?)", mine)  # fmt: skip
+            cursor = await conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            for (table,) in await cursor.fetchall():
+                info = await conn.execute(f"PRAGMA table_info({table})")
+                if "brand_id" in {r[1] for r in await info.fetchall()}:
+                    await conn.execute(f"DELETE FROM {table} WHERE brand_id = ?", mine)  # noqa: S608 — tên bảng đọc từ chính CSDL
+            await insert_audit(conn, action="brand.erase", target=brand_id)
+
+        await self._write(_drop)
+
+    async def remove_org(self, org_id: str) -> None:
+        if org_id == scope.DEFAULT_ORG:
+            raise DirectoryError("Không xóa được mục “Của tôi”")
+
+        async def _drop(conn: aiosqlite.Connection) -> None:
+            await conn.execute("DELETE FROM memberships WHERE org_id = ?", (org_id,))
+            await conn.execute("DELETE FROM organizations WHERE org_id = ?", (org_id,))
+            await insert_audit(conn, action="org.erase", target=org_id)
+
+        await self._write(_drop)
 
     async def _write(self, work: Any) -> None:
         scope.require("admin")

@@ -84,10 +84,15 @@ def register_care_routes(
     async def resume(schedule_id: str) -> dict[str, Any]:
         return vars(await scheduler.set_active(schedule_id, True))
 
-    @app.delete("/v1/schedules/{schedule_id}")
+    @app.post("/v1/schedules/{schedule_id}/cancel")
     async def cancel(schedule_id: str) -> dict[str, str]:
         await scheduler.cancel(schedule_id)
         return {"cancelled": schedule_id}
+
+    @app.delete("/v1/schedules/{schedule_id}")
+    async def remove(schedule_id: str) -> dict[str, str]:
+        await scheduler.remove(schedule_id)
+        return {"deleted": schedule_id}
 
     @app.get("/v1/trash")
     async def list_trash() -> list[dict[str, Any]]:

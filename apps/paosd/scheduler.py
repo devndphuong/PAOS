@@ -196,6 +196,17 @@ class Scheduler:
 
         await self._store.write(_update)
 
+    async def remove(self, schedule_id: str) -> None:
+        """Xóa hẳn lịch cùng lịch sử của nó. Việc mà lịch đã tạo ra thì vẫn còn."""
+        await self._mine(schedule_id)
+
+        async def _drop(conn: aiosqlite.Connection) -> None:
+            for table in ("schedule_runs", "schedules"):
+                await conn.execute(f"DELETE FROM {table} WHERE schedule_id = ?", (schedule_id,))  # noqa: S608 — tên bảng cố định
+            await insert_audit(conn, action="schedule.erase", target=schedule_id)
+
+        await self._store.write(_drop)
+
     async def recover(self) -> None:
         """Gọi một lần lúc khởi động: mốc đã giành nhưng chưa rõ đã tạo việc hay chưa."""
 

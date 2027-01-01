@@ -77,6 +77,17 @@ class Approvals:
         fresh = ids.new_id("appr")
 
         async def _ask(conn: aiosqlite.Connection) -> tuple[Approval, Any]:
+            # Đã từ chối là xong. Việc chạy tiếp sau khi nâng cấp có thể viết lại nội dung hơi khác;
+            # đó không phải cớ để hỏi lại điều người dùng vừa từ chối (ADR-0076).
+            cursor = await conn.execute(
+                f"SELECT {_COLUMNS} FROM approvals "  # noqa: S608 — cột cố định
+                "WHERE process_id = ? AND step_id = ? AND state = 'DENIED' "
+                "ORDER BY decided_at DESC LIMIT 1",
+                (process_id, step_id),
+            )
+            denied = await cursor.fetchone()
+            if denied is not None:
+                return _approval(denied), None
             created = await conn.execute(
                 "INSERT OR IGNORE INTO approvals(approval_id, process_id, step_id, title, "
                 "detail_json, content_hash, state, requested_at, expires_at) "
@@ -192,7 +203,7 @@ class Approvals:
                 conn,
                 action=f"approval.{state.lower()}",
                 actor=by,
-                target=found.title,
+                target=found.process_id,  # không chép tiêu đề: nhật ký không xóa được
                 tier=PermissionTier.CONFIRM,
                 approved_by=by if state == "APPROVED" else None,
                 detail={"approval_id": approval_id, "note": note},

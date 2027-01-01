@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -115,15 +116,30 @@ def _summary(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def register_review_routes(app: FastAPI, data_dir: Path, trash: Trash | None = None) -> None:
+Runs = Callable[[str], Awaitable[list[str]]]  # xóa video dự án đã dựng, trả thứ phải giữ lại
+
+
+async def _no_runs(_project_id: str) -> list[str]:
+    return []
+
+
+def register_review_routes(
+    app: FastAPI, data_dir: Path, trash: Trash | None = None, runs: Runs = _no_runs
+) -> None:
     trash = trash or Trash(None, data_dir)
-    _register(app, data_dir, "reviews", "/v1/reviews", ReviewProject, trash)
-    _register(app, data_dir, "stories", "/v1/stories", StoryProject, trash)
-    _register(app, data_dir, "toons", "/v1/toons", ToonProject, trash)
+    _register(app, data_dir, "reviews", "/v1/reviews", ReviewProject, trash, runs)
+    _register(app, data_dir, "stories", "/v1/stories", StoryProject, trash, runs)
+    _register(app, data_dir, "toons", "/v1/toons", ToonProject, trash, runs)
 
 
-def _register(  # noqa: PLR0915 — mỗi route là một hàm con ngắn
-    app: FastAPI, data_dir: Path, kind: str, url: str, schema: type[BaseModel], trash: Trash
+def _register(  # noqa: PLR0915, PLR0917 — mỗi route là một hàm con ngắn
+    app: FastAPI,
+    data_dir: Path,
+    kind: str,
+    url: str,
+    schema: type[BaseModel],
+    trash: Trash,
+    runs: Runs,
 ) -> None:
     def folder() -> Path:
         return brand_dir(data_dir) / kind
@@ -172,10 +188,12 @@ def _register(  # noqa: PLR0915 — mỗi route là một hàm con ngắn
 
     async def delete_project(project_id: str) -> dict[str, Any]:
         path = _file(project_id)
+        kept: list[str] = []
         if path.is_file():
             title = _summary(read_project(project_id))["title"]
+            kept = await runs(project_id)
             await trash.put("project", f"{kind}: {title}", [path])
-        return {"ok": True}
+        return {"ok": True, "kept": kept}
 
     app.get(url)(list_projects)
     app.get(url + "/{project_id}")(read_project)

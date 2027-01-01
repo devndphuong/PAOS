@@ -1,6 +1,6 @@
 // Đọc truyện (ADR-0050): toàn văn một tập -> hiểu truyện -> vẽ tranh -> đọc bằng giọng đã chọn.
 // Chữ truyện được đọc NGUYÊN VĂN; video dài bao nhiêu là theo chữ. Không có gì tự chạy.
-import { api, h, toast, intro, postJson } from "./lib.js";
+import { erase, api, h, toast, intro, postJson } from "./lib.js";
 
 const STYLES = [["donghua3d", "🐉 Huyền huyễn 3D"], ["painting", "🖌 Tranh thủy mặc"], ["anime", "🌸 Anime"]];
 const DENSITY = [["thua", "Ít tranh (khoảng 45 giây một tranh)", 45], ["vua", "Vừa (khoảng 28 giây)", 28], ["day", "Nhiều (khoảng 16 giây)", 16]];
@@ -317,7 +317,7 @@ async function drawList() {
       ...episodes.filter((e) => e.title === name).sort((a, b) => (a.volume ?? 0) - (b.volume ?? 0)).map((e) => h("div", { class: "row between" },
         h("span", {}, h("strong", {}, `Tập ${e.volume}`), e.volume_title ? ` · ${e.volume_title}` : "", h("span", { class: "hint" }, `${e.done ? " · đã có video" : ""}`)),
         h("span", {}, h("button", { class: "btn", onclick: () => open(e.id) }, "Mở"), " ",
-          h("button", { class: "btn", onclick: async () => { if (confirm(`Xóa dự án tập ${e.volume} của “${name}”? Video đã dựng vẫn còn trong thư mục kết quả.`)) { await api(`/v1/stories/${e.id}`, { method: "DELETE" }); drawList(); } } }, "Xóa")))))));
+          h("button", { class: "btn", onclick: () => erase(`/v1/stories/${e.id}`, `Xóa dự án tập ${e.volume} của “${name}” cùng các video đã dựng từ nó?`, drawList) }, "Xóa")))))));
 }
 
 function draw() {

@@ -26,6 +26,8 @@ from apps.paosd.cost_engine import CostEngine
 from apps.paosd.dashboard import build_overview, build_registry, read_policies
 from apps.paosd.data_routes import register_data_routes
 from apps.paosd.decision_engine import DecisionEngine
+from apps.paosd.erase_routes import register_erase_routes, register_tracking_routes
+from apps.paosd.eraser import Eraser
 from apps.paosd.flow_routes import register_flow_routes
 from apps.paosd.housekeeping import run_forever
 from apps.paosd.insights import Insights
@@ -39,6 +41,7 @@ from apps.paosd.media_routes import register_media_routes
 from apps.paosd.media_store import MediaStore
 from apps.paosd.memory_retriever import MemoryRetriever, RetrievedMemory
 from apps.paosd.memory_store import MemoryItem, MemoryStore
+from apps.paosd.notifier import Notifier
 from apps.paosd.own_videos import OwnVideos
 from apps.paosd.plugin_manager import PluginManager, PluginSummary
 from apps.paosd.process_admin import ProcessAdmin
@@ -53,6 +56,7 @@ from apps.paosd.social_routes import register_social_routes
 from apps.paosd.tenancy import BrandScope, Directory, brand_dir
 from apps.paosd.toon_library import register_library_routes
 from apps.paosd.toon_routes import register_toon_routes
+from apps.paosd.tracking import Tracker
 from apps.paosd.trash import Trash
 from apps.paosd.vault import Vault
 from apps.paosd.workspace_export import ExportFormatError, WorkspaceExporter
@@ -505,14 +509,13 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     directory = directory or Directory(store)
     app.add_middleware(BrandScope, directory=directory)
     app.add_middleware(LocalOnly)  # thêm sau nên chạy trước
-    trash = Trash(store, workspace_root)
+    trash = Trash(store, workspace_root, keep=False)  # xóa là mất thật, cả trên đĩa (ADR-0076)
     artifacts = ArtifactStore(store, workspace_root)
     register_data_routes(app, artifacts, workspace_root)
     media = MediaStore(workspace_root)
     register_business_routes(app, directory, Records(store), manager, store, media)
     register_media_routes(app, media, trash)
     register_flow_routes(app, workspace_root, trash)
-    register_review_routes(app, workspace_root, trash)
     register_chatgpt_routes(app)
     register_toon_routes(app)
     register_library_routes(app, workspace_root, trash)
@@ -524,7 +527,8 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     # riêng của nó cho estimate/record_actual/check_budget (không dùng chung,
     # cùng tinh thần CacheStore).
     cost_engine = CostEngine(store)
-    register_process_routes(app, ProcessAdmin(store, workspace_root, trash))
+    admin = ProcessAdmin(store, workspace_root, trash)
+    register_process_routes(app, admin)
     launcher = JobLauncher(manager, decision_engine, media)
     book = LessonBook(workspace_root)
     register_lesson_routes(app, book)
@@ -552,7 +556,24 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     register_social_routes(
         app, auth, publisher, insights, records, workspace=workspace_root, own=own
     )
+    eraser = Eraser(
+        store=store,
+        records=records,
+        processes=manager,
+        runner=runner,
+        admin=admin,
+        manager=ai_manager,
+        own=own,
+        directory=directory,
+        vault=vault,
+        root=workspace_root,
+    )
+    notifier = Notifier(store)
+    register_review_routes(app, workspace_root, trash, eraser.project_runs)
+    register_erase_routes(app, eraser, trash)
+    register_tracking_routes(app, Tracker(store, records, manager, runner, ai_manager), notifier)
     app.state.publisher, app.state.insights = publisher, insights
+    app.state.notifier, app.state.workspace = notifier, workspace_root
     app.state.housekeeping = partial(
         run_forever,
         scheduler,
@@ -561,6 +582,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         runner,
         ai_manager,
         publisher=publisher,
+        notifier=notifier,
         posting_loop=partial(publisher.run_forever, insights.beat),
     )
 

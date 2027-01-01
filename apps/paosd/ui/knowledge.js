@@ -1,5 +1,5 @@
 // Màn 4 — Knowledge (doc 10 §8): sở thích đã học, đồ thị tri thức, NÚT QUÊN.
-import { api, h, empty, kv, whyNumber, intro, table } from "./lib.js";
+import { erase, api, h, empty, kv, whyNumber, intro, table } from "./lib.js";
 
 export async function render(root, ctx) {
   const prefs = await api("/v1/memory?tier=L3&limit=100");
@@ -18,6 +18,7 @@ export async function render(root, ctx) {
   const openNode = async (n) => {
     const d = await api(`/v1/knowledge/nodes/${n.node_id}`);
     detail.replaceChildren(h("h3", {}, `${n.label} (${n.type})`), h("p", { class: "hint" }, `confidence ${n.confidence.toFixed(2)} · thấy lần đầu ${n.first_seen}`),
+      h("button", { class: "btn danger", onclick: () => erase(`/v1/knowledge/nodes/${n.node_id}`, `Xóa "${n.label}" và các liên kết của nó?`, ctx.refresh) }, "Xóa mục này"),
       d.edges.length === 0 ? h("p", {}, "Chưa có cạnh nào.") : h("ul", { class: "tree" }, ...d.edges.map((e) =>
         h("li", {}, `${label(e.src)} —${e.rel}→ ${label(e.dst)} `, whyNumber(e.confidence.toFixed(2), `Nguồn gốc của cạnh ${e.rel}`, async () => kv(e.provenance))))));
   };

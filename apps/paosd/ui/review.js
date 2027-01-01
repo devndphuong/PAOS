@@ -1,6 +1,6 @@
 // Review truyện & sách (ADR-0049): đưa tư liệu -> chọn kiểu -> Tạo -> duyệt -> Dựng -> tải về.
 // Không có gì tự chạy khi chưa bấm. Dự án lưu ở máy nên đóng app rồi mở lại vẫn làm tiếp được.
-import { api, h, toast, intro, postJson } from "./lib.js";
+import { erase, api, h, toast, intro, postJson } from "./lib.js";
 
 const CATEGORIES = [["manga", "Manga"], ["manhwa", "Manhwa"], ["manhua", "Manhua"], ["comics", "Comics"], ["novel", "Tiểu thuyết"], ["fantasy", "Truyện giả tưởng"], ["fiction", "Hư cấu khác"], ["nonfiction", "Sách phi hư cấu"], ["business", "Sách kinh doanh"], ["education", "Sách học thuật"], ["selfhelp", "Phát triển bản thân"]];
 const STYLES = [["cinematic", "🎬 Điện ảnh"], ["anime", "🌸 Anime"], ["documentary", "📽 Tài liệu"], ["editorial", "📰 Biên tập"], ["fantasy", "🐉 Giả tưởng"], ["professional", "📊 Phân tích"], ["viral", "🔥 Viral ngắn"]];
@@ -274,7 +274,7 @@ async function drawList() {
     list.length ? h("div", { class: "panel" }, h("h3", {}, "Dự án đã lưu"), ...list.map((r) => h("div", { class: "row between" },
       h("span", {}, h("strong", {}, r.title), h("span", { class: "hint" }, ` · ${r.scenes} cảnh${r.done ? " · đã có video" : ""}`)),
       h("span", {}, h("button", { class: "btn", onclick: () => open(r.id) }, "Mở"), " ",
-        h("button", { class: "btn", onclick: async () => { if (confirm(`Xóa dự án “${r.title}”? Video đã dựng vẫn còn trong thư mục kết quả.`)) { await api(`/v1/reviews/${r.id}`, { method: "DELETE" }); drawList(); } } }, "Xóa"))))) : "");
+        h("button", { class: "btn", onclick: () => erase(`/v1/reviews/${r.id}`, `Xóa dự án “${r.title}” cùng các video đã dựng từ nó?`, drawList) }, "Xóa"))))) : "");
 }
 
 function draw() {

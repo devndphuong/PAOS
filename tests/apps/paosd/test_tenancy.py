@@ -26,6 +26,7 @@ from apps.paosd.records import (
     Records,
 )
 from apps.paosd.scheduler import Scheduler
+from apps.paosd.trash import Trash
 from apps.paosd.wiring import Daemon, build_daemon
 from kernel import clock, scope
 from kernel.errors import PaosError
@@ -125,8 +126,11 @@ async def _done(web: httpx.AsyncClient, pid: int) -> dict[str, Any]:
 
 async def _fill(daemon: Daemon, web: httpx.AsyncClient, brand: str) -> dict[str, str]:
     """Tạo mỗi thứ một cái trong thương hiệu A. Trả mã của chúng để B thử với tay lấy."""
+    await daemon.app.state.notifier.beat()  # lần đầu chỉ ghi mốc bắt đầu
     pid = (await web.post("/v1/jobs", json=_JOB)).json()["pid"]
     process = await _done(web, pid)
+    await daemon.app.state.notifier.beat()
+    note = (await web.get("/v1/notifications")).json()["items"][0]["notification_id"]
     artifact = (await web.get("/v1/artifacts")).json()[0]["artifact_id"]
     await web.put(f"/v1/media/{_MARK}.png", content=b"x")
     await web.put(f"/v1/flows/{_MARK}", json={"graph": {"a": 1}})
@@ -139,9 +143,7 @@ async def _fill(daemon: Daemon, web: httpx.AsyncClient, brand: str) -> dict[str,
     assert (await web.put(f"/v1/toon/cast/{toon['id']}", json=cast)).status_code == 200
     run_at = (clock.now() + timedelta(hours=1)).isoformat()
     schedule = (await web.post("/v1/schedules", json={**_JOB, "run_at": run_at})).json()
-    await web.put("/v1/media/rac.png", content=b"x")
-    await web.delete("/v1/media/rac.png")
-    trash = (await web.get("/v1/trash")).json()[0]["id"]
+    message = (await web.post("/v1/manager", json={"request": _MARK})).json()["message_id"]
     project = (await web.post("/v1/projects", json={"name": _MARK})).json()["project_id"]
     campaign = (
         await web.post("/v1/campaigns", json={"project_id": project, "name": _MARK})
@@ -152,6 +154,9 @@ async def _fill(daemon: Daemon, web: httpx.AsyncClient, brand: str) -> dict[str,
             VARIANTS, content_id=content["content_id"], platform="tiktok", title=_MARK,
             caption=_MARK, hashtags=[], aspect="9:16",
         )  # fmt: skip
+        root = daemon.app.state.workspace
+        (root / "rac.txt").write_text("x", encoding="utf-8")
+        trash = (await Trash(daemon.store, root).put("media", _MARK, [root / "rac.txt"]))["id"]
         account = await Records(daemon.store).add(
             ACCOUNTS, platform="tiktok", handle=_MARK, external_id=f"tt-{brand}", state="CONNECTED"
         )
@@ -176,6 +181,8 @@ async def _fill(daemon: Daemon, web: httpx.AsyncClient, brand: str) -> dict[str,
         "character_id": toon["id"],
         "schedule_id": schedule["schedule_id"],
         "item_id": trash,
+        "message_id": message,
+        "notification_id": note,
         "campaign_id": campaign,
         "content_id": content["content_id"],
         "variant_id": made_variant["variant_id"],
@@ -220,6 +227,8 @@ async def test_no_route_leaks_or_touches_another_brand(daemon: Daemon) -> None:
                 values = dict(made)
                 if "/flows/" in path or "/media/" in path:
                     values["name"] = _MARK + (".png" if "/media/" in path else "")
+                if "/work/" in path:
+                    values["action"] = "stop"
                 url = path.format(**values)
                 for method in route.methods - {"HEAD"}:
                     if method in ("PUT", "POST") and "{" not in path:

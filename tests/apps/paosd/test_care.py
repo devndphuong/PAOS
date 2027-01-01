@@ -18,6 +18,7 @@ from apps.paosd import backup as backup_module
 from apps.paosd import config
 from apps.paosd.backup import BackupError, BackupStore
 from apps.paosd.housekeeping import care
+from apps.paosd.process_admin import ProcessAdmin
 from apps.paosd.scheduler import Scheduler
 from apps.paosd.trash import Trash, TrashError
 from apps.paosd.wiring import Daemon, build_daemon
@@ -78,6 +79,12 @@ def _at(monkeypatch: pytest.MonkeyPatch, moment: datetime) -> None:
     monkeypatch.setattr(clock, "now", lambda: moment)
 
 
+def _old_trash(daemon: Daemon) -> ProcessAdmin:
+    """Thùng rác giữ 30 ngày, như trước ADR-0076: mục cũ vẫn phải khôi phục được."""
+    root = daemon.app.state.workspace
+    return ProcessAdmin(daemon.store, root, Trash(daemon.store, root))
+
+
 # --- Thùng rác -------------------------------------------------------------
 
 
@@ -89,7 +96,7 @@ async def test_deleted_job_can_be_restored_and_leaves_an_audit_trail(
     detail = (await web.get(f"/v1/processes/{pid}/detail")).json()
     tasks = await _rows(daemon, "SELECT * FROM process_transitions ORDER BY id")
 
-    trash_id = (await web.delete(f"/v1/processes/{pid}")).json()["trash_id"]
+    trash_id = (await _old_trash(daemon).delete(pid))["trash_id"]
     assert (await web.get(f"/v1/processes/{pid}")).status_code == 404
     assert not Path(detail["folder"]).exists()
 
@@ -103,10 +110,10 @@ async def test_deleted_job_can_be_restored_and_leaves_an_audit_trail(
 
 
 async def test_deleted_files_go_to_trash_and_never_overwrite_on_restore(
-    web: httpx.AsyncClient, tmp_path: Path
+    web: httpx.AsyncClient, daemon: Daemon, tmp_path: Path
 ) -> None:
     await web.put("/v1/media/a.png", content=b"cu")
-    await web.delete("/v1/media/a.png")
+    await Trash(daemon.store, tmp_path).put("media", "a.png", [tmp_path / "media" / "a.png"])
     await web.put("/v1/media/a.png", content=b"moi")
     [item] = (await web.get("/v1/trash")).json()
     assert (await web.post(f"/v1/trash/{item['id']}/restore")).status_code == 409
@@ -327,7 +334,7 @@ async def test_paused_and_cancelled_schedules_do_not_run(
     assert await _scheduler(daemon).tick() == 0
     resumed = (await web.post(f"/v1/schedules/{first['schedule_id']}/resume")).json()
     assert datetime.fromisoformat(resumed["next_run_at"]) > now + timedelta(minutes=10)
-    assert (await web.post(f"/v1/schedules/{second['schedule_id']}/resume")).status_code == 400
+    assert (await web.post(f"/v1/schedules/{second['schedule_id']}/resume")).status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -382,7 +389,7 @@ async def test_restore_refuses_when_the_job_already_exists(
 ) -> None:
     pid = (await web.post("/v1/jobs", json=_JOB)).json()["pid"]
     await _finished(web, pid)
-    item = (await web.delete(f"/v1/processes/{pid}")).json()["trash_id"]
+    item = (await _old_trash(daemon).delete(pid))["trash_id"]
     [folder] = (tmp_path / "trash").glob(f"*/{item}")
     kept = tmp_path / "ban-chep"
     shutil.copytree(folder, kept)

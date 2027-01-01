@@ -1432,3 +1432,21 @@ dựng được khung dọc. Chủ sở hữu muốn tự chọn một hoặc c�
 **Giới hạn.** Facebook mới đăng được Reels (khung dọc, 3 đến 90 giây); video ngang lên Facebook chưa có. Chưa đặt được ảnh thu nhỏ riêng cho YouTube.
 
 **Đã loại.** Tự cắt hoặc đệm viền để video ngang thành dọc: mất nội dung hoặc xấu, người dùng nên tự chọn bản phù hợp.
+
+## ADR-0076 — Xóa là mất thật, theo dõi việc đã giao, thông báo (2027-01-02)
+
+**Bối cảnh.** Chủ sở hữu muốn xóa được mọi thứ mình tạo và tệp trên máy cũng mất theo, trừ dữ liệu đã gắn với mạng xã hội. Giao việc xong lại không biết việc đã được nhận chưa, tới đâu, có dừng hay sửa được không. Ứng dụng cũng chưa có thông báo.
+
+**Quyết định.**
+1. **Xóa hẳn, thay thùng rác 30 ngày** (sửa ADR-0012 và 0061 cho ứng dụng). `Trash(keep=False)` vẫn chuyển tệp qua thư mục trung gian để lỗi giữa chừng thì trả lại được, xong là xóa. Mục trong thùng rác cũ vẫn khôi phục được, hoặc xóa hết.
+2. `Eraser` là nơi duy nhất quyết định xóa gì kéo theo gì: lượt giao việc → kế hoạch → chiến dịch → video → mọi lần dựng và tệp. Việc đang chạy thì dừng trước rồi mới xóa.
+3. **Giữ lại**: tài khoản đang nối, bài đã lên hoặc đang trên đường lên, cùng nội dung và video của chúng. Lời từ chối nói rõ vướng bài nào. Bài lỗi hoặc đã hủy thì xóa được.
+4. Xóa cả kênh hay khách hàng phải gõ đúng tên; kênh mặc định không xóa được.
+5. Trạng thái của lượt giao việc là hàm thuần trên dữ liệu thật (`tracking.stage`): sáu bước, kèm việc làm được lúc đó. Dừng khi đang dựng thì video dở quay về chờ dựng, video xong vẫn còn. Sửa và giao lại sẽ thay việc cũ nếu việc đó chưa có video.
+6. Thông báo suy ra từ dữ liệu ở mỗi nhịp nền chứ không từ event, nên tắt máy giữa chừng không sót. Mỗi việc ở mỗi trạng thái báo đúng một lần, kể cả sau khi bị xóa (giữ lại dòng rỗng trong 90 ngày). Gom mọi kênh của chủ máy; khách hàng chỉ thấy của mình.
+
+**Lỗi tìm ra khi làm.** Hủy việc trong lúc giữ khóa của AI Manager tự khóa chính nó, vì lời báo "việc đã kết thúc" cũng đợi khóa đó. `AiManager.editing()` ghi lại lời báo và xử lý sau.
+
+**Giới hạn.** Bản sao lưu cơ sở dữ liệu còn chữ của thứ đã xóa cho tới khi hết hạn (14 bản). `audit_log` không xóa được theo thiết kế: từ nay chỉ ghi mã, nhưng các dòng cũ có thể còn tiêu đề.
+
+**Đã loại.** Thông báo của Windows: cần thêm quyền và trùng với chuông trong ứng dụng.

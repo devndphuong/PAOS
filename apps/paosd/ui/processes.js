@@ -78,7 +78,9 @@ export async function changed() {
   return list.some((p) => ACTIVE.has(p.state)) || signature(list) !== drawn;
 }
 
+let opened = ""; // mở từ thông báo: hiện chi tiết đúng một lần
 export async function render(root, ctx) {
+  if (ctx.arg !== opened) { opened = ctx.arg; if (opened) showJob(Number(opened), (d) => reuse(d)); }
   const processes = await api("/v1/processes");
   drawn = signature(processes);
   const box = h("div", {}, await approvalPanel(ctx.refresh), launcher(ctx), await schedulePanel(ctx.refresh));

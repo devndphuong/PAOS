@@ -1,6 +1,6 @@
 // Hoạt hình kể chuyện (ADR-0053): 8 bước từ chữ tiếng Việt tới video.
 // Người dùng LUÔN phải xem kịch bản và bấm Xác nhận; máy chủ cũng từ chối dựng bản chưa xác nhận.
-import { api, h, toast, intro, postJson } from "./lib.js";
+import { erase, api, h, toast, intro, postJson } from "./lib.js";
 import { NAMES, actsTab, castTab, labelled, listCast, lookEditor, modelPicker, newId, pairs, placesTab, portrait, saveCast, select } from "./toon-library.js";
 
 const ICONS = { conversation: "💬", story: "📖", education: "🎓", concept: "💡", analysis: "🔍", comparison: "⚖️", debate: "🗣", documentary: "🎥", news: "📰", product: "🛍" };
@@ -726,7 +726,7 @@ async function drawList() {
     found.length ? h("div", { class: "panel" }, ...found.map((p) => h("div", { class: "row between tn-item" },
       h("span", {}, `${ICONS[p.form] ?? "🎬"} `, h("strong", {}, p.title), h("span", { class: "hint" }, ` · ${stateOf(p)}`)),
       h("span", {}, h("button", { class: "btn", onclick: () => open(p.id).catch((e) => toast(e.message, "err")) }, p.done ? "Xem" : "Mở"), " ",
-        h("button", { class: "btn", onclick: async () => { if (confirm(`Xóa dự án “${p.title}”? Video đã dựng vẫn còn trong thư mục kết quả.`)) { await api(`/v1/toons/${p.id}`, { method: "DELETE" }); drawList(); } } }, "Xóa"))))) : h("p", { class: "empty" }, "Chưa có video nào. Bấm “Video mới” để bắt đầu."));
+        h("button", { class: "btn", onclick: () => erase(`/v1/toons/${p.id}`, `Xóa dự án “${p.title}” cùng các video đã dựng từ nó?`, drawList) }, "Xóa"))))) : h("p", { class: "empty" }, "Chưa có video nào. Bấm “Video mới” để bắt đầu."));
   if (runs.size) ui.listTimer = setTimeout(() => { if (!project && tab === "projects") drawList(); }, 3000);
 }
 

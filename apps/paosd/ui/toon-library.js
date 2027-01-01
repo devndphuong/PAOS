@@ -1,6 +1,6 @@
 // Thư viện của màn Hoạt hình (ADR-0054): nhân vật, hành động, bối cảnh. Mọi lựa chọn lấy từ máy chủ,
 // nên không có mục nào ở đây mà bộ dựng không làm được.
-import { api, h, toast } from "./lib.js";
+import { erase, api, h, toast } from "./lib.js";
 
 export const NAMES = {
   age: { child: "Trẻ em", teen: "Thiếu niên", adult: "Người lớn", elder: "Người già" },
@@ -100,7 +100,7 @@ export async function castTab(root, options) {
     h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => edit(blank()) }, "➕ Tạo nhân vật")),
     ready, all.length ? h("h4", {}, "Nhân vật của bạn") : "",
     all.length ? h("div", { class: "tn-grid" }, ...all.map((p) => h("div", { class: "panel tn-person" }, portrait(p), h("strong", {}, p.name), h("span", { class: "hint" }, `${NAMES.gender[p.gender]} · ${NAMES.age[p.age]}`),
-      h("div", { class: "row" }, h("button", { class: "btn", onclick: () => edit(structuredClone(p)) }, "Sửa"), h("button", { class: "btn", onclick: async () => { if (confirm(`Xóa nhân vật “${p.name}” khỏi thư viện? Video đã dựng không bị ảnh hưởng.`)) { await api(`/v1/toon/cast/${p.id}`, { method: "DELETE" }); draw(); } } }, "Xóa"))))) : h("p", { class: "empty" }, "Chưa có nhân vật nào được lưu."));
+      h("div", { class: "row" }, h("button", { class: "btn", onclick: () => edit(structuredClone(p)) }, "Sửa"), h("button", { class: "btn", onclick: () => erase(`/v1/toon/cast/${p.id}`, `Xóa nhân vật “${p.name}” khỏi thư viện? Video đã dựng không bị ảnh hưởng.`, draw) }, "Xóa"))))) : h("p", { class: "empty" }, "Chưa có nhân vật nào được lưu."));
 }
 
 export function actsTab(root, options) {
@@ -129,5 +129,5 @@ export async function placesTab(root) {
     h("p", { class: "lede" }, "Bối cảnh dùng lại được: tranh máy đã vẽ mà bạn giữ lại, hoặc ảnh của bạn. Chọn ở bước 5 của mỗi video thì máy không phải vẽ nữa."),
     h("div", { class: "row" }, input, h("button", { class: "btn primary", onclick: () => input.click() }, "➕ Thêm ảnh bối cảnh")),
     mine.length ? h("div", { class: "tn-grid" }, ...mine.map((m) => h("figure", { class: "tn-act" }, h("img", { src: `/v1/media/${encodeURIComponent(m.name)}/raw`, alt: "", loading: "lazy" }), h("figcaption", {}, m.name.replace(/^canh-/, "").replace(/\.\w+$/, "").slice(0, 40),
-      h("button", { class: "btn", onclick: async () => { if (confirm("Xóa bối cảnh này khỏi thư viện?")) { await api(`/v1/media/${encodeURIComponent(m.name)}`, { method: "DELETE" }); placesTab(root); } } }, "Xóa"))))) : h("p", { class: "empty" }, "Chưa có bối cảnh nào. Dựng xong một video, bạn giữ lại tranh nền ở bước 8."));
+      h("button", { class: "btn", onclick: () => erase(`/v1/media/${encodeURIComponent(m.name)}`, "Xóa bối cảnh này khỏi thư viện?", () => placesTab(root)) }, "Xóa"))))) : h("p", { class: "empty" }, "Chưa có bối cảnh nào. Dựng xong một video, bạn giữ lại tranh nền ở bước 8."));
 }

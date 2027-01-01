@@ -78,6 +78,7 @@ bài giảng dài, mẹo nhớ từ) và bốn định dạng làm ở màn riê
 - [x] Tự động đăng ba mức theo kênh (ADR-0073)
 - [x] YouTube: chọn Shorts, video ngang hoặc cả hai (ADR-0074)
 - [x] Đăng thẳng video có sẵn, không qua AI Manager (ADR-0075)
+- [x] Xóa thật mọi dữ liệu tự tạo, theo dõi việc đã giao, thông báo (ADR-0076)
 - [ ] Facebook: đăng video khung ngang
 
 ## Phase 7 và 8

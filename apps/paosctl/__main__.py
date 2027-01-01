@@ -1406,7 +1406,7 @@ def schedule_list(ctx: click.Context) -> None:
 def schedule_cancel(ctx: click.Context, schedule_id: str) -> None:
     """Hủy một lịch; lịch sử các lần chạy vẫn giữ."""
     with _client(ctx) as client:
-        _delete(client, f"/v1/schedules/{schedule_id}")
+        _post(client, f"/v1/schedules/{schedule_id}/cancel")
     click.echo(f"✓ Đã hủy {schedule_id}")
 
 

@@ -1,5 +1,5 @@
 // Lịch chạy, sao lưu và thùng rác (ADR-0061, ADR-0062).
-import { api, bytes, h, pill, postJson, table, toast } from "./lib.js";
+import { erase, api, bytes, h, pill, postJson, table, toast } from "./lib.js";
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—");
 const STATE = { ACTIVE: ["đang chờ", "ok"], PAUSED: ["tạm dừng", "warn"], DONE: ["đã xong", "info"] };
@@ -27,7 +27,7 @@ export function whenPicker() {
 }
 
 export async function schedulePanel(refresh) {
-  const list = (await api("/v1/schedules")).filter((s) => s.state !== "DONE" || s.runs.some((r) => r.state !== "STARTED"));
+  const list = (await api("/v1/schedules"));
   if (!list.length) return null;
   const run = (path, options) => async () => {
     try { await api(`/v1/schedules/${path}`, options); refresh(); } catch (e) { toast(e.message, "err"); }
@@ -40,7 +40,7 @@ export async function schedulePanel(refresh) {
       h("td", {}, h("div", { class: "row actions" },
         s.state === "ACTIVE" && h("button", { class: "btn", onclick: run(`${s.schedule_id}/pause`, post) }, "Tạm dừng"),
         s.state === "PAUSED" && h("button", { class: "btn", onclick: run(`${s.schedule_id}/resume`, post) }, "Bật lại"),
-        s.state !== "DONE" && h("button", { class: "btn danger", onclick: () => confirm(`Hủy lịch "${s.name}"?`) && run(s.schedule_id, { method: "DELETE" })() }, "Hủy lịch"))));
+        h("button", { class: "btn danger", onclick: () => erase(`/v1/schedules/${s.schedule_id}`, `Xóa lịch "${s.name}"? Việc mà lịch đã tạo thì vẫn còn.`, refresh) }, "Xóa"))));
   })));
 }
 
@@ -55,14 +55,15 @@ export async function carePanels(refresh) {
   const latest = backups[0];
   return [
     h("div", { class: "panel" }, h("h3", {}, "Sao lưu ", latest ? pill("có bản sao", "ok") : pill("chưa có", "warn")),
-      h("p", { class: "hint" }, "PAOS tự sao lưu mỗi ngày và giữ 14 bản: cơ sở dữ liệu, dự án, nhân vật, quy trình. Video và ảnh không nằm trong bản sao vì quá nặng."),
+      h("p", { class: "hint" }, "PAOS tự sao lưu mỗi ngày và giữ 14 bản: cơ sở dữ liệu, dự án, nhân vật, quy trình. Video và ảnh không nằm trong bản sao vì quá nặng. Chữ của thứ bạn đã xóa còn nằm trong các bản cũ cho tới khi chúng hết hạn."),
       latest ? h("div", { class: "where" }, h("b", {}, `${backups.length} bản, mới nhất: `), h("code", {}, latest.path), ` ${bytes(latest.bytes)}`) : null,
       h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "btn", onclick: make }, "Sao lưu ngay"),
         h("span", { class: "hint" }, "Khôi phục: tắt PAOS rồi chạy paosctl backup restore <tên bản>"))),
-    h("div", { class: "panel" }, h("h3", {}, "Thùng rác"),
-      h("p", { class: "hint" }, "Thứ bạn xóa nằm ở đây 30 ngày rồi mới mất hẳn."),
-      trash.length ? table(["Loại", "Tên", "Xóa lúc", ""], trash.slice(0, 50).map((t) => h("tr", {}, h("td", {}, KIND[t.kind] ?? t.kind), h("td", {}, t.label), h("td", {}, when(t.at)),
-        h("td", {}, h("button", { class: "btn", onclick: back(t) }, "Khôi phục"))))) : h("p", {}, "Đang trống.")),
+    trash.length ? h("div", { class: "panel" }, h("h3", {}, "Thùng rác cũ"),
+      h("p", { class: "hint" }, "Thứ đã xóa trước khi PAOS chuyển sang xóa hẳn. Từ nay bấm xóa là mất ngay, không vào đây nữa."),
+      h("button", { class: "btn danger", style: "margin-bottom:12px", onclick: () => erase("/v1/trash", `Xóa hẳn ${trash.length} mục trong thùng rác?`, refresh) }, "Xóa hết thùng rác"),
+      table(["Loại", "Tên", "Xóa lúc", ""], trash.slice(0, 50).map((t) => h("tr", {}, h("td", {}, KIND[t.kind] ?? t.kind), h("td", {}, t.label), h("td", {}, when(t.at)),
+        h("td", {}, h("button", { class: "btn", onclick: back(t) }, "Khôi phục")))))) : "",
   ];
 }
 

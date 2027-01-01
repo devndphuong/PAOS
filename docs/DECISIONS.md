@@ -17,6 +17,7 @@ Mục lục. Nội dung đầy đủ và lý do nằm trong [ADR log](15-adr-log
 | Tách dữ liệu theo thương hiệu: phạm vi bắt buộc, truy vấn, trigger | 0067 |
 | AI Manager: mã quyết định, mô hình chỉ viết, người duyệt | 0068 |
 | Đăng thẳng video có sẵn, không qua AI Manager | 0075 |
+| Xóa là mất thật cả trên đĩa, trừ thứ đã gắn mạng xã hội; theo dõi việc; thông báo | 0076 |
 | YouTube đăng Shorts, video ngang hoặc cả hai; bài học có bố cục ngang riêng | 0074 |
 | Tự động đăng theo lời hứa trong kế hoạch; đánh giá ở cùng tuổi bài; không kết luận khi ít bài | 0073 |
 | Đăng bài: API chính thức, ghi ý định trước, chỉ tin điều đọc lại được; TikTok gửi bản nháp | 0072 |

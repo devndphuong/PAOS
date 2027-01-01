@@ -1,5 +1,5 @@
 // Đăng video có sẵn: chọn tệp, điền thông tin, chọn nơi đăng (ADR-0075). Không qua AI Manager.
-import { api, brandNow, h, intro, pill, postJson, toast } from "./lib.js";
+import { api, brandNow, erase, h, intro, pill, postJson, toast } from "./lib.js";
 
 const TARGETS = { shorts: ["youtube", "YouTube Shorts"], video: ["youtube", "YouTube video thường"], facebook: ["facebook", "Facebook Reels"], tiktok: ["tiktok", "TikTok (gửi bản nháp)"] };
 const PLACES = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
@@ -46,7 +46,7 @@ function chooser() {
     if (!shelf.open || list.childElementCount) return;
     const rows = await api("/v1/own-videos").catch(() => []);
     const pick = (v) => async () => { try { add({ name: v.name, ...(v.places ? v : await api(`/v1/own-videos/${v.id}`)) }); redraw(); } catch (e) { toast(e.message, "err"); } };
-    list.replaceChildren(...(rows.length ? rows.map((v) => h("div", { class: "row wrap", style: "margin:6px 0" }, h("button", { class: "btn", onclick: pick(v) }, "Chọn"), h("span", {}, v.name), pill(v.made ? "PAOS dựng" : "bạn tải lên", "info"), h("span", { class: "hint" }, new Date(v.at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })))) : [h("p", { class: "hint" }, "Kênh này chưa có video nào.")]));
+    list.replaceChildren(...(rows.length ? rows.map((v) => h("div", { class: "row wrap", style: "margin:6px 0" }, h("button", { class: "btn", onclick: pick(v) }, "Chọn"), h("button", { class: "btn danger", onclick: () => erase(`/v1/own-videos/${v.id}`, `Xóa video "${v.name}"?`, () => { draft.videos = draft.videos.filter((x) => x.id !== v.id); redraw(); }) }, "Xóa"), h("span", {}, v.name), pill(v.made ? "PAOS dựng" : "bạn tải lên", "info"), h("span", { class: "hint" }, new Date(v.at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })))) : [h("p", { class: "hint" }, "Kênh này chưa có video nào.")]));
   });
   const shown = draft.videos.map((v) => h("div", { class: "where" }, h("div", { class: "row wrap" }, h("b", {}, v.name || "Video"), pill(shape(v), "info"), h("button", { class: "btn", onclick: () => { draft.videos = draft.videos.filter((x) => x !== v); redraw(); } }, "Bỏ chọn")),
     h("video", { src: `/v1/own-videos/${v.id}/raw`, controls: true, preload: "metadata", style: `max-height:${tall(v) ? 320 : 220}px;max-width:100%;border-radius:10px;margin-top:8px` })));
