@@ -356,3 +356,18 @@ async def test_says_when_prepared_lessons_run_out() -> None:
     assert any("Chỉ còn 2 bài" in n for n in data["plan"]["notes"])
     with pytest.raises(AgentError, match="hết bộ bài"):
         await _plan(_REAL, [], used_titles=titles)
+
+
+@pytest.mark.parametrize(
+    ("text", "count", "per_day"),
+    [
+        ("Làm 7 video dạy hội thoại tiếng Nhật, mỗi ngày 1 video, từ ngày mai", 7, 1),
+        ("mỗi ngày 2 video, làm 6 video tiếng Nhật", 6, 2),
+        ("Làm mỗi ngày 1 video tiếng Nhật", 1, 1),
+        ("7 ngày mỗi ngày 2 video tiếng Nhật", 14, 2),
+    ],
+)
+def test_total_is_not_lost_to_the_daily_pace(text: str, count: int, per_day: int) -> None:
+    """Lỗi thật ngày 2027-01-01: "7 video, mỗi ngày 1 video" chỉ ra một video."""
+    ask = understand(text, _NOW)
+    assert (ask.count, ask.per_day) == (count, per_day)

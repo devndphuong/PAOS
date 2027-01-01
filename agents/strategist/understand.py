@@ -160,7 +160,12 @@ def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
         text,
     )
     per_day = _n(daily[1] or daily[2]) if daily else 1
-    if daily:
+    # "7 video, mỗi ngày 1 video": tổng số nằm ngoài cụm nói về nhịp đăng.
+    apart = f"{text[: daily.start()]} . {text[daily.end() :]}" if daily else ""
+    total = re.search(rf"\b{_NUM}\s+{_THING}", apart)
+    if daily and total and not span:
+        count = _n(total[1])
+    elif daily:
         count = per_day * max(span, 1)
     elif counted:
         count = _n(counted[1])
@@ -180,7 +185,7 @@ def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
         platforms = [p for p in channel.get("platforms") or [] if p in _PLATFORMS]
     if not platforms:
         platforms = list(_PLATFORMS)  # một kênh là một cụm, mặc định lên đủ các nơi
-        notes.append("Bạn chưa nói nền tảng nên tôi chọn TikTok")
+        notes.append("Bạn chưa nói nền tảng nên tôi chọn cả YouTube, Facebook và TikTok")
 
     day = _day(text, now)
     if day is None:
