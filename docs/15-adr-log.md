@@ -1394,3 +1394,6 @@ thì dẫn cả kênh đi sai.
 TikTok không cho biết tỷ lệ xem hết qua đường này. Chưa có so sánh với đối thủ. Mới kiểm bằng nền tảng giả.
 
 **Đã loại.** Để mô hình ngôn ngữ nhận xét số liệu (dễ bịa nguyên nhân); thử nghiệm A/B tự động (một nội dung đăng hai lần là trùng).
+
+**Bổ sung 2027-01-01.** Nối YouTube dùng loại app **Personal** của Google: không xác minh, refresh token không hết hạn 7 ngày, chỉ tài khoản tạo app dùng được.
+Cách cũ (External rồi Publish app) không dùng được: Google nay đòi trang chủ và chính sách quyền riêng tư trên tên miền của mình. Chưa kiểm với kênh dạng Brand Account.

@@ -7,18 +7,16 @@ _TIKTOK = "https://developers.tiktok.com"
 TIKTOK_BACK = "http://127.0.0.1:*/oauth/tiktok/callback/"
 
 _STEPS: dict[str, tuple[tuple[str, str], ...]] = {
-    "youtube": (
-        ("Tạo dự án Google Cloud, đặt tên gì cũng được.", f"{_GOOGLE}/projectcreate"),
-        ("Bật “YouTube Data API v3”: bấm Enable.",
+    "youtube": (  # Personal: không hết hạn 7 ngày, không phải xác minh, chỉ chủ tài khoản dùng
+        ("Đăng nhập Google bằng tài khoản đang quản lý các kênh YouTube của bạn. Chỉ tài khoản này "
+         "mới nối được về sau.", "https://studio.youtube.com/"),
+        ("Tạo app cá nhân: để “Create a new project”, chọn loại “Desktop app”, rồi tải tệp JSON.",
+         f"{_GOOGLE}/auth/overview/personal"),
+        ("Trong đúng dự án vừa tạo, bật “YouTube Data API v3”: bấm Enable.",
          f"{_GOOGLE}/apis/library/youtube.googleapis.com"),
-        ("Bật “YouTube Analytics API” để PAOS đọc được tỷ lệ xem hết.",
+        ("Cũng trong dự án đó, bật “YouTube Analytics API” để PAOS đọc được tỷ lệ xem hết.",
          f"{_GOOGLE}/apis/library/youtubeanalytics.googleapis.com"),
-        ("Khai màn hình xin phép: chọn External, điền tên và email của bạn. Xong vào mục Audience "
-         "bấm “Publish app”, nếu không cứ 7 ngày phải nối lại.", f"{_GOOGLE}/auth/overview"),
-        ("Tạo client, chọn loại “Desktop app”, rồi bấm Download JSON.",
-         f"{_GOOGLE}/auth/clients/create"),
-        ("Chọn tệp vừa tải ở ô dưới đây, rồi bấm Nối. Google báo app chưa xác minh là bình thường: "
-         "đó là app của chính bạn.", ""),
+        ("Chọn tệp vừa tải ở ô dưới đây, rồi bấm Nối.", ""),
     ),
     "facebook": (
         ("Tạo app, chọn mục đích quản lý Trang. Xong chuyển app sang “Live”; để ở chế độ phát "
