@@ -139,7 +139,8 @@ async def overview(store: StateStore, tree: list[dict[str, Any]]) -> list[dict[s
             ),
             "mix": await rows(
                 "SELECT brand_id, COALESCE(json_extract(body_json, '$.format'), ''), COUNT(*) "
-                "FROM contents WHERE state != 'CANCELLED' GROUP BY 1, 2 ORDER BY 3 DESC"
+                "FROM contents WHERE state != 'CANCELLED' "
+                "AND json_extract(body_json, '$.own') IS NULL GROUP BY 1, 2 ORDER BY 3 DESC"
             ),
             "coming": await rows(
                 "SELECT brand_id, title, planned_at, state FROM contents WHERE state NOT IN "

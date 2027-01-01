@@ -75,9 +75,11 @@ function account(platform, data, refresh, name) {
 
 function row(p, refresh) {
   const act = (action, ask) => async () => { if (ask && !confirm(ask)) return; try { await postJson(`/v1/publications/${p.publication_id}/${action}`, {}); refresh(); } catch (e) { toast(e.message, "err"); } };
+  const copy = async () => { try { await navigator.clipboard.writeText(p.caption); toast("Đã chép chú thích, mở TikTok và dán vào"); } catch { toast("Trình duyệt không cho chép", "err"); } };
   return h("tr", {}, h("td", {}, p.title), h("td", {}, placeName(p)), h("td", {}, when(p.publish_at)),
-    h("td", {}, pill(...STATE[p.state]), p.error ? h("div", { class: "hint" }, p.error) : "", p.state === "HANDED" ? h("div", { class: "hint" }, "Chú thích chép ở màn AI Manager.") : ""),
+    h("td", {}, pill(...STATE[p.state]), p.error ? h("div", { class: "hint" }, p.error) : "", ""),
     h("td", {}, h("div", { class: "row wrap" }, p.url ? h("a", { class: "btn", href: p.url, target: "_blank", rel: "noopener" }, "Mở bài") : "",
+      p.state === "HANDED" ? h("button", { class: "btn", onclick: copy }, "Chép chú thích") : "",
       ["FAILED", "UNSURE"].includes(p.state) ? h("button", { class: "btn", onclick: act("retry") }, "Thử lại") : "",
       ["WAITING", "FAILED", "UNSURE"].includes(p.state) ? h("button", { class: "btn danger", onclick: act("cancel", "Hủy bài này?") }, "Hủy") : "")));
 }
@@ -86,6 +88,7 @@ export async function render(root, ctx) {
   const [data, posts, channels] = await Promise.all([api("/v1/social"), api("/v1/publications"), api("/v1/channels")]);
   const name = channels.find((c) => c.brand_id === brandNow())?.name ?? "";
   root.replaceChildren(...intro("Đăng bài", "Tài khoản và hàng chờ của kênh đang làm việc. PAOS chỉ báo “đã lên” khi đọc lại được bài trên nền tảng."),
+    h("div", { class: "row", style: "margin-bottom:12px" }, h("a", { class: "btn primary", href: "#post" }, "Đăng video có sẵn")),
     clusters(channels),
     h("div", { class: "panel" }, h("h3", {}, `Tài khoản của “${name}”`), ...Object.keys(NAMES).map((p) => account(p, data, ctx.refresh, name))),
     h("div", { class: "panel" }, h("h3", {}, "Hàng chờ và bài đã đăng"), posts.length ? table(["Nội dung", "Nơi đăng", "Giờ đăng", "Trạng thái", ""], posts.slice().reverse().map((p) => row(p, ctx.refresh))) : empty("Chưa có bài nào. Duyệt video ở màn AI Manager rồi bấm Đăng.")));

@@ -39,6 +39,7 @@ from apps.paosd.media_routes import register_media_routes
 from apps.paosd.media_store import MediaStore
 from apps.paosd.memory_retriever import MemoryRetriever, RetrievedMemory
 from apps.paosd.memory_store import MemoryItem, MemoryStore
+from apps.paosd.own_videos import OwnVideos
 from apps.paosd.plugin_manager import PluginManager, PluginSummary
 from apps.paosd.process_admin import ProcessAdmin
 from apps.paosd.process_routes import register_process_routes
@@ -547,7 +548,10 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         store=store, records=records, auth=auth, directory=directory, http=social.client
     )
     ai_manager.learn_from(insights.weigh)
-    register_social_routes(app, auth, publisher, insights, records, workspace=workspace_root)
+    own = OwnVideos(store, records, publisher, workspace_root)
+    register_social_routes(
+        app, auth, publisher, insights, records, workspace=workspace_root, own=own
+    )
     app.state.publisher, app.state.insights = publisher, insights
     app.state.housekeeping = partial(
         run_forever,

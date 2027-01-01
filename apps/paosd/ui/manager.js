@@ -133,7 +133,7 @@ export async function render(root, ctx) {
     composer(Boolean(gpt.signed_in && brand?.cloud_ai)),
     bare ? h("div", { class: "note" }, "Kênh này chưa có lĩnh vực hoặc khán giả, nên AI Manager chưa nhận việc. Điền ở màn ", h("a", { href: "#channels" }, "Kênh của tôi"), ".") : "",
     messages.length ? h("div", { class: "panel" }, h("h3", {}, "Trao đổi gần đây"), ...messages.slice(0, 5).map(reply)) : "",
-    ...campaigns.slice().reverse().map((c) => campaignPanel(c, contents.filter((x) => x.campaign_id === c.campaign_id))));
+    ...campaigns.filter((c) => !c.campaign_id.startsWith("camp_own_")).reverse().map((c) => campaignPanel(c, contents.filter((x) => x.campaign_id === c.campaign_id))));
 }
 // Không có gì mới thì không vẽ lại, để phần bạn đang mở ra đọc không tự gập.
 let drawn = "";

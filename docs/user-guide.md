@@ -183,6 +183,14 @@ flowchart LR
 - **TikTok:** PAOS gửi bản nháp vào Hộp thư. Bạn mở TikTok, dán chú thích rồi bấm đăng.
 - **"Đã lên"** nghĩa là PAOS đã đọc lại được bài. *Cần bạn mở xem* nghĩa là quá 24 giờ chưa thấy.
 
+### Đăng video có sẵn (ADR-0075)
+
+1. Chọn đúng kênh ở góc trên bên trái, mở màn *Đăng video*.
+2. Chọn một video, hoặc hai bản của cùng nội dung: một dọc, một ngang.
+3. Điền tiêu đề, mô tả, hashtag. Muốn mỗi nơi một lời khác thì mở *Viết riêng cho từng nơi*.
+4. Tích nơi đăng. Nơi nào không nhận video này thì PAOS ghi rõ vì sao.
+5. Để trống giờ là đăng ngay. Theo dõi kết quả ở màn *Đăng bài*.
+
 ### Tự động đăng và đánh giá (ADR-0073)
 
 - **Cụm kênh:** mỗi kênh trong PAOS là một cụm gồm một tài khoản YouTube, một Trang Facebook và một tài khoản TikTok. Một nội dung làm ra được đăng lên cả

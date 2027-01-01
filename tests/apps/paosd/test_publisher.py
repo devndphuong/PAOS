@@ -71,6 +71,10 @@ class _World:
             headers={"x-paos-brand": brand} if brand else {},
         )  # fmt: skip
 
+    def daemon_root(self) -> Path:
+        """Kho video tự đăng của kênh mặc định."""
+        return self.root / "video-dang"
+
     async def connect(self, brand: str = "") -> None:
         async with self.web(brand) as web:
             for name in ("youtube", "tiktok"):
@@ -110,7 +114,7 @@ class _World:
                 )  # fmt: skip
         for shape in ("doc", "ngang"):
             path = self.root / f"{made['content_id']}-video-{shape}.mp4"
-            path.write_bytes(shape.encode() * 400)
+            path.write_bytes(f"{shape}{made['content_id']}".encode() * 400)
             row = (ids.new_id("art"), process.process_id, str(path), owner.brand_id)
 
             async def _add(conn: Any, row: Any = row) -> None:

@@ -135,21 +135,14 @@ class Publisher:
             if platform not in variants:
                 raise PublishRefused(f"Nội dung này không có bản cho {NAMES[platform]}")
             for aspect in _shapes(content, variants[platform], youtube):
-                path, seconds = await self._file(content["process_id"], aspect)
+                path, seconds = await self._file(content, aspect)
                 if platform == "facebook":
                     if aspect != TALL:
                         raise PublishRefused("Facebook Reels chỉ nhận khung dọc")
                     if seconds and not _REELS[0] <= seconds <= _REELS[1]:
                         raise PublishRefused("Facebook Reels chỉ nhận video từ 3 đến 90 giây")
                 ready.append((platform, aspect, path, await asyncio.to_thread(_sha, path)))
-        for old in await self._records.find(PUBLICATIONS, content_id=content_id):
-            if old["state"] != "CANCELLED" and any(
-                (old["platform"], old["aspect"]) == (platform, aspect)
-                for platform, aspect, _path, _digest in ready
-            ):
-                raise PublishRefused(
-                    f"Nội dung này đã có trong hàng đăng của {place(old)}, không đăng hai lần"
-                )
+        await self._never_twice(content_id, ready)
         made = []
         for platform, aspect, path, digest in ready:
             try:
@@ -166,6 +159,20 @@ class Publisher:
                 ) from exc
         await self._mark(content_id)
         return made
+
+    async def _never_twice(self, content_id: str, ready: list[tuple[str, str, Path, str]]) -> None:
+        """Cùng nội dung, hoặc cùng đúng một tệp, không lên một nơi hai lần."""
+        places = {(platform, aspect): digest for platform, aspect, _path, digest in ready}
+        for old in await self._records.find(PUBLICATIONS, limit=5000):
+            digest = places.get((old["platform"], old["aspect"]))
+            if digest is None or old["state"] == "CANCELLED":
+                continue
+            if old["content_id"] == content_id:
+                raise PublishRefused(
+                    f"Nội dung này đã có trong hàng đăng của {place(old)}, không đăng hai lần"
+                )
+            if old["sha256"] == digest and old["state"] != "FAILED":
+                raise PublishRefused(f"Đúng tệp video này đã đăng hoặc đang chờ ở {place(old)}")
 
     @staticmethod
     def _first(platform: str, when: datetime) -> datetime:
@@ -489,8 +496,12 @@ class Publisher:
         if state != content["state"]:
             await self._records.change(CONTENTS, content_id, state=state)
 
-    async def _file(self, process_id: str | None, aspect: str) -> tuple[Path, float]:
+    async def _file(self, content: dict[str, Any], aspect: str) -> tuple[Path, float]:
         """Đúng tệp video của bản đã duyệt, theo khung hình."""
+        own = (content["body"].get("files") or {}).get(aspect)
+        if own and await asyncio.to_thread(Path(own).is_file):  # video có sẵn (ADR-0075)
+            return Path(own), await asyncio.to_thread(_seconds, Path(own))
+        process_id = content["process_id"]
 
         async def _select(conn: aiosqlite.Connection) -> list[str]:
             cursor = await conn.execute(

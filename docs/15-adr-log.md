@@ -1415,3 +1415,20 @@ dựng được khung dọc. Chủ sở hữu muốn tự chọn một hoặc c�
 **Giới hạn.** Dựng hai khung lâu gần gấp đôi. Hai bài dùng chung tiêu đề và chú thích. YouTube tự xếp loại theo khung và độ dài, PAOS không ép được.
 
 **Đã loại.** Cắt khung dọc thành ngang (mất mặt hoặc chữ); thêm biến thể thứ hai cho YouTube trong `content_variants` (phải dựng lại bảng có khóa ngoại).
+
+---
+
+## ADR-0075 — Đăng thẳng video có sẵn, không qua AI Manager (2027-01-02)
+
+**Bối cảnh.** Chủ sở hữu có sẵn video và chỉ cần một chỗ điền thông tin rồi chọn nơi đăng. Trước đây mọi bài đều phải đi từ kế hoạch của AI Manager.
+
+**Quyết định.**
+1. Màn *Đăng video*: chọn tệp trên máy hoặc video PAOS đã dựng, điền tiêu đề, mô tả, hashtag, chọn YouTube Shorts, YouTube video thường, Facebook, TikTok.
+2. PAOS đo khung hình và độ dài thật (kể cả clip điện thoại ghi kèm góc xoay) và chỉ cho chọn nơi nhận được, kèm lý do với nơi không nhận.
+3. Dùng chung `Publisher`: hàng chờ bền, đọc lại bài, báo đúng trạng thái. Nội dung loại này mang dấu `own`, không hiện ở AI Manager và không dựng lại được.
+4. Chống trùng thêm một lớp: **đúng một tệp** không lên cùng một nơi hai lần, dù điền lại như bài mới.
+5. Kho riêng từng kênh (`video-dang/`), tên tệp là mã băm nên tải lại không tốn chỗ. MOV, M4V, MKV được đổi vỏ sang MP4, không nén lại.
+
+**Giới hạn.** Facebook mới đăng được Reels (khung dọc, 3 đến 90 giây); video ngang lên Facebook chưa có. Chưa đặt được ảnh thu nhỏ riêng cho YouTube.
+
+**Đã loại.** Tự cắt hoặc đệm viền để video ngang thành dọc: mất nội dung hoặc xấu, người dùng nên tự chọn bản phù hợp.

@@ -10,12 +10,13 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
-from starlette.responses import HTMLResponse
+from starlette.responses import FileResponse, HTMLResponse
 
 from apps.paosd import config, social_files
 from apps.paosd.insights import Insights
+from apps.paosd.own_videos import OwnVideos, VideoRefused
 from apps.paosd.publisher import NAMES, Publisher, PublishRefused
-from apps.paosd.records import ACCOUNTS, CONTENTS, PUBLICATIONS, Records
+from apps.paosd.records import ACCOUNTS, CONTENTS, PUBLICATIONS, VARIANTS, Records
 from apps.paosd.social_auth import PLATFORMS, ConnectError, SocialAuth
 from apps.paosd.social_guide import guide
 from kernel import clock
@@ -48,6 +49,24 @@ class Options(_Body):
     synthetic: bool = False
 
 
+class Words(_Body):
+    title: str = Field(default="", max_length=300)
+    description: str = Field(default="", max_length=6000)
+
+
+class OwnPost(_Body):
+    videos: list[str] = Field(min_length=1, max_length=2)
+    targets: list[Literal["shorts", "video", "facebook", "tiktok"]] = Field(
+        min_length=1, max_length=4
+    )
+    title: str = Field(min_length=1, max_length=300)
+    description: str = Field(default="", max_length=6000)
+    tags: list[str] = Field(default_factory=list, max_length=30)
+    each: dict[Name, Words] = Field(default_factory=dict)  # viết riêng cho từng nơi
+    publish_at: datetime | None = None
+    options: Options = Field(default_factory=Options)
+
+
 class Order(_Body):
     platforms: list[Name] = Field(min_length=1, max_length=3)
     youtube: Literal["", "both", "shorts", "video"] = ""  # rỗng: theo lựa chọn lúc duyệt
@@ -59,6 +78,16 @@ def _refused(exc: Exception) -> HTTPException:
     return HTTPException(status_code=409, detail=str(exc))
 
 
+def _when(at: datetime | None) -> datetime | None:
+    """Giờ người dùng chọn, hiểu theo múi giờ của máy. Giờ đã qua thì từ chối."""
+    if at is None:
+        return None
+    at = at if at.tzinfo else at.replace(tzinfo=config.zone())
+    if at < clock.now():
+        raise HTTPException(status_code=409, detail="Giờ đăng đã qua")
+    return at
+
+
 def register_social_routes(
     app: FastAPI,
     auth: SocialAuth,
@@ -67,9 +96,11 @@ def register_social_routes(
     records: Records,
     *,
     workspace: Path,
+    own: OwnVideos,
 ) -> None:
     _google_file(app, auth, workspace)
     _accounts(app, auth, records, workspace)
+    _own_videos(app, own)
     _posts(app, publisher, insights, records)
 
 
@@ -82,6 +113,49 @@ def _google_file(app: FastAPI, auth: SocialAuth, workspace: Path) -> None:
             raise HTTPException(status_code=404, detail="Không còn thấy tệp này, hãy chọn lại")
         await auth.save_app("youtube", found["app_id"], found["secret"])
         return {"ok": True}
+
+
+def _own_videos(app: FastAPI, own: OwnVideos) -> None:
+    @app.get("/v1/own-videos")
+    async def every() -> list[dict[str, Any]]:
+        return await own.all()
+
+    @app.put("/v1/own-videos/{name}")
+    async def upload(name: str, request: Request) -> dict[str, Any]:
+        try:
+            return await own.save(name, request.stream())
+        except VideoRefused as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/v1/own-videos/{video_id}")
+    async def describe(video_id: str) -> dict[str, Any]:
+        try:
+            return await own.describe(video_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Không có video này") from exc
+        except VideoRefused as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/v1/own-videos/{video_id}/raw")
+    async def raw(video_id: str) -> FileResponse:
+        try:
+            return FileResponse(await own.path_of(video_id), media_type="video/mp4")
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Không có video này") from exc
+
+    @app.post("/v1/own-posts")
+    async def post(body: OwnPost) -> list[dict[str, Any]]:
+        when = _when(body.publish_at)
+        words = body.model_dump(include={"title", "description", "tags", "each"})
+        try:
+            return await own.post(
+                body.videos, list(dict.fromkeys(body.targets)), words, when,
+                body.options.model_dump(),
+            )  # fmt: skip
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Không có video này") from exc
+        except (PublishRefused, VideoRefused) as exc:
+            raise _refused(exc) from exc
 
 
 def _accounts(app: FastAPI, auth: SocialAuth, records: Records, workspace: Path) -> None:
@@ -161,18 +235,19 @@ def _posts(app: FastAPI, publisher: Publisher, insights: Insights, records: Reco
     async def publications() -> list[dict[str, Any]]:
         hidden = ("path", "sha256", "ticket", "org_id", "brand_id")
         titles = {c["content_id"]: c["title"] for c in await records.find(CONTENTS, limit=5000)}
+        texts = {v["variant_id"]: v["caption"] for v in await records.find(VARIANTS, limit=9000)}
         return [
-            {**{k: v for k, v in p.items() if k not in hidden}, "title": titles[p["content_id"]]}
+            {
+                **{k: v for k, v in p.items() if k not in hidden},
+                "title": titles[p["content_id"]],
+                "caption": texts.get(p["variant_id"], ""),
+            }
             for p in await records.find(PUBLICATIONS, limit=1000)
         ]
 
     @app.post("/v1/contents/{content_id}/publish")
     async def publish(content_id: str, body: Order) -> list[dict[str, Any]]:
-        when = body.publish_at
-        if when is not None and when.tzinfo is None:
-            when = when.replace(tzinfo=config.zone())
-        if when is not None and when < clock.now():
-            raise HTTPException(status_code=409, detail="Giờ đăng đã qua")
+        when = _when(body.publish_at)
         names = list(dict.fromkeys(body.platforms))
         try:
             return await publisher.plan(

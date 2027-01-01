@@ -434,6 +434,8 @@ class AiManager:
             "drop": ({"PLANNED", "READY", "NEEDS_ATTENTION"}, {"state": "CANCELLED"}),
         }
         states, values = allowed[action]
+        if content["body"].get("own"):
+            raise ValueError("Video bạn tự đăng, xem ở màn Đăng bài")
         if content["state"] not in states:
             now = _STATE_NAMES.get(content["state"], content["state"])
             raise ValueError(f"Nội dung này {now} nên không làm được")
