@@ -1373,3 +1373,24 @@ Nền tảng trong kiểm thử là giả, dựng theo tài liệu. **Chưa đă
 **Giới hạn.** Ứng dụng Facebook còn ở chế độ phát triển thì bài chỉ người trong app thấy, và PAOS không tự phát hiện được. Bài đã giao giờ hẹn cho nền tảng thì hủy ở đó.
 
 **Đã loại.** Đăng qua dịch vụ trung gian (tốn tiền, giao token cho bên thứ ba); tự động hóa trình duyệt (vi phạm điều khoản, dễ khóa tài khoản).
+
+---
+
+## ADR-0073 — Tự động đăng theo lời hứa trong kế hoạch; đánh giá công bằng; làm nhiều hơn thứ được xem (2027-01-01)
+
+**Bối cảnh.** Chủ sở hữu muốn tự động đăng và có phần đánh giá. Tự động mà không rõ phạm vi thì dễ đăng nhầm nội dung cũ hoặc chưa xem; số liệu ít mà kết luận
+thì dẫn cả kênh đi sai.
+
+**Quyết định.**
+1. **Ba mức cho mỗi kênh**: bấm từng bài (mặc định), duyệt video xong tự lên lịch, duyệt kế hoạch là dựng và đăng luôn. Mức đang bật được **ghi ngay trong bản
+   kế hoạch** và chép vào từng nội dung lúc duyệt; bật sau không kéo theo nội dung cũ, tắt sau không đổi kế hoạch đã duyệt.
+2. Lỡ giờ thì dời sang cùng giờ của ngày trống gần nhất, mỗi ngày một bài. Bài người dùng đã hủy không tự đăng lại.
+3. **Đọc số liệu** qua API chính thức: 36 giờ đầu mỗi 4 giờ, tuần đầu mỗi ngày, rồi mỗi tuần tới 90 ngày. Mỗi lần đọc là một dòng. Nền tảng không cho biết thì
+   để trống, không ghi 0.
+4. **So sánh** trong cùng kênh, cùng nền tảng, ở mốc 24 giờ. Dưới 3 bài thì nói chưa đủ; 3 đến 5 bài là gợi ý; từ 6 bài mới nói "nên làm nhiều hơn".
+5. **Học**: định dạng được xem nhiều hơn tới lượt sớm hơn, trọng số kẹp 0,5 đến 2 nên kiểu khác vẫn được thử. Kế hoạch ghi rõ lý do.
+
+**Giới hạn.** So sánh lượt xem không tách được ảnh hưởng của chủ đề, mùa, quảng cáo. Mốc 24 giờ cần máy bật trong khoảng đó; lỡ thì bài không được dùng để so.
+TikTok không cho biết tỷ lệ xem hết qua đường này. Chưa có so sánh với đối thủ. Mới kiểm bằng nền tảng giả.
+
+**Đã loại.** Để mô hình ngôn ngữ nhận xét số liệu (dễ bịa nguyên nhân); thử nghiệm A/B tự động (một nội dung đăng hai lần là trùng).

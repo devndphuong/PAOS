@@ -10,7 +10,8 @@ Cập nhật 2027-01-01. Đọc tệp này trước khi bắt đầu một phiê
 | 4. AI Manager trung tâm | Xong |
 | 5. Nội dung và media | Xong, trừ ba mục chờ chủ sở hữu quyết |
 | 6. Đăng bài | **Đang làm**: mã xong, chờ nối tài khoản thật |
-| 7–8. Số liệu, tối ưu | Chưa bắt đầu |
+| 7. Số liệu, đánh giá | Mã xong, chờ bài thật để có số liệu |
+| 8. Tối ưu | Một phần: chọn định dạng theo kết quả |
 
 ## Phase 2
 
@@ -71,6 +72,15 @@ bài giảng dài, mẹo nhớ từ) và bốn định dạng làm ở màn riê
 - [x] Màn Đăng bài; nút Đăng ở nội dung đã duyệt
 - [ ] Nối tài khoản thật và đăng thử một bài ở chế độ riêng tư: cần chủ sở hữu tạo ứng dụng và đăng nhập
 - [ ] Ảnh bìa riêng cho YouTube; đăng bộ ảnh
+
+- [x] Tự động đăng ba mức theo kênh (ADR-0073)
+
+## Phase 7 và 8
+
+- [x] Tự đọc lượt xem, thích, bình luận, chia sẻ, tỷ lệ xem; màn Đánh giá (ADR-0073)
+- [x] AI Manager làm nhiều hơn định dạng được xem tốt
+- [ ] Kiểm với số liệu thật sau khi nối tài khoản
+- [ ] Học theo giờ đăng và chuyên mục (hiện mới nhận xét, chưa tự đổi)
 
 Kiểu hình của bộ dựng `present` đã được chủ sở hữu duyệt ngày 2027-01-01.
 

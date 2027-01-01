@@ -25,6 +25,11 @@ from sdk.provider import ErrorCode
 
 _MANIFEST_PATH = Path(__file__).parent / "manifest.yaml"
 _NAMES = {"tiktok": "TikTok", "facebook": "Facebook", "youtube": "YouTube"}
+_POSTING = {
+    "ask": "bạn bấm đăng từng bài",
+    "approved": "bạn duyệt video xong là tự lên lịch",
+    "plan": "DUYỆT KẾ HOẠCH NÀY LÀ DỰNG VÀ ĐĂNG CÔNG KHAI LUÔN, không hỏi lại",
+}
 _TRIES = 3  # số lượt viết lại tối đa cho mỗi nhóm ý
 
 
@@ -57,7 +62,8 @@ class StrategistAgent:
         channel: dict[str, Any] = self._inputs.get("brand") or {}
         used = [str(x) for x in self._inputs.get("used_formats") or []]
         self._sources = self._gather(channel)
-        chosen = library.choose(ask.count, channel, ask.formats, used, bool(self._sources))
+        weights = {str(k): float(v) for k, v in (self._inputs.get("format_weights") or {}).items()}
+        chosen = library.choose(ask.count, channel, ask.formats, used, bool(self._sources), weights)
         if not chosen:
             raise AgentError(
                 ErrorCode.INVALID_INPUT,
@@ -79,6 +85,13 @@ class StrategistAgent:
                     f"Tư liệu chưa nói: {', '.join(missing)}. Tôi không tự bịa phần này",
                     hint="Thêm dòng có nhãn, ví dụ: “Chưa được: dây điện ngắn”",
                 )
+        if not ask.formats:
+            notes += [
+                f"Làm nhiều “{library.formats()[k]['name']}” hơn vì được xem gấp {weights[k]:g} "
+                "lần mức thường"
+                for k in dict.fromkeys(chosen)
+                if weights.get(k, 1.0) > 1.2  # noqa: PLR2004 — chênh ít thì không đáng nói
+            ]
         approved = channel.get("formats") or []
         outside = [k for k in dict.fromkeys(chosen) if approved and k not in approved]
         notes += [
@@ -97,6 +110,7 @@ class StrategistAgent:
             "count": len(items),
             "notes": notes,
             "photos": self._inputs.get("photos") or [],
+            "autopost": channel.get("autopost") or "ask",
             "items": items,
         }
         question = f"Duyệt kế hoạch {len(items)} video: {made_plan['name']}?"
@@ -298,6 +312,7 @@ def brief(channel: dict[str, Any], ask: Ask, items: list[dict[str, Any]]) -> dic
         "Định dạng": ", ".join(dict.fromkeys(names)),
         "Cách dựng": ", ".join(dict.fromkeys(made)),
         "Nền tảng": ", ".join(_NAMES[p] for p in ask.platforms),
+        "Đăng bài": _POSTING[str(channel.get("autopost") or "ask")],
     }
     return {k: " ".join(str(v).split()) for k, v in found.items() if v}
 

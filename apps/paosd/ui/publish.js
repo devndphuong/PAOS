@@ -7,19 +7,26 @@ const when = (iso) => new Date(iso).toLocaleString("vi-VN", { dateStyle: "short"
 let typing = false;
 export const isPaused = () => typing;
 
-const STEPS = {
-  youtube: ["Mở console.cloud.google.com, tạo một dự án, bật “YouTube Data API v3”.", "Ở “Google Auth Platform”, chọn đối tượng “External”, rồi bấm “Publish app”. Để ở chế độ thử thì cứ 7 ngày phải nối lại.", "Tạo client loại “Desktop app”, dán Client ID và Client secret vào đây.", "Bấm Nối. Google sẽ báo app chưa xác minh: đó là app của chính bạn."],
-  tiktok: ["Mở developers.tiktok.com, tạo app, thêm “Login Kit” và “Content Posting API”.", `Khai địa chỉ trả về: ${location.protocol}//127.0.0.1:*/oauth/tiktok/callback/`, "Xin quyền user.info.basic và video.upload, thêm tài khoản của bạn vào nhóm thử.", "Dán Client key và Client secret, rồi bấm Nối.", "TikTok chỉ cho gửi bản nháp vào Hộp thư: bạn mở TikTok, viết chú thích và bấm đăng."],
-  facebook: ["Mở developers.facebook.com, tạo app loại Business, chuyển app sang “Live”. App còn ở chế độ phát triển thì bài chỉ người trong app thấy.", "Ở “Graph API Explorer”, chọn app, xin ba quyền pages_show_list, pages_read_engagement, pages_manage_posts, lấy token người dùng.", "Dán App ID và App secret để token dùng được lâu dài, rồi dán token và chọn Trang."],
-};
+// Các bước và liên kết do máy chủ đưa (social_guide.py); người dùng tự đăng nhập và đồng ý ở đó.
+const steps = (guide) => h("ol", {}, ...guide.map(({ text, page }) => h("li", { style: "margin-bottom:8px" }, text, page ? [" ", h("a", { href: page, target: "_blank", rel: "noopener" }, "Mở trang này")] : "")));
 
 function keys(platform, refresh) {
   const id = h("input", { "aria-label": "Mã ứng dụng", placeholder: platform === "tiktok" ? "Client key" : platform === "facebook" ? "App ID" : "Client ID", autocomplete: "off" });
   const secret = h("input", { type: "password", "aria-label": "Khóa ứng dụng", placeholder: "Secret", autocomplete: "off" });
-  const save = async () => {
-    try { await postJson(`/v1/social/${platform}/app`, { app_id: id.value.trim(), secret: secret.value.trim() }); secret.value = ""; typing = false; toast("Đã cất vào kho mật khẩu của Windows"); refresh(); } catch (e) { toast(e.message, "err"); }
+  const store = async (app_id, key) => {
+    try { await postJson(`/v1/social/${platform}/app`, { app_id: app_id.trim(), secret: key.trim() }); secret.value = ""; typing = false; toast("Đã cất vào kho mật khẩu của Windows"); refresh(); } catch (e) { toast(e.message, "err"); }
   };
-  return h("div", { class: "row wrap", oninput: () => { typing = true; } }, id, secret, h("button", { class: "btn", onclick: save }, "Lưu mã ứng dụng"));
+  const file = h("input", { type: "file", accept: ".json,application/json", "aria-label": "Tệp JSON tải từ Google" });
+  file.addEventListener("change", async () => {
+    try {
+      const { installed } = JSON.parse(await file.files[0].text());
+      if (!installed?.client_id) { toast("Tệp này không phải client loại Desktop app", "err"); return; }
+      await store(installed.client_id, installed.client_secret);
+      toast("Xong. Bạn nên xóa tệp JSON vừa tải, PAOS không cần nữa");
+    } catch { toast("Không đọc được tệp này", "err"); }
+  });
+  const byHand = h("div", { class: "row wrap", oninput: () => { typing = true; } }, id, secret, h("button", { class: "btn", onclick: () => store(id.value, secret.value) }, "Lưu mã ứng dụng"));
+  return platform === "youtube" ? h("div", {}, h("div", { class: "field" }, h("label", {}, "Tệp JSON tải từ Google"), file), h("details", {}, h("summary", {}, "Hoặc dán bằng tay"), byHand)) : byHand;
 }
 
 function facebookToken(refresh) {
@@ -39,9 +46,10 @@ function account(platform, data, refresh) {
   const mine = data.accounts.find((a) => a.platform === platform), ready = data.apps[platform];
   const link = async () => { try { const { url } = await postJson(`/v1/social/${platform}/connect`, {}); window.open(url, "_blank", "noopener"); toast("Đăng nhập ở trang vừa mở, xong quay lại đây"); } catch (e) { toast(e.message, "err"); } };
   const off = async () => { if (!confirm(`Ngắt ${NAMES[platform]} "${mine.handle}" khỏi kênh này? Token bị xóa khỏi máy.`)) return; try { await api(`/v1/social/accounts/${mine.account_id}`, { method: "DELETE" }); refresh(); } catch (e) { toast(e.message, "err"); } };
+  const test = async () => { try { const { name } = await postJson(`/v1/social/accounts/${mine.account_id}/check`, {}); toast(`Nối tốt: ${name}`); } catch (e) { toast(e.message, "err"); refresh(); } };
   return h("div", { class: "where" }, h("b", {}, NAMES[platform]), " ", mine ? pill(mine.state === "CONNECTED" ? mine.handle : `${mine.handle}: cần nối lại`, mine.state === "CONNECTED" ? "ok" : "bad") : pill("chưa nối", "info"),
-    h("div", { class: "row wrap", style: "margin:8px 0" }, platform !== "facebook" && ready ? h("button", { class: "btn primary", onclick: link }, mine ? "Nối lại" : "Nối") : "", mine ? h("button", { class: "btn danger", onclick: off }, "Ngắt") : ""),
-    h("details", { open: !mine && !ready }, h("summary", {}, ready ? "Đã có mã ứng dụng. Xem lại cách làm" : "Cách nối, làm một lần cho mọi kênh"), h("ol", {}, ...STEPS[platform].map((s) => h("li", {}, s))), keys(platform, refresh)),
+    h("div", { class: "row wrap", style: "margin:8px 0" }, platform !== "facebook" && ready ? h("button", { class: "btn primary", onclick: link }, mine ? "Nối lại" : "Nối") : "", mine ? h("button", { class: "btn", onclick: test }, "Kiểm tra") : "", mine ? h("button", { class: "btn danger", onclick: off }, "Ngắt") : ""),
+    h("details", { open: !mine && !ready }, h("summary", {}, ready ? "Đã có mã ứng dụng. Xem lại cách làm" : "Cách nối, làm một lần cho mọi kênh"), steps(data.guide[platform]), keys(platform, refresh)),
     platform === "facebook" ? facebookToken(refresh) : "");
 }
 

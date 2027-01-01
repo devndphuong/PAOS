@@ -22,7 +22,7 @@ function channelPanel(c, fields, refresh) {
     line("Định dạng đã làm", c.mix.length ? c.mix.map((x) => `${x.format || "trước khi có thư viện"} ${x.count}`).join(", ") : "chưa có"),
     line("Tư liệu", `${c.assets} tệp`), line("Tài khoản mạng xã hội", c.accounts.length ? c.accounts.map((x) => `${NAMES[x.platform]} ${x.handle}`).join(", ") : "chưa kết nối"),
     line("Chi phí đo được", c.costs.length ? c.costs.map((x) => money(x.amount, x.currency)).join(", ") : "0, mọi thứ chạy trên máy"),
-    line("Lượt xem, tương tác", "chưa có, cần kết nối nền tảng trước"),
+    line("Bài đã lên", n("PUBLISHED") ? h("a", { href: "#insights", onclick: go(c.brand_id, "insights") }, `${n("PUBLISHED")} nội dung, xem đánh giá`) : "chưa có"),
     h("div", { class: "row wrap", style: "margin:12px 0" }, h("button", { class: "btn primary", onclick: go(c.brand_id, "manager") }, "Giao việc cho kênh này"),
       c.waiting ? h("button", { class: "btn", onclick: go(c.brand_id, "manager") }, `${c.waiting} kế hoạch chờ duyệt`) : ""),
     profileCard(c, fields, refresh, c.missing.length > 0 && c.brand_id === brandNow()));

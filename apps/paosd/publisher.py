@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 import subprocess
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -183,6 +183,67 @@ class Publisher:
         return done
 
     # --- nhịp nền --------------------------------------------------------------------------
+    async def auto(self) -> None:
+        """Tự lên lịch cho nội dung mà người dùng đã đồng ý tự đăng NGAY LÚC duyệt kế hoạch. Quyền
+        này ghi trong từng nội dung, nên bật tự đăng không bao giờ kéo theo nội dung cũ."""
+
+        async def _select(conn: aiosqlite.Connection) -> list[tuple[str, str]]:
+            cursor = await conn.execute(
+                "SELECT c.content_id, c.brand_id FROM contents c JOIN brands b USING (brand_id) "
+                "WHERE b.state = 'ACTIVE' AND json_extract(c.body_json, '$.hold') IS NULL AND "
+                "((c.state = 'READY' AND json_extract(c.body_json, '$.autopost') = 'plan') OR "
+                "(c.state = 'APPROVED' AND "
+                "json_extract(c.body_json, '$.autopost') IN ('approved', 'plan'))) "
+                "ORDER BY julianday(c.planned_at)"
+            )
+            return [(r[0], r[1]) for r in await cursor.fetchall()]
+
+        for key, brand in await self._store.read(_select):
+            with scope.use(await self._directory.scope_of(brand)):
+                try:
+                    await self._auto_one(key)
+                except PublishRefused as exc:  # nói một lần rồi để người dùng quyết
+                    content = await self._records.get(CONTENTS, key)
+                    body = {**content["body"], "hold": str(exc)}
+                    await self._records.change(
+                        CONTENTS, key, body=body, error=f"Chưa tự đăng được: {exc}"
+                    )
+
+    async def _auto_one(self, key: str) -> None:
+        content = await self._records.get(CONTENTS, key)
+        live = {a["platform"] for a in await self._records.find(ACCOUNTS, state="CONNECTED")}
+        posts = await self._records.find(PUBLICATIONS, content_id=key)
+        done = {p["platform"] for p in posts}  # kể cả bài bạn đã hủy: không tự đăng lại
+        variants = await self._records.find(VARIANTS, content_id=key)
+        wanted = [v["platform"] for v in variants if v["platform"] in live - done]
+        if not wanted:
+            return
+        if content["state"] == "READY":
+            await self._records.change(CONTENTS, key, state="APPROVED")
+        profile = await self._directory.profile()
+        options = {
+            "privacy": "public",
+            "made_for_kids": profile.get("kids") == "yes",
+            "synthetic": profile.get("ai_label") == "yes",
+        }
+        when = await self._slot(datetime.fromisoformat(content["planned_at"]), wanted)
+        await self.plan(key, wanted, when, options)
+
+    async def _slot(self, planned: datetime, platforms: list[str]) -> datetime:
+        """Giờ đã hẹn; lỡ rồi thì cùng giờ của ngày gần nhất chưa có bài, để không dồn cục."""
+        now = clock.now()
+        if planned > now:
+            return planned
+        taken = {
+            datetime.fromisoformat(p["publish_at"]).astimezone(planned.tzinfo).date()
+            for p in await self._records.find(PUBLICATIONS, platform=platforms, limit=5000)
+            if p["state"] != "CANCELLED"
+        }
+        when = planned + timedelta(days=(now - planned).days)
+        while when <= now or when.date() in taken:
+            when += timedelta(days=1)
+        return when
+
     async def beat(self) -> None:
         now = clock.now().isoformat()
 
@@ -206,11 +267,14 @@ class Publisher:
                         _log.error("Đăng bài %s lỗi: %s", key, redact(type(exc).__name__))
                         await self._later(key, "Lỗi bên trong PAOS, sẽ thử lại")
 
-    async def run_forever(self) -> None:
+    async def run_forever(self, *also: Callable[[], Awaitable[None]]) -> None:
         """Vòng riêng: tải một video mất vài phút không được giữ chân lịch chạy và sao lưu."""
         while True:
             try:
+                await self.auto()
                 await self.beat()
+                for work in also:
+                    await work()
             except Exception:
                 _log.exception("Vòng đăng bài lỗi, thử lại ở nhịp sau")
             await asyncio.sleep(_TICK_SEC)
@@ -339,6 +403,8 @@ class Publisher:
         values: dict[str, Any] = {"url": seen.url or None, "evidence": proof, "error": None}
         if seen.state == "published":
             values["state"] = "PUBLISHED"
+            if item["platform"] == "tiktok":  # người dùng tự bấm đăng, nên giờ thật là bây giờ
+                values["publish_at"] = now.isoformat()
         elif seen.state in ("failed", "missing"):
             values |= {"state": "FAILED", "error": seen.detail}
         else:

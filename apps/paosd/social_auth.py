@@ -30,8 +30,10 @@ _GOOGLE = "https://oauth2.googleapis.com/token"
 _TIKTOK = "https://open.tiktokapis.com/v2/oauth/token/"
 _YT_SCOPES = (
     "https://www.googleapis.com/auth/youtube.upload "
-    "https://www.googleapis.com/auth/youtube.readonly"
+    "https://www.googleapis.com/auth/youtube.readonly "
+    "https://www.googleapis.com/auth/yt-analytics.readonly"
 )
+_TT_SCOPES = "user.info.basic,video.upload,video.list"
 PLATFORMS = ("youtube", "facebook", "tiktok")
 
 
@@ -92,7 +94,7 @@ class SocialAuth:
                    "prompt": "consent select_account", "code_challenge": challenge}  # fmt: skip
             return "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(ask)
         if platform == "tiktok":  # TikTok yêu cầu hex, không phải base64
-            ask = {**common, "client_key": app["id"], "scope": "user.info.basic,video.upload",
+            ask = {**common, "client_key": app["id"], "scope": _TT_SCOPES,
                    "code_challenge": digest.hex()}  # fmt: skip
             return "https://www.tiktok.com/v2/auth/authorize/?" + urlencode(ask)
         raise ConnectError("Nền tảng này nối bằng cách dán token của Trang")
@@ -209,6 +211,21 @@ class SocialAuth:
             ) from exc
         await self._vault.put(ref, json.dumps(token))
         return kept
+
+    async def check(self, account_id: str) -> str:
+        """Gọi thật một lượt đọc để biết nối còn sống. Trả tên tài khoản nền tảng báo về."""
+        account = await self._records.get(ACCOUNTS, account_id)
+        token, platform = await self.token(account), account["platform"]
+        async with self._http() as http:
+            if platform == "youtube":
+                who, name = await self._channel(http, token)
+            elif platform == "tiktok":
+                who, name = await self._creator(http, token)
+            else:
+                who, name = await facebook.page(http, token)
+        if who != account["external_id"]:
+            raise ConnectError("Token đang trỏ tới tài khoản khác, hãy nối lại")
+        return name
 
     async def disconnect(self, account_id: str) -> None:
         scope.require("admin")

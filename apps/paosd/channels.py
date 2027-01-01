@@ -25,6 +25,12 @@ HOSTS = {
 }  # fmt: skip
 MUSIC = {"cute": "Vui nhẹ", "chill": "Thư giãn", "fashion": "Sôi động", "luxury": "Sang, chậm",
          "drop": "Mạnh, dồn dập"}  # fmt: skip
+AUTOPOST = {
+    "ask": "Không: tôi bấm đăng từng bài",
+    "approved": "Tôi duyệt video xong là tự lên lịch",
+    "plan": "Tôi duyệt kế hoạch là dựng và đăng luôn",
+}
+YES_NO = {"no": "Không", "yes": "Có"}
 PLATFORMS = {"tiktok": "TikTok", "facebook": "Facebook", "youtube": "YouTube"}
 
 
@@ -68,6 +74,15 @@ def profile_fields() -> dict[str, Field]:
         ),
         "platforms": Field("Nền tảng đăng", "Sản xuất", "", "many", PLATFORMS),
         "schedule": Field("Giờ đăng ưa thích", "Sản xuất", "Ví dụ: 19:30", "line"),
+        "autopost": Field(
+            "Tự động đăng", "Đăng bài", "Chỉ áp dụng cho kế hoạch duyệt từ lúc này trở đi",
+            "one", AUTOPOST,
+        ),
+        "ai_label": Field(
+            "Khai báo nội dung AI trên YouTube", "Đăng bài",
+            "YouTube yêu cầu khai khi có hình hoặc tiếng AI trông như thật", "one", YES_NO,
+        ),
+        "kids": Field("Nội dung dành cho trẻ em", "Đăng bài", "", "one", YES_NO),
         "quality": Field("Tiêu chí duyệt riêng của kênh", "Sản xuất", "Mỗi dòng một tiêu chí"),
         "facts": Field(
             "Tư liệu nền của kênh", "Chiến lược",

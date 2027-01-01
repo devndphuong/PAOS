@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable, Coroutine
 from datetime import timedelta
+from typing import Any
 
 from apps.paosd.ai_manager import AiManager
 from apps.paosd.awake import Awake
@@ -33,12 +35,14 @@ async def run_forever(
     trash: Trash,
     runner: Runner,
     manager: AiManager,
+    *,
     publisher: Publisher | None = None,
+    posting_loop: Callable[[], Coroutine[Any, Any, None]] | None = None,
 ) -> None:
     """Không bao giờ tự chết: lỗi thì ghi log rồi thử lại ở nhịp sau."""
     recovered, next_care = False, 0.0
     awake = Awake()
-    posting = asyncio.create_task(publisher.run_forever()) if publisher else None
+    posting = asyncio.create_task(posting_loop()) if posting_loop else None
     try:
         while True:
             recovered, next_care = await _beat(

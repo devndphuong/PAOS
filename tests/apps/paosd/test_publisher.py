@@ -15,7 +15,15 @@ import pytest
 
 from apps.paosd import social_auth
 from apps.paosd.publisher import Publisher
-from apps.paosd.records import CAMPAIGNS, CONTENTS, PROJECTS, PUBLICATIONS, VARIANTS, Records
+from apps.paosd.records import (
+    CAMPAIGNS,
+    CONTENTS,
+    METRICS,
+    PROJECTS,
+    PUBLICATIONS,
+    VARIANTS,
+    Records,
+)
 from apps.paosd.wiring import Daemon, build_daemon
 from kernel import clock, ids, scope
 from providers.social import base
@@ -77,7 +85,9 @@ class _World:
             token = {"token": "EAAuser123456789", "page_id": "111"}
             assert (await web.post("/v1/social/facebook/pages", json=token)).is_success
 
-    async def content(self, owner: scope.Scope = scope.DEFAULT, state: str = "APPROVED") -> str:
+    async def content(
+        self, owner: scope.Scope = scope.DEFAULT, state: str = "APPROVED", **more: Any
+    ) -> str:
         """Một nội dung đã duyệt, có tệp thật cho cả hai khung hình."""
         records = Records(self.daemon.store)
         with scope.use(owner):
@@ -90,7 +100,7 @@ class _World:
             )
             made = await records.add(
                 CONTENTS, campaign_id=camp["campaign_id"], title="Chảo <nào>?", state=state,
-                process_id=process.process_id,
+                process_id=process.process_id, **more,
             )  # fmt: skip
             for platform in _ALL:
                 aspect = "16:9" if platform == "youtube" else "9:16"
@@ -345,3 +355,106 @@ async def test_disconnect_erases_the_token(world: _World, safe: dict[tuple[str, 
     left = [n for _, n in safe if "/social/" in n]
     assert left == []
     assert social_auth.app_ref("youtube") + "#0" in {n for _, n in safe}
+
+
+async def test_auto_posting_only_covers_what_the_plan_promised(world: _World) -> None:
+    """Bật tự đăng không được kéo theo nội dung cũ; lỡ giờ thì mỗi ngày một bài."""
+    old = await world.content()
+    past = (clock.now() - timedelta(days=1)).isoformat()
+    made = [
+        await world.content(body={"autopost": "approved"}, planned_at=past),
+        await world.content(body={"autopost": "approved"}, planned_at=past),
+        await world.content(body={"autopost": "plan"}, planned_at=past, state="READY"),
+    ]
+    waiting = await world.content(body={"autopost": "approved"}, planned_at=past, state="READY")
+    await world.publisher.auto()
+    assert await world.rows() == []  # chưa nối tài khoản nào thì chưa làm gì
+    await world.connect()
+    await world.publisher.auto()
+    await world.publisher.auto()  # gọi lại không thêm bài
+    rows = [r for r in await world.rows() if r["platform"] == "youtube"]
+    assert sorted(r["content_id"] for r in rows) == sorted(made)
+    assert len({r["publish_at"][:10] for r in rows}) == 3
+    assert all(r["publish_at"] > clock.now().isoformat() for r in rows)
+    assert not {old, waiting} & {r["content_id"] for r in await world.rows()}
+
+
+async def test_cancelled_by_hand_is_not_posted_again_by_itself(world: _World) -> None:
+    await world.connect()
+    later = (clock.now() + timedelta(hours=3)).isoformat()
+    await world.content(body={"autopost": "approved"}, planned_at=later)
+    await world.publisher.auto()
+    async with world.web() as web:
+        for row in await world.rows():
+            await web.post(f"/v1/publications/{row['publication_id']}/cancel")
+    await world.publisher.auto()
+    assert {r["state"] for r in await world.rows()} == {"CANCELLED"}
+
+
+async def test_numbers_are_read_on_pace_and_compared_at_the_same_age(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await world.connect()
+    insights, records = world.daemon.app.state.insights, Records(world.daemon.store)
+    kinds = ["myth", "myth", "myth", "tips", "tips", "tips"]
+    for kind in kinds:
+        content = await world.content(body={"format": kind, "category": "bếp"})
+        await _post(world, content, ["youtube"])
+    await world.publisher.beat()
+    rows = await world.rows()
+    for row, kind in zip(rows, kinds, strict=True):
+        world.social.views[row["ticket"]["id"]] = 400 if kind == "myth" else 100
+    start = clock.now()
+    for hours in (2, 3, 26):  # 3 giờ: mới đọc xong, chưa tới lượt
+        now = start + timedelta(hours=hours)
+        monkeypatch.setattr(clock, "now", lambda now=now: now)
+        for _ in range(3):
+            await insights.beat()
+    with scope.use(scope.DEFAULT):
+        assert len(await records.find(METRICS)) == 12
+        report = await insights.report()
+        weights = await insights.weigh()
+    assert report["totals"]["views"] == 1500
+    assert report["posts"][0]["watched"] == 55.0
+    assert [(r["name"], r["posts"]) for r in report["formats"]] == [
+        ("Hiểu lầm thường gặp", 3), ("Mẹo ngắn", 3),
+    ]  # fmt: skip
+    assert weights["myth"] > 1.2 > weights["tips"]
+    assert "cần thêm bài để chắc" in report["advice"][0]
+
+
+async def test_every_platform_reports_numbers(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await world.connect()
+    await _post(world, await world.content(), _ALL)
+    await world.publisher.beat()
+    for video in world.social.videos.values():
+        video["posted"] = True
+    await world.hurry()
+    await world.publisher.beat()
+    now = clock.now() + timedelta(hours=2)
+    monkeypatch.setattr(clock, "now", lambda: now)
+    await world.daemon.app.state.insights.beat()
+    with scope.use(scope.DEFAULT):
+        found = {
+            p["platform"]: p for p in (await world.daemon.app.state.insights.report())["posts"]
+        }
+    assert {k: v["views"] for k, v in found.items()} == {
+        "YouTube": 100, "Facebook": 100, "TikTok": 100,
+    }  # fmt: skip
+    assert (found["Facebook"]["likes"], found["Facebook"]["watched"]) == (5, 50.0)
+    assert found["TikTok"]["watched"] is None  # không biết thì để trống, không ghi 0
+
+
+async def test_connection_can_be_checked_for_real(world: _World) -> None:
+    await world.connect()
+    async with world.web() as web:
+        data = (await web.get("/v1/social")).json()
+        assert all(data["guide"][p] for p in _ALL)
+        for account in data["accounts"]:
+            url = f"/v1/social/accounts/{account['account_id']}/check"
+            assert (await web.post(url)).json()["name"] == account["handle"]
+        world.social.fail = [httpx.Response(401, json={"error": {"message": "x", "code": 190}})]
+        bad = next(a for a in data["accounts"] if a["platform"] == "facebook")
+        assert (await web.post(f"/v1/social/accounts/{bad['account_id']}/check")).status_code == 409

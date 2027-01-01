@@ -129,7 +129,12 @@ def candidates(channel: dict[str, Any], sourced: bool = False) -> list[str]:
 
 
 def choose(
-    count: int, channel: dict[str, Any], wanted: list[str], used: list[str], sourced: bool = False
+    count: int,
+    channel: dict[str, Any],
+    wanted: list[str],
+    used: list[str],
+    sourced: bool = False,
+    weights: dict[str, float] | None = None,
 ) -> list[str]:
     """Định dạng cho từng nội dung: hợp mục tiêu của kênh trước, rồi luân phiên để không lặp mãi
     một kiểu. `used` là định dạng các nội dung gần đây của kênh."""
@@ -145,10 +150,11 @@ def choose(
     if not pool:
         return []
     times = Counter(k for k in used if k in pool)
+    liked = weights or {}  # kiểu người xem thích thì đến lượt sớm hơn, không độc chiếm
     out: list[str] = []
     for _ in range(count):
         last = out[-1] if out else None
-        pick = min(pool, key=lambda k: (times[k], k == last, pool.index(k)))
+        pick = min(pool, key=lambda k: (times[k] / liked.get(k, 1.0), k == last, pool.index(k)))
         times[pick] += 1
         out.append(pick)
     return out

@@ -25,6 +25,8 @@ class FakeSocial:
         self.fail: list[httpx.Response] = []
         self.auth: list[str] = []
         self.refreshed = 0
+        self.views: dict[str, int] = {}  # lượt xem từng video; thiếu thì 100
+        self.watched = 55.0
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._serve))
@@ -48,6 +50,8 @@ class FakeSocial:
             token = {"access_token": f"moi-{self.refreshed}", "refresh_token": "r2",
                      "expires_in": 3600}  # fmt: skip
             return httpx.Response(200, json=token)
+        if "youtubeanalytics" in host:
+            return httpx.Response(200, json={"rows": [[1, 4, self.watched]]})
         if "googleapis.com" in host:
             return self._youtube(request, path)
         return self._tiktok(request, path) if "tiktok" in host else self._facebook(request, path)
@@ -59,7 +63,9 @@ class FakeSocial:
             return httpx.Response(200, json={"items": [item]})
         if path.endswith("/youtube/v3/videos") and "/upload/" not in path:
             found = self.videos.get(request.url.params["id"])
-            items = [{"id": request.url.params["id"], "status": self._status(found)}]
+            key = request.url.params["id"]
+            seen = {"viewCount": str(self.views.get(key, 100)), "likeCount": "9"}
+            items = [{"id": key, "status": self._status(found), "statistics": seen}]
             return httpx.Response(200, json={"items": items if found else []})
         if request.method == "POST":
             key = f"s{len(self.sessions)}"
@@ -82,7 +88,9 @@ class FakeSocial:
         return {"uploadStatus": "processed", **video["status"]} if video else {}
 
     # --- Facebook ---
-    def _facebook(self, request: httpx.Request, path: str) -> httpx.Response:
+    def _facebook(  # noqa: PLR0911 — mỗi đường API một nhánh
+        self, request: httpx.Request, path: str
+    ) -> httpx.Response:
         if path.endswith("/me/accounts"):
             page = {"id": "111", "name": "Trang A", "access_token": "EAApage123456789",
                     "tasks": ["CREATE_CONTENT"]}  # fmt: skip
@@ -102,6 +110,18 @@ class FakeSocial:
                 return httpx.Response(200, json={"video_id": key})
             self.videos[order["video_id"]] = {"platform": "facebook", **order}
             return httpx.Response(200, json={"success": True})
+        if path.endswith("/video_insights"):
+            key = path.split("/")[-2]
+            rows = {"fb_reels_total_plays": self.views.get(key, 100),
+                    "post_video_avg_time_watched": 10_000,
+                    "post_video_likes_by_reaction_type": {"like": 3, "love": 2},
+                    "post_video_social_actions": {"COMMENT": 1, "SHARE": 2}}  # fmt: skip
+            data = [{"name": k, "values": [{"value": v}]} for k, v in rows.items()]
+            return httpx.Response(200, json={"data": data})
+        if request.url.params.get("fields") == "length":
+            return httpx.Response(200, json={"length": 20.0})
+        if path.endswith("/me"):
+            return httpx.Response(200, json={"id": "111", "name": "Trang A"})
         key = path.rsplit("/", 1)[1]
         session, video = self.sessions[key], self.videos.get(key)
         full = session["got"] >= session["size"]
@@ -118,7 +138,9 @@ class FakeSocial:
         return httpx.Response(200, json={"status": status, "permalink_url": f"/reel/{key}"})
 
     # --- TikTok ---
-    def _tiktok(self, request: httpx.Request, path: str) -> httpx.Response:
+    def _tiktok(  # noqa: PLR0911 — mỗi đường API một nhánh
+        self, request: httpx.Request, path: str
+    ) -> httpx.Response:
         def ok(data: dict[str, Any]) -> httpx.Response:
             return httpx.Response(200, json={"data": data, "error": {"code": "ok"}})
 
@@ -138,8 +160,14 @@ class FakeSocial:
             if self.sessions[key]["got"] >= self.sessions[key]["size"]:
                 self.videos[key] = {"platform": "tiktok", "posted": False, "at": time.time()}
             return httpx.Response(201)
+        if path.endswith("/video/query/"):
+            [key] = json.loads(request.content)["filters"]["video_ids"]
+            return ok({"videos": [{"view_count": self.views.get(key, 100), "like_count": 1,
+                                   "comment_count": 0, "share_count": 0}]})  # fmt: skip
         key = json.loads(request.content)["publish_id"]
         video = self.videos.get(key)
         if video is None:
             return ok({"status": "PROCESSING_UPLOAD", "uploaded_bytes": self.sessions[key]["got"]})
-        return ok({"status": "PUBLISH_COMPLETE" if video["posted"] else "SEND_TO_USER_INBOX"})
+        if not video["posted"]:
+            return ok({"status": "SEND_TO_USER_INBOX"})
+        return ok({"status": "PUBLISH_COMPLETE", "publicaly_available_post_id": [key]})

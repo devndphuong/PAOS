@@ -10,11 +10,13 @@ from typing import Any
 
 import httpx
 
-from providers.social.base import Post, Seen, SocialError, body, call, kind_of, part
+from providers.social.base import Post, Seen, SocialError, Stats, body, call, kind_of, part, whole
 
 VERSION = "v27.0"
 GRAPH = f"https://graph.facebook.com/{VERSION}"
 RUPLOAD = f"https://rupload.facebook.com/video-upload/{VERSION}"
+_METRICS = ("fb_reels_total_plays", "post_video_avg_time_watched",
+            "post_video_likes_by_reaction_type", "post_video_social_actions")  # fmt: skip
 _OK, _SOONEST = 200, timedelta(minutes=11)
 # Mã lỗi của Graph API: token hỏng; quá nhiều lượt; lỗi tạm thời.
 _AUTH_CODES, _LATER_CODES = {102, 190}, {1, 2, 4, 17, 32, 341, 613}
@@ -80,6 +82,33 @@ class Facebook:
             return Seen("scheduled", url, raw=status)
         return Seen("published", url, raw=status)
 
+    async def stats(self, ticket: dict[str, Any], evidence: dict[str, Any]) -> Stats:
+        reply = await call(
+            self._http, "GET", f"{GRAPH}/{ticket['id']}/video_insights",
+            params={"metric": ",".join(_METRICS), "period": "lifetime"}, headers=self._head,
+        )  # fmt: skip
+        error = body(reply).get("error") or {}
+        if error.get("code") in (10, 200, 283):
+            return Stats(note="Token Facebook thiếu quyền read_insights nên chưa đọc được số liệu")
+        rows = {
+            r["name"]: (r.get("values") or [{}])[0].get("value")
+            for r in self._check(reply).get("data") or []
+        }
+        likes, acts = rows.get(_METRICS[2]), rows.get(_METRICS[3])
+        length = await call(
+            self._http, "GET", f"{GRAPH}/{ticket['id']}", params={"fields": "length"},
+            headers=self._head,
+        )  # fmt: skip
+        seconds = float(body(length).get("length") or 0)
+        shown = whole(rows.get(_METRICS[1]))  # mili giây, tính cả xem lại nên có thể quá 100%
+        acts = acts if isinstance(acts, dict) else {}
+        return Stats(
+            views=whole(rows.get(_METRICS[0])),
+            likes=sum(likes.values()) if isinstance(likes, dict) else whole(likes),
+            comments=whole(acts.get("COMMENT")), shares=whole(acts.get("SHARE")),
+            watched=round(shown / 10 / seconds, 1) if shown is not None and seconds else None,
+        )  # fmt: skip
+
     async def _status(self, ticket: dict[str, Any], fields: str = "status") -> dict[str, Any]:
         reply = await call(
             self._http, "GET", f"{GRAPH}/{ticket['id']}", params={"fields": fields},
@@ -117,3 +146,12 @@ async def lasting(http: httpx.AsyncClient, app_id: str, secret: str, token: str)
              "fb_exchange_token": token}  # fmt: skip
     reply = await call(http, "POST", f"{GRAPH}/oauth/access_token", data=order)
     return str(Facebook._check(reply)["access_token"])
+
+
+async def page(http: httpx.AsyncClient, token: str) -> tuple[str, str]:
+    reply = await call(
+        http, "GET", f"{GRAPH}/me", params={"fields": "id,name"},
+        headers={"Authorization": f"Bearer {token}"},
+    )  # fmt: skip
+    found = Facebook._check(reply)
+    return str(found["id"]), str(found["name"])

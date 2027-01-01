@@ -183,6 +183,13 @@ flowchart LR
 - **TikTok:** PAOS gửi bản nháp vào Hộp thư. Bạn mở TikTok, dán chú thích rồi bấm đăng.
 - **"Đã lên"** nghĩa là PAOS đã đọc lại được bài. *Cần bạn mở xem* nghĩa là quá 24 giờ chưa thấy.
 
+### Tự động đăng và đánh giá (ADR-0073)
+
+- **Tự động đăng:** ở *Kênh của tôi*, mục *Đăng bài*, chọn một mức: bấm từng bài; duyệt video xong tự lên lịch; duyệt kế hoạch là dựng và đăng luôn.
+  Mức này chỉ áp dụng cho kế hoạch duyệt từ lúc đó trở đi, và được ghi rõ trong bản kế hoạch.
+- **Đánh giá:** PAOS tự đọc số liệu. Màn *Đánh giá* so mỗi bài với bài khác của cùng kênh ở mốc 24 giờ, gợi ý nên đổi gì. Dưới 3 bài thì chưa so được.
+- **AI Manager** làm nhiều hơn định dạng được xem tốt, và ghi lý do trong kế hoạch.
+
 ### Bài học tiếng Nhật của kênh
 
 Màn **Bài học**: xem 17 bài soạn sẵn, sửa bài cho riêng kênh đang làm, hoặc soạn bài mới. Bài chưa đúng khuôn được lưu làm nháp và AI Manager không dùng.

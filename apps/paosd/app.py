@@ -28,6 +28,7 @@ from apps.paosd.data_routes import register_data_routes
 from apps.paosd.decision_engine import DecisionEngine
 from apps.paosd.flow_routes import register_flow_routes
 from apps.paosd.housekeeping import run_forever
+from apps.paosd.insights import Insights
 from apps.paosd.knowledge_provider import query_topic
 from apps.paosd.knowledge_store import KGEdge, KGNode, KnowledgeStore
 from apps.paosd.launcher import JobLauncher
@@ -542,10 +543,21 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         workspace=workspace_root,
         http=social.client,
     )
-    register_social_routes(app, auth, publisher, records)
-    app.state.publisher = publisher
+    insights = Insights(
+        store=store, records=records, auth=auth, directory=directory, http=social.client
+    )
+    ai_manager.learn_from(insights.weigh)
+    register_social_routes(app, auth, publisher, insights, records)
+    app.state.publisher, app.state.insights = publisher, insights
     app.state.housekeeping = partial(
-        run_forever, scheduler, backups, trash, runner, ai_manager, publisher=publisher
+        run_forever,
+        scheduler,
+        backups,
+        trash,
+        runner,
+        ai_manager,
+        publisher=publisher,
+        posting_loop=partial(publisher.run_forever, insights.beat),
     )
 
     @app.post("/v1/jobs", response_model=CreateJobResponse)

@@ -6,14 +6,15 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 
-from providers.social.base import Post, Seen, SocialError, body, call, kind_of, part
+from providers.social.base import Post, Seen, SocialError, Stats, body, call, kind_of, part, whole
 
 API = "https://www.googleapis.com/youtube/v3"
+REPORTS = "https://youtubeanalytics.googleapis.com/v2/reports"
 UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
 _CHUNK = 32 * 256 * 1024
 _DONE, _MORE, _GONE = (200, 201), 308, (404, 410)
@@ -107,6 +108,37 @@ class YouTube:
             shown = status.get("privacyStatus")
             return Seen("processing", url, f"Video đang ở chế độ {shown}", status)
         return Seen("published", url, raw=status)
+
+    async def stats(self, ticket: dict[str, Any], evidence: dict[str, Any]) -> Stats:
+        reply = await call(
+            self._http, "GET", f"{API}/videos", params={"part": "statistics", "id": ticket["id"]},
+            headers=self._head,
+        )  # fmt: skip
+        self._check(reply)
+        items = body(reply).get("items") or []
+        if not items:
+            return Stats(note="YouTube không còn video này")
+        found = items[0].get("statistics") or {}
+        shares, watched, note = await self._watched(str(ticket["id"]))
+        return Stats(
+            views=whole(found.get("viewCount")), likes=whole(found.get("likeCount")),
+            comments=whole(found.get("commentCount")), shares=shares, watched=watched, note=note,
+        )  # fmt: skip
+
+    async def _watched(self, video: str) -> tuple[int | None, float | None, str]:
+        """Báo cáo chi tiết chậm một hai ngày và cần quyền riêng; thiếu thì vẫn có số cơ bản."""
+        reply = await call(
+            self._http, "GET", REPORTS, headers=self._head,
+            params={"ids": "channel==MINE", "startDate": "2020-01-01",
+                    "endDate": datetime.now(UTC).strftime("%Y-%m-%d"),
+                    "metrics": "views,shares,averageViewPercentage", "filters": f"video=={video}"},
+        )  # fmt: skip
+        if reply.status_code not in _DONE:
+            return None, None, "Chưa có quyền xem báo cáo chi tiết của YouTube"
+        rows = body(reply).get("rows") or []
+        if not rows:
+            return None, None, ""
+        return whole(rows[0][1]), round(float(rows[0][2]), 1), ""
 
     @staticmethod
     def _check(reply: httpx.Response) -> None:

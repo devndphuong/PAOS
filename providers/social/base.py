@@ -57,6 +57,27 @@ class Seen:
     raw: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Stats:
+    """Số liệu một bài. None: nền tảng không cho biết, khác với 0. `watched`: phần trăm xem trung
+    bình của video."""
+
+    views: int | None = None
+    likes: int | None = None
+    comments: int | None = None
+    shares: int | None = None
+    watched: float | None = None
+    note: str = ""
+
+
+def whole(value: Any) -> int | None:
+    """YouTube trả số dạng chữ; thiếu hay lạ thì coi như không biết."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class Platform(Protocol):
     async def start(self, post: Post) -> dict[str, Any]: ...
 
@@ -65,6 +86,8 @@ class Platform(Protocol):
     async def finish(self, ticket: dict[str, Any], post: Post) -> None: ...
 
     async def look(self, ticket: dict[str, Any], post: Post) -> Seen: ...
+
+    async def stats(self, ticket: dict[str, Any], evidence: dict[str, Any]) -> Stats: ...
 
 
 _AUTH, _BUSY, _SERVER = 401, 429, 500

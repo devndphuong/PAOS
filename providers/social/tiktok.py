@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from providers.social.base import Post, Seen, SocialError, body, call, kind_of, part
+from providers.social.base import Post, Seen, SocialError, Stats, body, call, kind_of, part, whole
 
 API = "https://open.tiktokapis.com/v2"
 _MAX_ONE, _CHUNK = 64_000_000, 32_000_000
@@ -65,6 +65,31 @@ class TikTok:
         if status == "SEND_TO_USER_INBOX":
             return Seen("handed", detail="Mở TikTok, vào Hộp thư để đăng", raw=data)
         return Seen("uploading" if status == "PROCESSING_UPLOAD" else "processing", raw=data)
+
+    async def stats(self, ticket: dict[str, Any], evidence: dict[str, Any]) -> Stats:
+        """Mã bài chỉ có sau khi bài công khai và qua kiểm duyệt, nên hỏi lại nếu chưa có."""
+        ids = evidence.get("publicaly_available_post_id") or []
+        if not ids:
+            data = await self._ask("post/publish/status/fetch/", {"publish_id": ticket["id"]})
+            ids = data.get("publicaly_available_post_id") or []
+        if not ids:
+            return Stats(note="TikTok chưa cho biết mã bài: bài riêng tư hoặc đang kiểm duyệt")
+        fields = "id,view_count,like_count,comment_count,share_count"
+        try:
+            order = {"filters": {"video_ids": [str(x) for x in ids][:20]}}
+            data = await self._ask(f"video/query/?fields={fields}", order)
+        except SocialError as exc:
+            if exc.kind != "auth":
+                raise
+            return Stats(note="Cần nối lại TikTok để cho phép xem số liệu")
+        videos = data.get("videos") or []
+
+        def total(name: str) -> int | None:
+            found = [n for v in videos if (n := whole(v.get(name))) is not None]
+            return sum(found) if found else None
+
+        return Stats(views=total("view_count"), likes=total("like_count"),
+                     comments=total("comment_count"), shares=total("share_count"))  # fmt: skip
 
     async def _ask(self, path: str, order: dict[str, Any]) -> dict[str, Any]:
         reply = await call(self._http, "POST", f"{API}/{path}", json=order, headers=self._head)

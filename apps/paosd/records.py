@@ -72,6 +72,13 @@ PUBLICATIONS = _table(
     "ticket url evidence attempts error",
     "publish_at, created_at",
 )
+METRICS = _table(
+    "metrics",
+    "metric_id",
+    "met",
+    "publication_id seen_at age_hours views likes comments shares watched",
+    "seen_at",
+)
 _JSON = frozenset(
     {"platforms", "body", "hashtags", "capabilities", "options", "ticket", "evidence"}
 )

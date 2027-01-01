@@ -15,6 +15,7 @@ import json
 import logging
 import os
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, ClassVar
 
@@ -90,9 +91,14 @@ class AiManager:
         self._launcher = launcher
         self._directory = directory
         self._lessons = lessons
+        self._weigh: Callable[[], Awaitable[dict[str, float]]] | None = None
         self._records = Records(store)
         # Event và nhịp nền có thể tới cùng lúc; hai lượt xen nhau sẽ dựng một video hai lần.
         self._lock = asyncio.Lock()
+
+    def learn_from(self, weigh: Callable[[], Awaitable[dict[str, float]]]) -> None:
+        """Nguồn cho biết định dạng nào được xem nhiều hơn ở kênh đang làm việc."""
+        self._weigh = weigh
 
     # --- Nhận lời ----------------------------------------------------------
 
@@ -139,6 +145,7 @@ class AiManager:
                     "now": now.isoformat(),
                     "engine": engine,
                     "sources": sources,
+                    "format_weights": await self._weigh() if self._weigh else {},
                     "own_lessons": self._lessons.own() if self._lessons else [],
                     "media": photos or [],
                     "photos": photos or [],
@@ -225,6 +232,8 @@ class AiManager:
         )
         for n, item in enumerate(plan["items"], 1):
             body = {k: item[k] for k in _BODY if k in item}
+            if plan.get("autopost"):  # đã ghi trong bản kế hoạch mà bạn duyệt
+                body["autopost"] = plan["autopost"]
             shapes = library.engines()[_engine(item)]["aspects"]
             aspects = aspects_for(plan["platforms"], shapes)
             content = await self._records.ensure(
@@ -446,6 +455,7 @@ class AiManager:
             title = str(values.pop("title", "") or content["title"])
             redraw = values.pop("redraw", None) or []
             body |= values
+            body.pop("hold", None)
             size = len(body["points"])
             if "points" in values and "keys" not in values:
                 body["keys"] = [headline(p, 30) for p in body["points"]]

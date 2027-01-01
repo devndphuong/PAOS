@@ -16,6 +16,7 @@ Mục lục. Nội dung đầy đủ và lý do nằm trong [ADR log](15-adr-log
 | Tự bật bằng khóa Run; token trong Credential Manager | 0066 |
 | Tách dữ liệu theo thương hiệu: phạm vi bắt buộc, truy vấn, trigger | 0067 |
 | AI Manager: mã quyết định, mô hình chỉ viết, người duyệt | 0068 |
+| Tự động đăng theo lời hứa trong kế hoạch; đánh giá ở cùng tuổi bài; không kết luận khi ít bài | 0073 |
 | Đăng bài: API chính thức, ghi ý định trước, chỉ tin điều đọc lại được; TikTok gửi bản nháp | 0072 |
 | Một bộ dựng cho mọi định dạng, dựng theo từng cảnh, hình thức của kênh | 0071 |
 | Kênh, định dạng, khuôn hình, bộ dựng tách rời; định dạng thử nghiệm không tự lan | 0070 |

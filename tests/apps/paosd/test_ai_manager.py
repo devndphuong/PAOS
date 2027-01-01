@@ -425,6 +425,17 @@ async def test_each_channel_gets_its_own_formats_look_and_checks(world: _World) 
         assert "nhắc tới kênh RevAll" in lost["reply"]
 
 
+async def test_plan_says_how_it_will_be_posted_before_you_approve(world: _World) -> None:
+    await world.channel(scope.DEFAULT_BRAND, formats=["tips"], autopost="plan")
+    async with world.web() as web:
+        ask = await _planned(web, "Làm 1 video tiktok cà phê từ mai")
+        assert "DỰNG VÀ ĐĂNG CÔNG KHAI LUÔN" in ask["detail"]["Kế hoạch"]
+        await world.channel(scope.DEFAULT_BRAND, formats=["tips"])  # tắt sau đó không đổi lời hứa
+        await _decide(web, ask)
+        [c] = await _poll(lambda: web.get("/v1/contents"), lambda c: _states(c) == ["READY"])
+        assert c["body"]["autopost"] == "plan"
+
+
 async def test_clients_are_not_channels(world: _World) -> None:
     async with world.web() as web:
         org = (await web.post("/v1/organizations", json={"name": "Khách"})).json()["org_id"]

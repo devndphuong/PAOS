@@ -11,9 +11,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import HTMLResponse
 
 from apps.paosd import config
+from apps.paosd.insights import Insights
 from apps.paosd.publisher import NAMES, Publisher, PublishRefused
 from apps.paosd.records import ACCOUNTS, CONTENTS, PUBLICATIONS, Records
 from apps.paosd.social_auth import PLATFORMS, ConnectError, SocialAuth
+from apps.paosd.social_guide import guide
 from kernel import clock
 from providers.social.base import SocialError
 
@@ -51,10 +53,14 @@ def _refused(exc: Exception) -> HTTPException:
 
 
 def register_social_routes(
-    app: FastAPI, auth: SocialAuth, publisher: Publisher, records: Records
+    app: FastAPI,
+    auth: SocialAuth,
+    publisher: Publisher,
+    insights: Insights,
+    records: Records,
 ) -> None:
     _accounts(app, auth, records)
-    _posts(app, publisher, records)
+    _posts(app, publisher, insights, records)
 
 
 def _accounts(app: FastAPI, auth: SocialAuth, records: Records) -> None:
@@ -64,6 +70,7 @@ def _accounts(app: FastAPI, auth: SocialAuth, records: Records) -> None:
         found = [a for a in await records.find(ACCOUNTS) if a["state"] != "ARCHIVED"]
         return {
             "apps": {p: await auth.has_app(p) for p in PLATFORMS},
+            "guide": guide(),
             "accounts": [{k: v for k, v in a.items() if k not in hidden} for a in found],
         }
 
@@ -91,6 +98,13 @@ def _accounts(app: FastAPI, auth: SocialAuth, records: Records) -> None:
         except (ConnectError, SocialError) as exc:
             raise _refused(exc) from exc
 
+    @app.post("/v1/social/accounts/{account_id}/check")
+    async def check(account_id: str) -> dict[str, str]:
+        try:
+            return {"name": await auth.check(account_id)}
+        except (ConnectError, SocialError) as exc:
+            raise _refused(exc) from exc
+
     @app.delete("/v1/social/accounts/{account_id}")
     async def disconnect(account_id: str) -> dict[str, str]:
         await auth.disconnect(account_id)
@@ -114,7 +128,11 @@ def _accounts(app: FastAPI, auth: SocialAuth, records: Records) -> None:
         return HTMLResponse(f"{page}<p>{escape(text)}</p>", headers=headers)
 
 
-def _posts(app: FastAPI, publisher: Publisher, records: Records) -> None:
+def _posts(app: FastAPI, publisher: Publisher, insights: Insights, records: Records) -> None:
+    @app.get("/v1/insights")
+    async def report() -> dict[str, Any]:
+        return await insights.report()
+
     @app.get("/v1/publications")
     async def publications() -> list[dict[str, Any]]:
         hidden = ("path", "sha256", "ticket", "org_id", "brand_id")
