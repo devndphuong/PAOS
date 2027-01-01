@@ -438,3 +438,4 @@ p.bad { color: var(--bad); }
 .note-open small { color: var(--dim); }
 .note-pop { display: grid; gap: 2px; text-align: left; cursor: pointer; max-width: 360px; }
 @media (max-width: 700px) { .note-panel { left: 8px; width: calc(100vw - 16px); } }
+.where .ask, .panel .ask { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }

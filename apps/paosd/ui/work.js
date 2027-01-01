@@ -22,9 +22,11 @@ function buttons(m, { refresh, edit, open }) {
     h("button", { class: "btn danger", onclick: () => erase(`/v1/manager/${m.message_id}`, `Xóa việc "${m.request.slice(0, 80)}"${m.videos.length ? ` cùng kế hoạch và ${m.videos.length} video của nó? Video đã gắn với mạng xã hội được giữ lại.` : "?"}`, async () => { if (open) location.hash = "manager"; await refresh(); }) }, "Xóa"));
 }
 
-function head(m) {
+const brief = (text) => (text.length > 140 ? `${text.slice(0, 140).trimEnd()}…` : text);
+
+function head(m, full = false) {
   const failed = m.stage.color === "bad" && m.error;
-  return [h("div", { class: "row between" }, h("b", {}, m.request), pill(m.stage.text, m.stage.color)),
+  return [h("div", { class: "row between" }, h("b", { class: "ask", style: "white-space:pre-line" }, full ? m.request : brief(m.request)), pill(m.stage.text, m.stage.color)),
     h("div", { class: "hint tight" }, `Giao lúc ${when(m.created_at)}`), track(m.stage.steps),
     failed ? h("p", { class: "bad" }, `Lý do: ${m.error}`) : "",
     m.stage.steps.length ? "" : h("p", { style: "white-space:pre-wrap" }, m.reply)];
@@ -48,7 +50,7 @@ export async function detailPanel(id, tools) {
     ...v.posts.map((p) => h("div", {}, `${p.place}: ${POST[p.state]}`, p.url ? [" ", h("a", { href: p.url, target: "_blank", rel: "noopener" }, "mở bài")] : "", p.error ? ` (${p.error})` : "")),
     h("div", { class: "row wrap" }, v.pid ? h("a", { class: "btn", href: `#projects/${v.pid}` }, "Xem tệp") : "",
       h("button", { class: "btn danger", onclick: () => erase(`/v1/contents/${v.content_id}`, `Xóa video "${v.title}"?`, tools.refresh) }, "Xóa video")));
-  return h("div", { class: "panel" }, h("div", { class: "row between" }, h("h3", { class: "tight" }, "Chi tiết việc"), back), ...head(m),
+  return h("div", { class: "panel" }, h("div", { class: "row between" }, h("h3", { class: "tight" }, "Chi tiết việc"), back), ...head(m, true),
     m.expires_at ? h("p", { class: "hint" }, `Kế hoạch chờ bạn duyệt tới ${when(m.expires_at)}, quá giờ thì coi như từ chối.`) : "",
     buttons(m, { ...tools, open: true }),
     m.videos.length ? [h("h3", {}, `Video (${m.videos.length})`), ...m.videos.map(video)] : "",
