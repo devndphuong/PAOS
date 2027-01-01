@@ -43,7 +43,8 @@ def compose(platform: str, item: dict[str, Any], channel: dict[str, Any]) -> dic
     hook = str(item.get("hook") or "").strip()
     hook = "" if hook.strip(" .!").lower() == title.strip(" .!").lower() else hook
     cta = str(item.get("cta") or "").strip()
-    ask = f"{cta} Viết câu trả lời ở bình luận nhé." if saying else ""
+    call = "Viết câu của bạn" if lesson.get("drill") else "Viết câu trả lời"
+    ask = f"{_ended(cta)} {call} ở bình luận nhé." if saying else ""
     follow = str(channel.get("cta") or "").strip().rstrip(".") if lesson else cta
     follow = f"{follow}." if follow and follow[-1] not in ".!?…" else follow
     points = _points(item, saying)

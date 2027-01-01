@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from agents.lesson import bank, phrases
+from agents.lesson import bank, phrases, reader
 from agents.lesson.agent import VOICES
 from agents.strategist import ideas, library
 from agents.strategist.brief import Brief
@@ -202,41 +202,77 @@ class StrategistAgent:
         made: list[dict[str, Any]] = []
         said: list[str] = []
         taken: set[str] = set()
+        sources = str(self._inputs.get("sources") or "")
         for job in jobs[:count]:
             about = job.topic or (request if not ask.briefs else job.orders)
-            own = phrases.given(job.get("content"))
+            paper = reader.read(job.whole if ask.briefs else request, sources)
+            own = phrases.complete(paper.phrases)
             if own:
-                groups, title = [own[: phrases.MOST]], job.topic or _title(own, about)
+                group = await self._meanings(own[: phrases.MOST], said)
+                title = job.topic or paper.title or _title(own, about)
                 if len(own) > phrases.MOST:
                     said.append(f"Mỗi video tối đa {phrases.MOST} câu, tôi lấy các câu đầu")
+                said.append("Câu tiếng Nhật và nghĩa lấy nguyên từ đề bài, không thêm câu nào")
             else:
-                groups, title = [await self._pick(about, how_many(about), taken, said)], job.topic
-            for group in groups:
-                taken |= {p["ja"] for p in group}
-                topic = phrases.topic_of(about)
-                name = (
-                    title or _named(request, count) or f"{len(group)} câu {_kind(topic)}tiếng Nhật"
-                )
-                again = sum(i["title"].startswith(name[:1].upper() + name[1:]) for i in made)
-                name += f", phần {again + 1}" if again else ""
-                lesson = phrases.build(name, group, host, _question(job) or _asked(topic, group))
-                wrong = phrases.problems(lesson)
-                if wrong:
-                    raise AgentError(
-                        ErrorCode.INVALID_INPUT, f"“{name}”: {'; '.join(wrong)}",
-                        hint="Thêm dòng “Cách đọc: …” và “Nghĩa: …” dưới câu đó rồi giao lại",
-                    )  # fmt: skip
-                made.append(phrases.outline(lesson))
-        if any(phrases.given(j.get("content")) for j in jobs):
-            notes.append(
-                "Câu tiếng Nhật, cách đọc và nghĩa lấy nguyên từ đề bài, không thêm câu nào"
-            )
+                group, title = await self._pick(about, how_many(about), taken, said), job.topic
+            taken |= {p["ja"] for p in group}
+            topic = phrases.topic_of(about)
+            name = title or _named(request, count) or f"{len(group)} câu {_kind(topic)}tiếng Nhật"
+            again = sum(i["title"].startswith(name[:1].upper() + name[1:]) for i in made)
+            name += f", phần {again + 1}" if again else ""
+            question = paper.ask or _question(job) or _asked(topic, group)
+            lesson = phrases.build(name, group, host, question)
+            wrong = phrases.problems(lesson)
+            if wrong:
+                raise AgentError(
+                    ErrorCode.INVALID_INPUT, f"“{name}”: {'; '.join(wrong)}",
+                    hint="Thêm dòng nghĩa tiếng Việt ngay dưới câu đó rồi giao lại",
+                )  # fmt: skip
+            explained = await self._explain(group, paper, said) if paper.explain else {}
+            lesson = phrases.teach(lesson, paper, explained)
+            said += [f"Chưa làm được lời dặn này: “{x}”" for x in paper.unclear]
+            made.append(phrases.outline(lesson))
+            said.append(_course(lesson))
         notes += dict.fromkeys(said)
-        notes.append(
-            "Mạch video: hai nhân vật gặp nhau, mỗi câu một bối cảnh riêng (nghe nhanh, nghe chậm, "
-            "nhân vật kia đáp lại), rồi câu hỏi cuối"
-        )
         return made
+
+    async def _meanings(self, group: list[dict[str, Any]], said: list[str]) -> list[dict[str, Any]]:
+        """Câu nào đề bài không ghi nghĩa thì máy dịch, và nói rõ câu đó do máy dịch."""
+        out = []
+        for phrase in group:
+            if phrase.get("vi"):
+                out.append(phrase)
+                continue
+            try:
+                ask = {"text": phrase["ja"], "source": "ja", "target": "vi"}
+                text = str((await self._ctx.call("text.translate@1", ask))["text"]).strip(" .\n")
+            except Exception:  # máy chưa cài bộ dịch: để bước kiểm bài nói đúng câu nào thiếu
+                text = ""
+            if text:
+                said.append(f"Nghĩa của “{phrase['ja']}” do máy dịch: {text}. Bạn kiểm lại")
+            out.append({**phrase, "vi": text[:1].upper() + text[1:]})
+        return out
+
+    async def _explain(
+        self, group: list[dict[str, Any]], paper: reader.Paper, said: list[str]
+    ) -> dict[int, dict[str, str]]:
+        """Lời giải thích từng câu: của người dùng, của kho N5, rồi mới tới AI viết."""
+        found = {n: phrases.explained(p, paper.patterns) for n, p in enumerate(group)}
+        outside = self._inputs.get("engine") == "chatgpt"
+        for n in [n for n, x in found.items() if not x]:
+            order = phrases.explain_order(group[n])
+            try:
+                out = await self._ctx.call("text.assist@1" if outside else "text.generate@1", order)
+                found[n] = phrases.accept_note(str(out.get("text") or ""))
+            except Exception:  # không có lời giải thích thì vẫn dạy câu đó, và nói rõ
+                found[n] = {}
+            said.append(
+                f"Lời giải thích câu {n + 1} do AI viết, bạn kiểm kỹ"
+                if found[n]
+                else f"Câu {n + 1} chưa có lời giải thích: kho chưa có mẫu này. Bạn thêm dòng "
+                "“Giải thích: …” dưới câu đó nếu cần"
+            )
+        return found
 
     async def _pick(
         self, about: str, many: int, taken: set[str], notes: list[str]
@@ -404,6 +440,18 @@ def _named(request: str, count: int) -> str:
     line = " ".join(request.split()).strip(" .")
     plain = count == 1 and len(line) <= 70 and not MAKE.search(line.lower())  # noqa: PLR2004
     return line if plain else ""
+
+
+def _course(lesson: dict[str, Any]) -> str:
+    """Mạch của đúng video này, để người dùng so với điều mình đã dặn."""
+    each = "nghe nhanh, nghĩa, nghe chậm"
+    each += ", giải thích cách dùng" if any(p.get("why") for p in lesson["phrases"]) else ""
+    last = "bài tập cho người xem" if lesson.get("drill") else "câu hỏi cho người xem"
+    practice = "nhân vật nói liền cả đoạn, rồi " if lesson.get("practice") else "rồi "
+    return (
+        f"Mạch video: hai nhân vật gặp nhau; mỗi câu một bối cảnh ({each}, nhân vật kia nói lại); "
+        f"{practice}{last}"
+    )
 
 
 def _question(job: Brief) -> str:

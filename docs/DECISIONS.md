@@ -20,6 +20,7 @@ Mục lục. Nội dung đầy đủ và lý do nằm trong [ADR log](15-adr-log
 | Xóa là mất thật cả trên đĩa, trừ thứ đã gắn mạng xã hội; theo dõi việc; thông báo | 0076 |
 | Đề bài viết sẵn đọc theo mục; câu của người dùng giữ nguyên từng chữ; bài mẫu câu | 0077 |
 | Một màn để xem, duyệt, chọn bản và đăng; thông tin bài đăng tự viết từ kịch bản | 0078 |
+| Đề bài tự do đọc bằng luật, lời dặn không làm được thì nói rõ; furigana của người dùng là chuẩn | 0079 |
 | YouTube đăng Shorts, video ngang hoặc cả hai; bài học có bố cục ngang riêng | 0074 |
 | Tự động đăng theo lời hứa trong kế hoạch; đánh giá ở cùng tuổi bài; không kết luận khi ít bài | 0073 |
 | Đăng bài: API chính thức, ghi ý định trước, chỉ tin điều đọc lại được; TikTok gửi bản nháp | 0072 |

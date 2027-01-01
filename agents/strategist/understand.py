@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
 
-from agents.lesson import phrases
+from agents.lesson import phrases, reader
 from agents.strategist import brief, library
 
 MAX_ITEMS = 30
@@ -127,7 +127,7 @@ _NO_LANGUAGE = (
 def is_japanese(text: str, channel: dict[str, Any]) -> bool:
     """Câu này nói về tiếng Nhật, hoặc kênh vốn dạy tiếng Nhật."""
     about = f"{channel.get('niche') or ''} {channel.get('name') or ''}".lower()
-    japanese = _JAPAN.search(text) or phrases.JAPANESE.search(text) or _JAPANESE.search(about)
+    japanese = _JAPAN.search(text) or reader.JAPANESE.search(text) or _JAPANESE.search(about)
     return bool(japanese and not _ABOUT_JAPAN_ONLY.search(text))
 
 

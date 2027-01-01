@@ -1478,3 +1478,17 @@ dựng được khung dọc. Chủ sở hữu muốn tự chọn một hoặc c�
 5. Tiêu chí duyệt gộp thành một ô xác nhận, danh sách vẫn hiện đủ.
 
 **Giới hạn.** Facebook chưa đăng được bản ngang. Video tải từ ngoài vào thì PAOS không biết nội dung nên không tự viết được. YouTube Shorts và video thường dùng chung tiêu đề, mô tả.
+
+## ADR-0079 — Đọc đề bài viết tự do, làm đủ các phần được dặn; menu đứng yên, giao diện sáng tối (2027-01-02)
+
+**Bối cảnh.** Đề bài "giới thiệu bản thân" viết rõ ràng vẫn bị báo không làm được: bộ đọc cắt câu ở ngoặc chú âm `私（わたし）`, không hiểu nghĩa viết ở dòng dưới, và bắt buộc phải có cách đọc Latinh. Các lời dặn "giải thích từng câu", "cho nhân vật thực hành", "kết thúc bằng bài tập" thì không có chỗ trong video.
+
+**Quyết định.**
+1. `agents/lesson/reader.py` đọc từng dòng bằng luật: tách furigana thành cách đọc; nghĩa có thể nằm cùng dòng, dòng dưới, dòng trên hay trong bảng; nhận ra tên bài, từ vựng, mẫu câu, câu hỏi hoặc bài tập cuối, và các phần được dặn. Ô *Tư liệu* bổ sung từ vựng và mẫu câu.
+2. Cách đọc Latinh không còn bắt buộc, hình hiện romaji máy sinh. Furigana người dùng ghi thắng cách đọc của máy: khác nhau thì giọng đọc lại theo furigana.
+3. Thiếu nghĩa thì bộ dịch trên máy dịch, và kế hoạch nói rõ câu nào do máy dịch.
+4. Video có thêm ba phần, chỉ khi được dặn: cách dùng (mẫu câu, lời giảng, từ mới), nói liền cả đoạn, bài tập. Lời giảng lấy của người dùng, rồi kho N5 `grammar.yaml`, rồi mới tới AI viết (có ghi chú).
+5. Lời dặn không làm theo được thì liệt kê nguyên văn trong kế hoạch, không im lặng bỏ qua.
+6. Menu trái đứng yên, riêng danh sách màn cuộn được. Giao diện sáng, tối hoặc theo Windows, nhớ trên từng trình duyệt.
+
+**Giới hạn.** Mạch video vẫn theo khuôn, lời dặn về góc quay hay hành động riêng của nhân vật chưa làm theo được. Hội thoại hai người được dạy từng câu, chưa đóng thành một đoạn đối đáp.

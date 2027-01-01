@@ -109,8 +109,8 @@ async def test_short_ways_to_write_a_phrase() -> None:
 
 
 async def test_what_is_missing_is_named() -> None:
-    with pytest.raises(AgentError, match=r"犬がいます。.*thiếu nghĩa"):
-        await _items("Làm video 1 câu tiếng Nhật:\n犬がいます。")
+    with pytest.raises(AgentError, match=r"犬がいます。.*thiếu nghĩa"):  # máy chưa có bộ dịch
+        await _plan("Làm video 1 câu tiếng Nhật:\n犬がいます。", [], brand=_CHANNEL)
     with pytest.raises(AgentError, match=r"chưa có chủ đề này.*ChatGPT"):
         await _items("Làm video 3 câu tiếng Nhật về núi lửa")
 
@@ -186,3 +186,42 @@ def test_every_topic_in_the_bank_makes_a_valid_lesson() -> None:
         assert bank.problems(lesson) == [], topic["id"]
         for p in topic["phrases"]:
             assert p["place"] in phrases._bank()["places"], p
+
+
+async def test_the_lesson_has_every_part_that_was_asked_for() -> None:
+    from tests.agents.lesson.test_reader import REAL as FREE  # noqa: PLC0415
+    from tests.agents.lesson.test_reader import SOURCES  # noqa: PLC0415
+
+    [item] = await _items(FREE, sources=SOURCES)
+    lesson = item["lesson"]
+    assert item["title"] == "Cách giới thiệu bản thân đơn giản"
+    assert lesson["practice"]
+    assert lesson["drill"]
+    assert [p["why"]["form"] for p in lesson["phrases"]] == [
+        "A は B です", "danh từ + です", "danh từ + です", "よろしくお願いします",
+    ]  # fmt: skip
+    assert lesson["phrases"][2]["why"]["note"] != lesson["phrases"][1]["why"]["note"]
+    assert [w["ja"] for w in lesson["phrases"][0]["words"]] == ["私"]
+    shown = " ".join(item["also"])
+    assert "Giải thích" in shown  # người duyệt thấy mọi lời sẽ được nói
+    assert "nói liền cả đoạn" in shown
+
+
+async def test_a_missing_meaning_is_translated_and_flagged() -> None:
+    class _Translator(_Ctx):
+        async def call(self, ref: str, payload: dict[str, Any]) -> dict[str, Any]:
+            self.calls.append((ref, payload))
+            return {"text": "có một con chó."}
+
+    agent, ctx = StrategistAgent(), _Translator([])
+    await agent.initialize(ctx)  # type: ignore[arg-type]
+    ask = {
+        "request": "Dạy câu 犬がいます cho người mới",
+        "now": _NOW.isoformat(),
+        "brand": _CHANNEL,
+    }
+    data = (await agent.execute(await agent.think(ask))).data
+    assert [c[0] for c in ctx.calls] == ["text.translate@1"]
+    [item] = data["plan"]["items"]
+    assert item["lesson"]["phrases"][0]["vi"] == "Có một con chó"
+    assert any("do máy dịch" in n for n in data["plan"]["notes"])

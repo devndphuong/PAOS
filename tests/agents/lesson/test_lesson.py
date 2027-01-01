@@ -174,3 +174,26 @@ async def test_a_phrase_lesson_never_settles_for_a_plain_background(tmp_path: Pa
     await _run(ctx, lesson)
     [job] = [p for ref, p in ctx.calls if ref == "video.lesson@1"]
     assert set(job["lesson"]["places"]) == {"s0", "s1"}
+
+
+async def test_reading_follows_the_furigana_you_wrote(tmp_path: Path) -> None:
+    """Máy đọc 私 là "watakushi" trong khi đề bài ghi わたし: phải đọc lại theo đề bài."""
+
+    class _Wrong(_Ctx):
+        async def call(self, ref: str, payload: dict[str, Any]) -> dict[str, Any]:
+            made = await super().call(ref, payload)
+            if ref == "audio.narrate@1" and payload["language"] == "ja":
+                for scene, asked in zip(made["scenes"], payload["scenes"], strict=True):
+                    text = asked["lines"][0]["text"]
+                    said = [[text, "わたくし" if "私" in text else ""]]
+                    scene["cues"] = [{"words": [{"parts": said}]}]
+            return made
+
+    ctx = _Wrong(tmp_path)
+    row = {"ja": "私です。", "kana": "わたしです。", "vi": "Là tôi", "place": "park", "label": ""}
+    lesson = phrases.build("1 câu", [row])
+    lesson = {**lesson, "practice": True, "phrases": [{**row, "why": {"form": "", "note": "Vậy."}}]}
+    await _run(ctx, lesson)
+    [job] = [p for ref, p in ctx.calls if ref == "video.lesson@1"]
+    assert job["voices"]["ja0"]["text"] == "わたしです。"
+    assert job["voices"]["why0"]["text"] == "Vậy."

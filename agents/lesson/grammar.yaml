@@ -1,0 +1,32 @@
+# Giải thích ngắn cho mẫu câu N5 (ADR-0079). Do Claude soạn ngày 2027-01-02, người dùng xem ở bước duyệt.
+# match: biểu thức khớp cả câu đã bỏ dấu câu, xét từ trên xuống, lấy dòng đầu tiên khớp.
+# form: mẫu hiện trên hình. note: chữ hiện và đọc, KHÔNG chứa chữ Nhật để giọng Việt đọc được.
+- {match: "はじめまして", form: "はじめまして", note: "Chỉ nói trong lần đầu gặp mặt, ngay trước khi nói tên."}
+- {match: "^(どうぞ)?よろしく(お願いします|おねがいします)?$", form: "よろしくお願いします", note: "Câu kết của lời giới thiệu hoặc khi nhờ ai đó. Nói kèm một cái cúi đầu nhẹ."}
+- {match: "(から来ました|からきました)$", form: "nơi chốn + から来ました", note: "Nói mình đến từ đâu. Chỉ cần đổi tên nước hoặc thành phố ở đầu câu."}
+- {match: "(と申します|ともうします)$", form: "tên + と申します", note: "Cách nói tên lịch sự hơn, hợp khi gặp khách hàng hoặc người lớn tuổi."}
+- {match: "といいます$", form: "tên + といいます", note: "Nói tên mình là gì. Đặt tên ở đầu câu."}
+- {match: "(てもいいですか|でもいいですか)$", form: "〜てもいいですか", note: "Dùng để xin phép trước khi làm một việc."}
+- {match: "(てください|でください)$", form: "〜てください", note: "Nhờ hoặc đề nghị người khác làm một việc, mức lịch sự vừa phải."}
+- {match: "(をください|をお願いします|をおねがいします)$", form: "món đồ + をください", note: "Xin hoặc gọi một món. Muốn món khác, chỉ đổi từ đứng đầu câu."}
+- {match: "どこですか$", form: "nơi chốn + はどこですか", note: "Hỏi một nơi ở đâu. Đổi từ đứng đầu để hỏi nơi khác."}
+- {match: "いくらですか$", form: "いくらですか", note: "Hỏi giá tiền. Có thể chỉ tay vào món đồ rồi nói câu này."}
+- {match: "(なんですか|何ですか)$", form: "〜はなんですか", note: "Hỏi một thứ là gì."}
+- {match: "(何時ですか|なんじですか)$", form: "何時ですか", note: "Hỏi mấy giờ."}
+- {match: "(が好きです|がすきです)$", form: "〜が好きです", note: "Nói mình thích điều gì. Đặt thứ mình thích ở đầu câu."}
+- {match: "(が嫌いです|がきらいです)$", form: "〜が嫌いです", note: "Nói không thích. Câu này khá thẳng, hãy cân nhắc khi nói với người lạ."}
+- {match: "たいです$", form: "động từ + たいです", note: "Nói mình muốn làm một việc."}
+- {match: "(ましょう|ましょうか)$", form: "〜ましょう", note: "Rủ người khác cùng làm một việc."}
+- {match: "ませんか$", form: "〜ませんか", note: "Lời mời nhẹ nhàng, người nghe dễ từ chối nếu không tiện."}
+- {match: "(がありますか|はありますか)$", form: "〜はありますか", note: "Hỏi có món đồ nào đó không, thường dùng ở cửa hàng."}
+- {match: "があります$", form: "〜があります", note: "Nói có một đồ vật hoặc sự việc. Với người và con vật thì dùng từ khác."}
+- {match: "がいます$", form: "〜がいます", note: "Nói có một người hoặc con vật. Với đồ vật thì dùng từ khác."}
+- {match: "(に行きます|へ行きます|にいきます|へいきます)$", form: "nơi chốn + に行きます", note: "Nói mình đi đến đâu."}
+- {match: "(ています|でいます)$", form: "động từ + ています", note: "Nói việc đang làm, hoặc việc vẫn làm đều đặn lâu nay."}
+- {match: "(ました)$", form: "động từ + ました", note: "Thể lịch sự của việc đã xảy ra."}
+- {match: "(ません)$", form: "động từ + ません", note: "Thể lịch sự của câu phủ định, nghĩa là không làm."}
+- {match: "^.+は.+ですか$", form: "A は B ですか", note: "Hỏi A có phải là B không. Chỉ cần thêm một chữ ka ở cuối câu kể."}
+- {match: "^.+は.+(じゃありません|ではありません|じゃないです)$", form: "A は B じゃありません", note: "Nói A không phải là B."}
+- {match: "^.+は.+です$", form: "A は B です", note: "Nghĩa là A là B. Chữ nối ở giữa viết là ha nhưng đọc là wa."}
+- {match: "^[^はがをにでと]+です$", form: "danh từ + です", note: "Khi đã rõ đang nói về ai thì bỏ chủ ngữ, chỉ nói danh từ rồi thêm desu."}
+- {match: "ます$", form: "động từ + ます", note: "Thể lịch sự cho thói quen hoặc việc sắp làm."}

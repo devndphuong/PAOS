@@ -7,6 +7,7 @@ khung, chỉ khác bảng vị trí."""
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, ClassVar
 
 import numpy as np
@@ -20,6 +21,7 @@ from providers.local_studio import audio
 from providers.local_studio.gfx import clamp, ease_out
 
 KIND = "phrases"
+_FULL = r"\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef"
 _THINK = 3.4  # giây để người xem nghĩ câu trả lời
 
 
@@ -38,7 +40,15 @@ def build(say: timeline.Say, lesson: dict[str, Any]) -> dict[str, Any]:
         end = talk(f"ja{n}", f"ja{n}", at[f"p{n}"] + 0.45, "other")
         end = talk(f"vi{n}", f"vi{n}", end + 0.18, "")
         end = talk(f"slow{n}", f"ja{n}", end + 0.25, "other", timeline.SLOW)
+        if lesson["phrases"][n].get("why"):
+            end = talk(f"why{n}", f"why{n}", end + 0.35, "")
         end = talk(f"back{n}", f"back{n}", end + 0.3, "you", timeline.EASY)
+    if lesson.get("practice"):
+        at["full"] = end + 0.45
+        end = at["full"] + 0.6
+        for n, phrase in enumerate(lesson["phrases"]):
+            key = f"me{n}" if phrase.get("reply") else f"back{n}"
+            end = talk(f"full{n}", key, end + 0.12, "you")
     at["ask"] = end + 0.45
     end = talk("ask", "ask", at["ask"] + 0.15, "")
     return {
@@ -82,6 +92,12 @@ def beats(plan: dict[str, Any], count: int) -> dict[str, list[tuple[float, dict[
             (lines[f"back{n}"]["start"] - 0.1, {"yaw": 0.3, "brow": 0.9, "tilt": -3 * turn}),
             (lines[f"back{n}"]["end"], {"lid": "happy", "blush": 0.8}),
         ]
+    if "full" in at:
+        last = lines[f"full{count - 1}"]["end"]
+        you += [(at["full"], {**calm, "yaw": 0.25, "gx": 0.3, "brow": 0.9, "tilt": -4}),
+                (last, {"lid": "happy", "blush": 0.9, "tilt": 6})]  # fmt: skip
+        other += [(at["full"], {**calm, "yaw": 0.6, "gx": 0.8, "tilt": 5}),
+                  (last, {"lid": "happy", "blush": 0.8})]  # fmt: skip
     other.append((at["ask"], {**calm, "yaw": 0.2, "tilt": -6, "brow": 1}))
     you.append((at["ask"], {**calm, "yaw": 0.2, "tilt": 7, "gx": 0.6, "gy": -0.7, "mouth": "wave"}))
     return {"you": you, "other": other}
@@ -94,6 +110,7 @@ class Phrases(Film):
     TITLE: ClassVar = (270, 158)  # dòng đầu, cách dòng
     ASK: ClassVar = (150, 560, 470)  # đỉnh thẻ câu hỏi, đỉnh các lựa chọn, chiều cao cả cụm
     CALL = 1690
+    MORE = 60  # thẻ cả đoạn cao hơn thẻ một câu chừng này
 
     def _prepare(self) -> None:
         phrases = self.lesson["phrases"]
@@ -123,7 +140,7 @@ class Phrases(Film):
     def _scene(self, name: str) -> Any:
         if name[0] == "p":
             return lambda t, u: self._phrase(int(name[1:]), t, u)
-        return {"hook": self._meet, "ask": self._question}[name]
+        return {"hook": self._meet, "ask": self._question, "full": self._whole}[name]
 
     def _pair(self, t: float, u: float, speaker: str = "", grow: float = 0.0) -> None:
         """Người đang nói nhích lên trước; lúc mới vào cảnh thì mỗi người bước vào từ một bên."""
@@ -144,6 +161,10 @@ class Phrases(Film):
         phrase, lines = self.lesson["phrases"][n], self.lines
         slow, back = lines[f"slow{n}"], lines[f"back{n}"]
         replying = t >= back["start"] - 0.12
+        why = lines.get(f"why{n}")
+        if why and why["start"] - 0.15 <= t and not replying:
+            self._why_card(n, t, u, t - why["start"] + 0.15)
+            return
         slowly = slow["start"] - 0.1 <= t < back["start"] - 0.12
         self.place(f"s{n}", 1.06 + 0.012 * u, 6, 0.06, t)
         speaking = lines[f"ja{n}"]["start"] <= t < lines[f"ja{n}"]["end"] or slowly
@@ -154,9 +175,12 @@ class Phrases(Film):
         with self.pop(x + w / 2, y + h / 2, u - 0.12):
             self.card(x, y, w, h)
             self._tail("you" if replying else "other", y + h)
-            self.sentence(_bare(line), t, y + h * 0.47, 112)
-            read = f"[ {said['read']} ]"
-            self.text(read, x + w / 2, y + h * 0.66, self.fitted(read, 52, w - 80), CORAL)
+            if said.get("read"):
+                self.sentence(_bare(line), t, y + h * 0.47, 112)
+                read = f"[ {said['read']} ]"
+                self.text(read, x + w / 2, y + h * 0.66, self.fitted(read, 52, w - 80), CORAL)
+            else:  # đề bài không ghi cách đọc: hiện romaji máy sinh dưới từng từ
+                self.sentence(line, t, y + h * 0.5, 112)
             if t >= lines[f"vi{n}"]["start"] - 0.1:
                 mean = said["vi"]
                 self.text(mean, x + w / 2, y + h * 0.87, self.fitted(mean, 66, w - 80), INK)
@@ -166,6 +190,69 @@ class Phrases(Film):
         )
         if slowly:
             self._pill("nghe chậm", y + h + 40, CORAL, t - slow["start"] + 0.1, 40)
+
+    def _why_card(self, n: int, t: float, u: float, v: float) -> None:
+        """Cách dùng: mẫu câu, lời giải thích, và từ mới có trong câu."""
+        phrase = self.lesson["phrases"][n]
+        why, x, y, w, h = phrase["why"], *self.CARD
+        self.place(f"s{n}", 1.06 + 0.012 * u, 9, 0.16, t)
+        self._pair(t, u)
+        words = phrase.get("words") or []
+        with self.pop(x + w / 2, y + h / 2, v):
+            self.card(x, y, w, h)
+            form = why.get("form") or phrase["ja"]
+            self.card(x + 40, y + 36, w - 80, 112, YELLOW, 30)
+            self._mixed(form, x + w / 2, y + 112, 62, w - 140)
+            rows = _wrap(why["note"], 34)
+            room = h - 206 - (84 if words else 0)
+            size = min(54.0, room / (len(rows) * 1.28))
+            start = y + 184 + (room - len(rows) * size * 1.28) / 2 + size * 0.95
+            for i, row in enumerate(rows):
+                self.text(row, x + w / 2, start + i * size * 1.28, self.fitted(row, size, w - 80))
+            wide = (w - 60) / max(1, len(words))
+            for i, word in enumerate(words):
+                kana = word["kana"] if word["kana"] and word["kana"] != word["ja"] else ""
+                text = f"{word['ja']}{f'（{kana}）' if kana else ''} {word['vi']}"  # noqa: RUF001
+                with self.pop(x + 30 + wide * (i + 0.5), y + h - 46, v - 0.5 - 0.15 * i):
+                    self._mixed(text, x + 30 + wide * (i + 0.5), y + h - 34, 38, wide - 30, GREY)
+        self._pill(f"{n + 1}/{len(self.lesson['phrases'])}   CÁCH DÙNG", y - 62, CORAL, v)
+
+    def _mixed(
+        self, words: str, x: float, y: float, size: float, room: float, color: int = INK
+    ) -> None:
+        """Một dòng vừa tiếng Việt vừa chữ Nhật: mỗi đoạn dùng đúng phông của nó, không ô vuông."""
+        runs = re.findall(f"[{_FULL}]+|[^{_FULL}]+", words)
+        kinds = ["ja" if re.match(r"[\u3000-\uffef]", r) else "vi" for r in runs]
+        wide = sum(self.font(size, k).measureText(r) for r, k in zip(runs, kinds, strict=True))
+        size *= min(1.0, room / wide)
+        at = x - min(wide, room) / 2
+        for run, kind in zip(runs, kinds, strict=True):
+            font = self.font(size, kind)
+            self.c.drawString(run, at, y, font, fill(color))
+            at += font.measureText(run)
+
+    def _whole(self, t: float, u: float) -> None:
+        """Nhân vật nói liền cả đoạn; câu đang nói thì sáng."""
+        phrases, lines = self.lesson["phrases"], self.lines
+        self.place("s0", 1.08 + 0.01 * u, 8, 0.12, t)
+        self._pair(t, u, "you")
+        x, y, w, h = self.CARD
+        h += self.MORE
+        step = (h - 40) / len(phrases)
+        with self.pop(x + w / 2, y + h / 2, u - 0.05):
+            self.card(x, y, w, h)
+            self._tail("you", y + h)
+            for i, phrase in enumerate(phrases):
+                top, line = y + 20 + i * step, lines[f"full{i}"]
+                if line["start"] - 0.05 <= t < line["end"] + 0.1:
+                    box = skia.Rect.MakeXYWH(x + 24, top + 4, w - 48, step - 8)
+                    self.c.drawRoundRect(box, 24, 24, fill(YELLOW))
+                ja = phrase["ja"].strip("。")
+                size = min(64.0, step * 0.44)
+                self.text(ja, x + w / 2, top + step * 0.48, self.fitted(ja, size, w - 100, "ja"))
+                mean = self.fitted(phrase["vi"], size * 0.62, w - 100)
+                self.text(phrase["vi"], x + w / 2, top + step * 0.84, mean, GREY)
+        self._pill("NÓI LIỀN CẢ ĐOẠN", y - 62, TEAL, u - 0.05)
 
     def _pill(self, words: str, y: float, color: int, u: float, size: float = 54) -> None:
         font = self.fitted(words, size, self.CARD[2] - 80)
@@ -209,14 +296,16 @@ class Phrases(Film):
             with self.pop(left + wide / 2, at + step * 0.42, u - 0.5 - 0.16 * i, 8):
                 self.card(left, at, wide, step * 0.84, CREAM, step * 0.3)
                 share = 0.5 if columns == 1 else 0.92
-                big = self.fitted(ja, step * 0.4, wide * share, "ja")
-                self.text(ja, left + wide * (0.28 if columns == 1 else 0.5), at + step * 0.57, big)
-                if columns == 1:
+                beside = columns == 1 and bool(phrase.get("read"))
+                big = self.fitted(ja, step * 0.4, wide * (share if beside else 0.92), "ja")
+                self.text(ja, left + wide * (0.28 if beside else 0.5), at + step * 0.57, big)
+                if columns == 1 and phrase.get("read"):
                     low = self.fitted(phrase["read"], step * 0.3, wide * 0.42)
                     self.text(phrase["read"], left + wide * 0.76, at + step * 0.52, low, GREY)
         if u > 1.4:
             bounce = 5 * math.sin(t * 5)
-            self._pill("Viết câu trả lời ở bình luận", self.CALL + bounce, CORAL, u - 1.4, 50)
+            call = "Viết câu của bạn" if self.lesson.get("drill") else "Viết câu trả lời"
+            self._pill(f"{call} ở bình luận", self.CALL + bounce, CORAL, u - 1.4, 50)
 
 
 class Wide(Phrases):
@@ -228,6 +317,7 @@ class Wide(Phrases):
     TITLE: ClassVar = (400, 155)
     ASK: ClassVar = (70, 450, 440)
     CALL = 980
+    MORE = 120
 
     def _seats(self) -> dict[str, tuple[float, float, float, str]]:
         """Nhân vật bị bảng tranh cắt cụt một bên phải đứng sát mép; người nguyên vẹn đứng trong."""

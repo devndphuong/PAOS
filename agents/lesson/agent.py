@@ -56,8 +56,25 @@ def _phrases(lesson: dict[str, Any]) -> tuple[Spoken, dict[str, list[str]]]:
     for n, phrase in enumerate(lesson["phrases"]):
         spoken[f"ja{n}"] = ("other", phrase["ja"])
         spoken[f"back{n}"] = ("you", (phrase.get("reply") or phrase)["ja"])
+        if phrase.get(
+            "why"
+        ):  # giọng Việt đọc, nên bỏ chữ Nhật người dùng viết trong lời giải thích
+            told[f"why{n}"] = bank.sentences(re.sub(r"[぀-ヿ一-鿿々]+", "", phrase["why"]["note"]))
+        if lesson.get("practice") and phrase.get("reply"):
+            spoken[f"me{n}"] = ("you", phrase["ja"])
         told[f"vi{n}"] = [re.sub(r"\s*\(.*?\)", "", phrase["vi"]).strip() + "."]
     return spoken, told
+
+
+def _hira(text: str) -> str:
+    plain = re.sub(r"[^぀-ヿ一-鿿々]", "", text)
+    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in plain)
+
+
+def _misread(scene: dict[str, Any] | None, kana: str) -> bool:
+    words = [w for c in (scene or {}).get("cues") or [] for w in c.get("words") or []]
+    heard = "".join(over or base for w in words for base, over in w.get("parts") or [])
+    return bool(heard) and _hira(heard) != _hira(kana)
 
 
 class LessonAgent:
@@ -134,6 +151,8 @@ class LessonAgent:
         jobs: dict[tuple[str, str], dict[str, list[str]]] = {(_NARRATOR, "vi"): told}
         for key, (who, text) in spoken.items():
             jobs.setdefault((VOICES[lesson["cast"][who]], "ja"), {})[key] = [text]
+        kanas = {f"{k}{n}": p["kana"] for n, p in enumerate(lesson.get("phrases") or [])
+                 for k in ("ja", "back", "me") if p.get("kana") and not p.get("reply")}  # fmt: skip
         out: dict[str, dict[str, Any]] = {}
         for (voice, language), texts in jobs.items():
             scenes = [
@@ -142,6 +161,13 @@ class LessonAgent:
             ]
             ask = {"voice": voice, "language": language, "scenes": scenes}
             made = {s["id"]: s for s in (await self._ctx.call("audio.narrate@1", ask))["scenes"]}
+            # Máy đọc khác furigana bạn ghi thì đọc lại bằng kana: chữ và tiếng phải khớp nhau.
+            other = {k: kanas[k] for k in texts if k in kanas and _misread(made.get(k), kanas[k])}
+            if other:
+                again = [{"id": k, "lines": [{"text": t, "pause": 0.05}]} for k, t in other.items()]
+                fixed = await self._ctx.call("audio.narrate@1", {**ask, "scenes": again})
+                made |= {s["id"]: s for s in fixed["scenes"]}
+                texts |= {k: [t] for k, t in other.items()}
             for key, parts in texts.items():
                 scene = made.get(key) or {}
                 if not scene.get("path"):

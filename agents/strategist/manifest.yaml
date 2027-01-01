@@ -2,7 +2,7 @@ id: strategist.agent
 version: 1
 needs: [request]
 produces: [plan]
-capabilities: [text.generate@1, text.assist@1]
+capabilities: [text.generate@1, text.assist@1, text.translate@1]
 emits: []
 checkpointable: false
 timeout_sec: 7200

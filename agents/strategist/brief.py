@@ -56,6 +56,15 @@ class Brief:
         return "\n".join(x for x in (self.head, self.get(*names)) if x)
 
     @property
+    def whole(self) -> str:
+        """Mọi mục trừ tên bài, xếp lại theo thứ tự đọc: câu cần dạy, lời dặn, rồi phần kết."""
+        ending = self.get("ending")
+        names = ("content", "script", "visual", "rules")
+        return "\n\n".join(
+            [*(self.get(n) for n in names), f"Kết thúc:\n{ending}" if ending else ""]
+        )
+
+    @property
     def topic(self) -> str:
         return " ".join(self.get("topic").split()).strip(" .")
 

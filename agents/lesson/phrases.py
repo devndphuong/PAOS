@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002 — đọc cả dấu câu kiểu Nhật
+# ruff: noqa: RUF001 — đọc cả dấu câu kiểu Nhật
 """Bài "mẫu câu": vài câu Nhật, mỗi câu một bối cảnh (ADR-0077).
 
 Câu lấy nguyên từ đề bài của người dùng, hoặc từ kho theo chủ đề. Không tự viết câu Nhật mới."""
@@ -14,23 +14,12 @@ from typing import Any
 
 import yaml
 
+from agents.lesson import reader
+from agents.lesson.reader import JAPANESE
+
 KIND = "phrases"
 MOST, USUAL = 6, 3
 _PATH = Path(__file__).parent / "phrases.yaml"
-JAPANESE = re.compile(r"[぀-ヿ一-鿿]")
-_VIETNAMESE = re.compile(
-    r"[ăâđêôơưàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]", re.I
-)
-_FIELD = re.compile(
-    r"^\s*[-•*]*\s*\**(?:(?P<read>cách đọc|phiên âm|romaji|đọc là|đọc)|"
-    r"(?P<vi>nghĩa(?: tiếng việt)?|"
-    r"ý nghĩa|dịch(?: nghĩa)?|tiếng việt)|"
-    r"(?P<label>ngữ cảnh|tình huống|bối cảnh|khi nào dùng|dùng khi)"
-    r"|(?P<reply>đáp lại|câu đáp|trả lời)|(?P<ja>tiếng nhật|câu(?: nhật)?(?: \d+)?|nhật))"
-    r"\**\s*[:：]\s*\**",
-    re.I,
-)
-_NUMBERED = re.compile(r"^\s*(?:\d{1,2}\s*[.)/:]|[-•*])\s*")
 # Lời tiếng Việt nói về lúc nào, ở đâu -> tranh nền. Xét từ trên xuống.
 _SCENES = (
     (r"ngủ", "bedroom"), (r"sáng", "morning"), (r"tối|đêm", "evening"),
@@ -44,6 +33,7 @@ _ROTATE = ("street", "cafe", "park", "station", "home", "restaurant")
 _OPENERS = ("NGƯỜI", "TIẾNG", "CHO", "TRONG", "BẰNG", "CỦA", "ĐỂ", "Ở", "VỚI", "DÙNG", "SỬ", "KHI")
 _MEN = ("office_man", "blond_man", "glasses_man", "grandfather")
 _LONG = 26
+_AGAIN = "Vẫn là mẫu câu vừa học, chỉ thay từ đứng đầu câu."
 _NUMBERS = ("không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười")
 
 
@@ -84,46 +74,56 @@ def _known() -> dict[str, dict[str, Any]]:
 # --- câu có sẵn trong đề bài --------------------------------------------------------------------
 
 
-def _inline(line: str) -> dict[str, str]:
-    """ "こんにちは (Konnichiwa) – Xin chào": tách một dòng viết gọn."""
-    bits = [b.strip(' *_"“”') for b in re.split(r"\s*[|()（）=→–—:：\t]\s*|\s+-\s+", line)]
-    bits = [b for b in bits if b]
-    found: dict[str, str] = {}
-    for bit in bits:
-        if JAPANESE.search(bit):
-            found.setdefault("ja", bit)
-        elif (
-            "ja" in found
-            and "read" not in found
-            and "vi" not in found
-            and not _VIETNAMESE.search(bit)
-        ):
-            found["read"] = bit
-        elif "ja" in found:
-            found["vi"] = f"{found['vi']} ({bit})" if "vi" in found else bit
-    return found
+def complete(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Các câu đọc được trong đề bài, bỏ câu trùng, điền bối cảnh. Giữ nguyên chữ và thứ tự."""
+    unique = {_plain(p["ja"]): p for p in reversed(found) if p.get("ja")}
+    return [_complete(p, n) for n, p in enumerate(reversed(unique.values()))]
 
 
 def given(text: str) -> list[dict[str, Any]]:
-    """Các câu Nhật kèm cách đọc và nghĩa viết trong đề bài, giữ nguyên chữ, đúng thứ tự."""
-    found: list[dict[str, Any]] = []
-    for raw in text.splitlines():
-        field = _FIELD.match(raw)
-        name, rest = (
-            (field.lastgroup, raw[field.end() :]) if field else ("", _NUMBERED.sub("", raw))
-        )
-        rest = rest.strip(' *_"“”')
-        if not rest:
-            continue
-        if name == "reply":
-            if found and JAPANESE.search(rest):
-                found[-1]["reply"] = _inline(rest)
-        elif JAPANESE.search(rest) and name in ("", "ja"):
-            found.append(_inline(rest))
-        elif found and name in ("read", "vi", "label"):
-            found[-1].setdefault(name, rest.rstrip("."))
-    unique = {_plain(p["ja"]): p for p in reversed(found) if p.get("ja")}
-    return [_complete(p, n) for n, p in enumerate(reversed(unique.values()))]
+    """Các câu Nhật kèm cách đọc và nghĩa viết trong đề bài."""
+    return complete(reader.read(text).phrases)
+
+
+# --- giải thích cách dùng -----------------------------------------------------------------------
+
+
+@functools.lru_cache(maxsize=1)
+def _grammar() -> list[dict[str, str]]:
+    return list(yaml.safe_load((_PATH.parent / "grammar.yaml").read_text(encoding="utf-8")))
+
+
+def explained(phrase: dict[str, Any], patterns: list[str]) -> dict[str, str]:
+    """Mẫu câu và lời giải thích. Người dùng viết sẵn thì dùng đúng lời đó; không thì tra kho N5.
+    Rỗng khi kho chưa có mẫu này."""
+    ja = _plain(phrase["ja"])
+    found = next((g for g in _grammar() if re.search(g["match"], ja)), None)
+    form = found["form"] if found else ""
+    for pattern in patterns:  # mẫu người dùng đưa, nếu khớp câu này, thắng mẫu trong kho
+        rule = re.sub(r"[A-ZＡ-Ｚ～〜]+", ".+", _plain(pattern))
+        if re.fullmatch(rule, ja):
+            form = pattern
+    note = str(phrase.get("note") or (found["note"] if found else ""))
+    return {"form": form, "note": note} if note else {}
+
+
+def teach(
+    lesson: dict[str, Any], paper: reader.Paper, notes: dict[int, dict[str, str]]
+) -> dict[str, Any]:
+    """Thêm những phần người dùng dặn: giải thích từng câu, từ vựng, nói liền cả đoạn, bài tập."""
+    rows = [dict(p) for p in lesson["phrases"]]
+    for n, row in enumerate(rows):
+        if notes.get(n):
+            same = [x for k, x in notes.items() if k < n and x.get("form") == notes[n]["form"]]
+            again = bool(same and notes[n]["form"] and not row.get("note"))  # khỏi giảng lại y hệt
+            row["why"] = {**notes[n], "note": _AGAIN} if again else notes[n]
+        row["words"] = [
+            w
+            for w in paper.vocab
+            if w["vi"] and w["ja"] in row["ja"] and _plain(row["ja"]) != w["ja"]
+        ][:3]
+    return {**lesson, "phrases": rows, "practice": paper.practice and len(rows) > 1,
+            "drill": paper.drill}  # fmt: skip
 
 
 def _complete(phrase: dict[str, Any], n: int) -> dict[str, Any]:
@@ -136,6 +136,8 @@ def _complete(phrase: dict[str, Any], n: int) -> dict[str, Any]:
         next((p for words, p in _SCENES if re.search(words, about)), _ROTATE[n % len(_ROTATE)]),
     )
     out.setdefault("label", "")
+    out["kana"] = reader.kana(out)
+    out.pop("ruby", None)
     out |= {k: out[k][:1].upper() + out[k][1:] for k in ("read", "vi") if out.get(k)}
     reply = out.get("reply")
     if reply and not reply.get("vi"):
@@ -200,9 +202,8 @@ def problems(lesson: dict[str, Any]) -> list[str]:
     if not str(lesson.get("title") or "").strip():
         out.append("thiếu tên bài")
     for n, phrase in enumerate(phrases, 1):
-        for key, what in (("vi", "nghĩa tiếng Việt"), ("read", "cách đọc")):
-            if not str(phrase.get(key) or "").strip():
-                out.append(f"câu {n} ({phrase['ja']}) thiếu {what}")
+        if not str(phrase.get("vi") or "").strip():  # cách đọc thì máy tự sinh được
+            out.append(f"câu {n} ({phrase['ja']}) thiếu nghĩa tiếng Việt")
     return out
 
 
@@ -210,13 +211,19 @@ def outline(lesson: dict[str, Any]) -> dict[str, Any]:
     """Tóm tắt cho người duyệt và chú thích khi đăng: đủ mọi câu Nhật được nói trong video."""
 
     def line(p: dict[str, Any]) -> str:
-        return f"{p['ja']} {p['read']}: {p['vi']}"
+        kana = p.get("kana") or ""
+        said = p.get("read") or (f"({kana})" if kana and kana != p["ja"] else "")
+        return f"{p['ja']} {said}".strip() + f": {p['vi']}"
 
+    explained = [f"{p['why']['form']}: {p['why']['note']}".strip(": ") for p in lesson["phrases"]
+                 if p.get("why")]  # fmt: skip
     return {
         "title": lesson["title"],
         "hook": lesson["title"] + ".",
         "points": [line(p) for p in lesson["phrases"]],
-        "also": [f"Câu đáp: {line(p['reply'])}" for p in lesson["phrases"] if p.get("reply")],
+        "also": [f"Câu đáp: {line(p['reply'])}" for p in lesson["phrases"] if p.get("reply")]
+        + [f"Giải thích: {x}" for x in explained]
+        + (["Thực hành: nhân vật nói liền cả đoạn"] if lesson.get("practice") else []),
         "cta": lesson["ask"],
         "tags": list(lesson["tags"]),
         "lesson": lesson,
@@ -276,3 +283,30 @@ def accept(text: str, many: int) -> list[dict[str, Any]]:
                 del clean["place"]
             found.append(_complete(clean, len(found)))
     return found[:many]
+
+
+def explain_order(phrase: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "prompt": f"""Giải thích cho người Việt mới học tiếng Nhật: dùng câu này khi nào.
+Câu: {phrase["ja"]}
+Nghĩa: {phrase.get("vi", "")}
+Viết một câu tiếng Việt, tối đa 20 từ, chỉ nói điều chắc chắn đúng, không viết chữ Nhật.
+Trả JSON {{"note": "..."}}.""",
+        "json_schema": {
+            "type": "object",
+            "properties": {"note": {"type": "string"}},
+            "required": ["note"],
+        },
+        "max_tokens": 120,
+        "temperature": 0.2,
+        "task_class": "campaign_ideas",
+    }
+
+
+def accept_note(text: str) -> dict[str, str]:
+    try:
+        note = " ".join(str(json.loads(text)["note"]).split())
+    except (ValueError, KeyError, TypeError):
+        return {}
+    usable = 10 < len(note) <= 160 and not JAPANESE.search(note)  # noqa: PLR2004
+    return {"form": "", "note": note} if usable else {}
