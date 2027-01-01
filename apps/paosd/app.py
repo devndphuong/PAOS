@@ -983,7 +983,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
 
     @app.get("/v1/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok", "build": running_build}
+        return {"status": "ok", "build": running_build, "ui": build_id.screens()}
 
     # UI v1 (ADR-0017, P-M8-4) — mount SAU mọi route /v1/* để không che API; cùng
     # origin nên fetch() không cần CORS. Thư mục tĩnh nằm cạnh file này.

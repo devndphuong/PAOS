@@ -70,8 +70,9 @@ async function show(auto = false) {
 // vì không có chữ nào đang gõ dở; chưa chuyển màn thì hiện nút để bạn tự bấm.
 let build = null, stale = false;
 async function checkBuild() {
-  const now = (await fetch("/v1/health").then((r) => r.json()).catch(() => ({}))).build;
-  if (!now) return;
+  const seen = await fetch("/v1/health").then((r) => r.json()).catch(() => ({}));
+  if (!seen.build) return;
+  const now = `${seen.build}:${seen.ui}`;
   build ??= now;
   if (now === build || stale) return;
   stale = true;

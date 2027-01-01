@@ -21,3 +21,9 @@ def current() -> str:
             if path.suffix in _SUFFIXES and path.is_file():
                 newest = max(newest, path.stat().st_mtime_ns)
     return str(newest)
+
+
+def screens() -> str:
+    """Dấu của giao diện đang nằm trên đĩa: trang đang mở so với nó để biết mình đã cũ."""
+    folder = _ROOT / "apps" / "paosd" / "ui"
+    return str(max(f.stat().st_mtime_ns for f in folder.iterdir() if f.is_file()))

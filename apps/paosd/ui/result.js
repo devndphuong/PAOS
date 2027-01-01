@@ -16,7 +16,8 @@ const signature = (r) => JSON.stringify([r.state, r.files, r.posts.map((p) => [p
 // Chỉ vẽ lại khi video hoặc bài đăng đổi trạng thái, để không mất chữ đang sửa.
 export async function changed() {
   const id = location.hash.split("/")[1];
-  return !id || signature(await api(`/v1/contents/${id}/result`)) !== drawn;
+  if (!id) return true;
+  try { return signature(await api(`/v1/contents/${id}/result`)) !== drawn; } catch (e) { return e.message.startsWith("404"); } // mất kết nối thì giữ nguyên màn
 }
 
 function begin(r) {
@@ -117,7 +118,7 @@ function posted(r) {
 
 export async function render(root, ctx) {
   const back = h("a", { class: "btn", href: "#post" }, "← Mọi video");
-  const r = ctx.arg ? await api(`/v1/contents/${ctx.arg}/result`).catch(() => null) : null;
+  const r = ctx.arg ? await api(`/v1/contents/${ctx.arg}/result`).catch((e) => { if (e.message.startsWith("404")) return null; throw e; }) : null;
   if (!r) { root.replaceChildren(...intro("Xem và đăng", "Không có video này ở kênh đang chọn, hoặc nó đã bị xóa."), back); return; }
   drawn = signature(r);
   if (draft?.id !== r.content_id) draft = begin(r);
