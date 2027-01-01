@@ -66,7 +66,20 @@ async function show(auto = false) {
   if (screen.refreshMs && !screen.isPaused?.()) timer = setTimeout(() => show(true), screen.refreshMs);
 }
 
-addEventListener("hashchange", () => show());
+// PAOS vừa cập nhật thì trang đang mở vẫn chạy giao diện cũ. Chuyển màn là lúc tải lại an toàn,
+// vì không có chữ nào đang gõ dở; chưa chuyển màn thì hiện nút để bạn tự bấm.
+let build = null, stale = false;
+async function checkBuild() {
+  const now = (await fetch("/v1/health").then((r) => r.json()).catch(() => ({}))).build;
+  if (!now) return;
+  build ??= now;
+  if (now === build || stale) return;
+  stale = true;
+  document.body.append(h("button", { class: "toast note-pop ok", onclick: () => location.reload() }, h("b", {}, "PAOS vừa cập nhật"), h("span", {}, "Bấm để dùng bản mới")));
+}
+checkBuild(); setInterval(checkBuild, 15000);
+
+addEventListener("hashchange", () => (stale ? location.reload() : show()));
 brands.mountPicker(document.getElementById("brand-pick")).catch(() => {});
 mountBell(document.getElementById("bell"));
 show();
