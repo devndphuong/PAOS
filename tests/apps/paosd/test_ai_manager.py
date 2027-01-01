@@ -360,7 +360,8 @@ async def test_japanese_lessons_use_the_lesson_workflow(
         made.append(payload["lesson"])
         video = world.root / "bai.mp4"
         video.write_bytes(b"video")
-        return {"video": {"path": str(video), "duration_sec": 30.0}}
+        shapes = [{"aspect": a, "path": str(video)} for a in payload["aspects"]]
+        return {"video": {"videos": shapes, "duration_sec": 30.0}}
 
     monkeypatch.setattr(world.studio, "invoke", invoke)
     async with world.web() as web:
@@ -410,7 +411,7 @@ async def test_each_channel_gets_its_own_formats_look_and_checks(world: _World) 
         assert kinds == [["versus"] * 3, ["false", "true", "step"], ["versus"] * 3]
         look = {"host": "glasses_man", "palette": "night", "music": "cute", "seed": 1}
         assert world.studio.made[0]["look"] == look
-        assert world.studio.made[0]["aspects"] == ["16:9"]
+        assert world.studio.made[0]["aspects"] == ["9:16", "16:9"]  # lúc đăng còn chọn
         assert world.studio.said[0]["voice"] == "Minh Quân"  # giọng nam theo người dẫn
         assert "photograph" in world.studio.drawn[0]["shots"][0]["prompt"]
         assert {"Nói rõ hạn chế", "Nói rõ giá mua"} <= set(bodies[0]["checks"])
@@ -524,11 +525,36 @@ async def test_unclear_request_gets_help_not_a_guess(world: _World) -> None:
 def test_one_content_fits_each_platform() -> None:
     item = {"title": "T" * 150, "hook": "h", "points": ["p1", "p2"], "cta": "c", "tags": ["a"]}
     both = ["9:16", "16:9"]
-    assert aspects_for(["youtube"], both) == ["16:9"]
+    assert aspects_for(["youtube"], both) == both
+    assert aspects_for(["youtube"], both, "video") == ["16:9"]
+    assert aspects_for(["youtube", "facebook"], both, "video") == both  # Facebook vẫn cần dọc
+    assert aspects_for(["youtube", "facebook"], both, "shorts") == ["9:16"]
     assert aspects_for(["youtube", "tiktok"], both) == both
     assert aspects_for(["youtube"], ["9:16"]) == ["9:16"]  # bộ dựng chỉ có khung dọc
     assert len(variant("youtube", item, both)["title"]) <= 100
     assert variant("tiktok", item, both)["caption"].endswith("#a")
+
+
+async def test_youtube_shape_is_chosen_while_approving_and_can_be_added(world: _World) -> None:
+    await world.channel(scope.DEFAULT_BRAND, formats=["tips"], youtube="shorts")
+    async with world.web() as web:
+        ask = await _planned(web, "Làm 1 video youtube cà phê từ mai")
+        assert "Chỉ Shorts" in ask["detail"]["Kế hoạch"]
+        await _decide(web, ask)
+
+        async def ready() -> dict[str, Any]:
+            [c] = await _poll(lambda: web.get("/v1/contents"), lambda c: _states(c) == ["READY"])
+            return dict(c)
+
+        made = await ready()
+        assert made["body"]["aspects"] == ["9:16"]
+        url = f"/v1/contents/{made['content_id']}/decide"
+        yes = {"action": "approve", "checked": made["body"].get("checks") or [], "youtube": "both"}
+        assert "chưa dựng khung" in (await web.post(url, json=yes)).json()["detail"]
+        await web.post(url, json={"action": "retry", "youtube": "both"})
+        assert (await ready())["body"]["aspects"] == ["9:16", "16:9"]
+        done = (await web.post(url, json={**yes, "youtube": "video"})).json()
+        assert (done["state"], done["body"]["youtube"]) == ("APPROVED", "video")
 
 
 async def test_reminders_arriving_together_start_one_job(world: _World) -> None:

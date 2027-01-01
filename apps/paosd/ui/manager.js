@@ -1,6 +1,6 @@
 // Màn AI Manager: giao việc bằng lời, duyệt kế hoạch, theo dõi từng nội dung (ADR-0068).
 import { approvalPanel } from "./care.js";
-import { publishBox } from "./publish.js";
+import { publishBox, youtubePick } from "./publish.js";
 import { mediaPicker, pickedMedia, setPickedMedia } from "./media.js";
 import { api, h, intro, pill, postJson, table, toast } from "./lib.js";
 
@@ -49,11 +49,11 @@ function reply(m) {
 }
 
 // Duyệt theo tiêu chí của đúng kênh và định dạng: xác nhận đủ mới bấm được.
-function review(wanted, act) {
+function review(wanted, act, pick) {
   const boxes = wanted.map((text) => h("input", { type: "checkbox", value: text }));
-  const send = h("button", { class: "btn primary", disabled: true, onclick: act("approve", wanted) }, "Duyệt");
+  const send = h("button", { class: "btn primary", disabled: wanted.length > 0, onclick: act("approve", wanted, pick) }, "Duyệt");
   return h("details", {}, h("summary", { class: "btn" }, "Kiểm và duyệt"),
-    h("div", { onchange: () => { send.disabled = !boxes.every((b) => b.checked); } }, ...boxes.map((b, i) => h("label", { class: "row" }, b, h("span", {}, wanted[i])))), send);
+    h("div", { onchange: () => { send.disabled = !boxes.every((b) => b.checked); } }, ...boxes.map((b, i) => h("label", { class: "row" }, b, h("span", {}, wanted[i])))), pick ? pick.el : "", send);
 }
 
 // Sửa ngay trên màn: chỉ cảnh đã đổi phải dựng lại.
@@ -73,29 +73,34 @@ function editor(c) {
     h("div", { class: "row" }, h("button", { class: "btn primary", onclick: send }, "Lưu và dựng lại"), h("button", { class: "btn", onclick: () => { editing = ""; refresh(); } }, "Thôi")));
 }
 
-function captionBox(v) {
+function captionBox(v, shapes) {
+  const frame = v.platform === "youtube" ? shapes.map((x) => (x === "9:16" ? "Shorts" : "video ngang")).join(", ") : v.aspect;
   const text = h("textarea", { rows: "6", maxlength: "5000", "aria-label": `Chú thích ${NAMES[v.platform]}` }); text.value = v.caption;
   const keep = async () => { try { await api(`/v1/variants/${v.variant_id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: v.title, caption: text.value.trim() }) }); toast("Đã lưu chú thích"); } catch (e) { toast(e.message, "err"); } };
   const copy = async () => { try { await navigator.clipboard.writeText(`${v.title}\n\n${text.value}`); toast(`Đã chép chú thích ${NAMES[v.platform]}`); } catch { toast("Trình duyệt không cho chép", "err"); } };
-  return h("details", {}, h("summary", {}, `${NAMES[v.platform]} · ${v.aspect}`), text, h("div", { class: "row" }, h("button", { class: "btn", onclick: copy }, "Chép"), h("button", { class: "btn", onclick: keep }, "Lưu")));
+  return h("details", {}, h("summary", {}, `${NAMES[v.platform]} · ${frame}`), text, h("div", { class: "row" }, h("button", { class: "btn", onclick: copy }, "Chép"), h("button", { class: "btn", onclick: keep }, "Lưu")));
 }
 
 function contentRow(c) {
   const wanted = c.body.checks ?? [];
-  const act = (action, checked = []) => async () => {
-    try { await postJson(`/v1/contents/${c.content_id}/decide`, { action, checked }); refresh(); } catch (e) { toast(e.message, "err"); }
+  const pick = youtubePick(c);
+  const act = (action, checked = [], from = null) => async () => {
+    const youtube = from ? (from.value ? from.value() : from) : "";
+    if (from && !youtube) { toast("Chọn Shorts, video ngang hoặc cả hai cho YouTube", "err"); return; }
+    try { await postJson(`/v1/contents/${c.content_id}/decide`, { action, checked, youtube }); refresh(); } catch (e) { toast(e.message, "err"); }
   };
   const button = (label, action, cls = "btn") => h("button", { class: cls, onclick: act(action) }, label);
   return h("tr", {},
     h("td", {}, h("details", {}, h("summary", {}, c.title), h("p", { class: "hint" }, [formats[c.body.format], c.body.category].filter(Boolean).join(" · ")), h("p", {}, c.body.hook), h("ul", {}, ...(c.body.points ?? []).map((p) => h("li", {}, p))), h("p", {}, c.body.cta))),
     h("td", {}, when(c.planned_at)),
     h("td", {}, pill(...(STATE[c.state] ?? [c.state, "info"])), c.error ? h("div", { class: "hint" }, c.error) : ""),
-    h("td", {}, ...c.variants.map(captionBox)),
+    h("td", {}, ...c.variants.map((v) => captionBox(v, c.body.aspects ?? [v.aspect]))),
     h("td", {}, h("div", { class: "row wrap" },
       ["APPROVED", "PUBLISHED"].includes(c.state) ? publishBox(c, accounts, refresh) : "",
       c.pid && ["READY", "APPROVED", "SCHEDULED", "PUBLISHING", "PUBLISHED"].includes(c.state) ? h("a", { class: "btn", href: `#projects/${c.pid}` }, "Xem video") : "",
-      c.state === "READY" ? (wanted.length ? review(wanted, act) : button("Duyệt", "approve", "btn primary")) : "",
+      c.state === "READY" ? (wanted.length || pick ? review(wanted, act, pick) : button("Duyệt", "approve", "btn primary")) : "",
       ["READY", "APPROVED", "NEEDS_ATTENTION", "CANCELLED"].includes(c.state) ? button("Dựng lại", "retry") : "",
+      pick?.onlyOne && ["READY", "APPROVED", "NEEDS_ATTENTION"].includes(c.state) ? h("button", { class: "btn", onclick: act("retry", [], "both") }, "Dựng đủ dọc và ngang") : "",
       !c.body.lesson && !["PRODUCING", "SCHEDULED", "PUBLISHING", "PUBLISHED"].includes(c.state) ? h("button", { class: "btn", onclick: () => { editing = c.content_id; refresh(); scrollTo(0, 0); } }, "Sửa") : "",
       ["PLANNED", "READY", "NEEDS_ATTENTION"].includes(c.state) ? button("Bỏ", "drop", "btn danger") : "")));
 }

@@ -13,7 +13,7 @@ import httpx
 from agents.strategist import library
 from apps.paosd import config
 from apps.paosd.evaluate import Post, evaluate, weights
-from apps.paosd.publisher import CLIENTS, NAMES
+from apps.paosd.publisher import CLIENTS, place
 from apps.paosd.records import ACCOUNTS, CONTENTS, METRICS, PUBLICATIONS, Records
 from apps.paosd.social_auth import SocialAuth
 from apps.paosd.tenancy import Directory
@@ -106,7 +106,7 @@ class Insights:
         for p in await self._records.find(PUBLICATIONS, state="PUBLISHED", limit=5000):
             content = contents[p["content_id"]]
             out.append(Post(
-                publication_id=p["publication_id"], title=content["title"], platform=p["platform"],
+                publication_id=p["publication_id"], title=content["title"], platform=place(p),
                 format=str(content["body"].get("format") or ""),
                 category=str(content["body"].get("category") or ""),
                 published=datetime.fromisoformat(p["publish_at"]), url=p["url"] or "",
@@ -120,7 +120,6 @@ class Insights:
         posts = await self.posts()
         found = evaluate(posts, names, lambda at: at.astimezone(zone).hour)
         for row in found["posts"]:
-            row["platform"] = NAMES[row["platform"]]
             row["note"] = self._notes.get(row["publication_id"], "")
         totals = {k: sum(p.latest().get(k) or 0 for p in posts) for k in _COLUMNS[:4]}
         return {**found, "totals": totals, "count": len(posts)}

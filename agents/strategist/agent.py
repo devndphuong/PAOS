@@ -111,6 +111,7 @@ class StrategistAgent:
             "notes": notes,
             "photos": self._inputs.get("photos") or [],
             "autopost": channel.get("autopost") or "ask",
+            "youtube": _shape(channel, ask),
             "items": items,
         }
         question = f"Duyệt kế hoạch {len(items)} video: {made_plan['name']}?"
@@ -176,8 +177,6 @@ class StrategistAgent:
         notes.append("Câu tiếng Nhật do AI soạn: bạn đọc kỹ từng câu trước khi duyệt")
         if len(chosen) < count:
             notes.append(f"Chỉ còn {len(chosen)} bài soạn sẵn chưa dùng, bạn cần {count}")
-        if ask.platforms == ["youtube"]:
-            notes.append("Bài học là video dọc, hợp YouTube Shorts")
         return [bank.outline(x) for x in chosen]
 
     async def _write_ideas(
@@ -300,6 +299,11 @@ class StrategistAgent:
         )
 
 
+def _shape(channel: dict[str, Any], ask: Ask) -> str:
+    """Câu giao việc thắng hồ sơ kênh; không ai nói gì thì làm cả hai để lúc đăng còn chọn."""
+    return ask.youtube or str(channel.get("youtube") or "both")
+
+
 def brief(channel: dict[str, Any], ask: Ask, items: list[dict[str, Any]]) -> dict[str, str]:
     """Kênh nào, cho ai, nhằm gì, bằng định dạng và bộ dựng nào. Trả lời xong mới được làm."""
     names = [library.formats()[i["format"]]["name"] for i in items]
@@ -312,6 +316,7 @@ def brief(channel: dict[str, Any], ask: Ask, items: list[dict[str, Any]]) -> dic
         "Định dạng": ", ".join(dict.fromkeys(names)),
         "Cách dựng": ", ".join(dict.fromkeys(made)),
         "Nền tảng": ", ".join(_NAMES[p] for p in ask.platforms),
+        "YouTube": library.YOUTUBE[_shape(channel, ask)] if "youtube" in ask.platforms else "",
         "Đăng bài": _POSTING[str(channel.get("autopost") or "ask")],
     }
     return {k: " ".join(str(v).split()) for k, v in found.items() if v}

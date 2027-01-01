@@ -182,6 +182,20 @@
           "language"
         ]
       }
+    },
+    "aspects": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "9:16",
+          "16:9"
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "wide_places": {
+      "type": "object"
     }
   }
 }

@@ -11,7 +11,7 @@ lesson:
   auto: true
   intent: lesson.make
   workflow: workflow:lesson.make@1
-  aspects: ["9:16"]
+  aspects: ["9:16", "16:9"]
 toon: {name: Hoạt hình hội thoại, auto: false, screen: toon, label: Hoạt hình}
 story: {name: Đọc truyện, auto: false, screen: read, label: Đọc truyện}
 review: {name: Review sách, auto: false, screen: review, label: Review sách}

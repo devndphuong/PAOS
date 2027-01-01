@@ -16,6 +16,7 @@ from providers.local_lesson import cast, look, props, sound, timeline
 from providers.local_lesson.acting import RATE, REST, perform
 from providers.local_lesson.film import Film, differing
 from providers.local_lesson.produce import check_lesson
+from providers.local_lesson.wide import Wide
 
 _LONG = {"why": 3.8, "next": 3.3}
 
@@ -125,3 +126,11 @@ def test_original_art_moves_and_every_scene_draws() -> None:
         seen.append(surface.toarray()[::8, ::8, :3].astype(int))
         assert seen[-1].std() > 20
     assert all(np.abs(a - b).mean() > 5 for a, b in pairwise(seen))
+
+
+def test_wide_shape_has_its_own_layout_for_every_scene() -> None:
+    """Khung ngang không được mượn cảnh của khung dọc: tọa độ sẽ rơi ra ngoài màn hình."""
+    own = {k for k, _ in timeline.segments(_plan())} - {"swap", "turn"}
+    assert {f"_{k}" for k in own} | {"_practice", "_your_turn"} <= set(vars(Wide))
+    assert (Wide.W, Wide.H) == (1920, 1080)
+    assert Wide.MIDDLE + Wide.ROOM / 2 < Wide.W

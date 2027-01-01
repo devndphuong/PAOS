@@ -74,7 +74,8 @@ class _Ctx:
             return {"images": [{"id": s["id"], "path": f"{s['id']}.png"} for s in payload["shots"]]}
         video = self.root / "v.mp4"
         video.write_bytes(b"x")
-        return {"video": {"path": str(video), "duration_sec": 30.0}}
+        shapes = [{"aspect": a, "path": str(video)} for a in payload["aspects"]]
+        return {"video": {"videos": shapes, "duration_sec": 30.0}}
 
     async def write_artifact_file(self, _k: str, name: str, _p: Path, mime: str = "") -> str:
         self.files.append(name)
@@ -85,11 +86,13 @@ class _Ctx:
         return name
 
 
-async def _run(ctx: _Ctx, lesson: dict[str, Any]) -> tuple[LessonAgent, Any]:
+async def _run(
+    ctx: _Ctx, lesson: dict[str, Any], aspects: list[str] | None = None
+) -> tuple[LessonAgent, Any]:
     agent = LessonAgent()
     await agent.initialize(ctx)  # type: ignore[arg-type]
     assert (await agent.validate({"lesson": lesson})).ok
-    return agent, await agent.execute(await agent.think({"lesson": lesson}))
+    return agent, await agent.execute(await agent.think({"lesson": lesson, "aspects": aspects}))
 
 
 async def test_each_person_speaks_japanese_with_a_japanese_voice(tmp_path: Path) -> None:
@@ -100,7 +103,7 @@ async def test_each_person_speaks_japanese_with_a_japanese_voice(tmp_path: Path)
     assert voices == {"st:M1": {"wrong", "right", "swap", "turn"}, "st:F1": {"huh", "reply"}}
     [job] = [p for ref, p in ctx.calls if ref == "video.lesson@1"]
     assert job["voices"]["right"]["text"] == lesson["right"]["ja"]
-    assert job["lesson"]["places"] == {"other": "other.png", "you": "you.png"}
+    assert job["lesson"]["places"] == {"other": "9:16 other.png", "you": "9:16 you.png"}
     await agent.publish(result)
     assert ctx.files == ["bai-hoc.mp4", "tu-cham.json"]
 
@@ -130,3 +133,14 @@ async def test_unknown_character_is_refused() -> None:
     checked = await LessonAgent().validate({"lesson": lesson})
     assert not checked.ok
     assert "ai-do" in checked.reason
+
+
+async def test_both_shapes_come_from_one_reading(tmp_path: Path) -> None:
+    ctx = _Ctx(tmp_path)
+    await _run(ctx, bank.lessons()[0], ["9:16", "16:9"])
+    assert sum(ref == "audio.narrate@1" for ref, _ in ctx.calls) == 3  # giọng đọc đúng một lượt
+    [art] = [p for ref, p in ctx.calls if ref == "image.illustrate@1"]
+    assert {(s["width"], s["height"]) for s in art["shots"]} == {(512, 896), (896, 512)}
+    [job] = [p for ref, p in ctx.calls if ref == "video.lesson@1"]
+    assert job["wide_places"] == {"other": "16:9 other.png", "you": "16:9 you.png"}
+    assert {"bai-hoc.mp4", "bai-hoc-ngang.mp4"} <= set(ctx.files)

@@ -1397,3 +1397,21 @@ TikTok không cho biết tỷ lệ xem hết qua đường này. Chưa có so s�
 
 **Bổ sung 2027-01-01.** Nối YouTube dùng loại app **Personal** của Google: không xác minh, refresh token không hết hạn 7 ngày, chỉ tài khoản tạo app dùng được.
 Cách cũ (External rồi Publish app) không dùng được: Google nay đòi trang chủ và chính sách quyền riêng tư trên tên miền của mình. Chưa kiểm với kênh dạng Brand Account.
+
+---
+
+## ADR-0074 — YouTube nhận hai khung: Shorts, video ngang, hoặc cả hai (2027-01-02)
+
+**Bối cảnh.** YouTube có hai loại bài: khung dọc ngắn thành Shorts, khung ngang thành video thường. Trước đây PAOS chọn thay người dùng, và bài học tiếng Nhật chỉ
+dựng được khung dọc. Chủ sở hữu muốn tự chọn một hoặc cả hai lúc đăng.
+
+**Quyết định.**
+1. Mỗi kênh có mục *Khung hình trên YouTube*; để trống là dựng cả hai, để lúc đăng còn chọn. Câu giao việc ("shorts", "video ngang") thắng hồ sơ kênh.
+2. Lựa chọn hiện ở hai chỗ: lúc duyệt video (tự đăng theo đó) và trong hộp đăng. Chỉ chọn được khung đã dựng; thiếu thì có nút dựng đủ hai khung.
+3. Bài học có **bố cục ngang riêng** (`wide.py`): người bên trái, chữ bên phải. Không lấy khung dọc đệm hai bên. Giọng đọc, nhạc, mốc thời gian làm một lần.
+4. `publications.aspect` (migration 018): chặn trùng theo biến thể, tài khoản **và khung**. Đăng Shorts trước rồi đăng bản ngang sau vẫn được.
+5. Đánh giá so Shorts với Shorts, video ngang với video ngang, vì hai loại có cách phân phối khác nhau.
+
+**Giới hạn.** Dựng hai khung lâu gần gấp đôi. Hai bài dùng chung tiêu đề và chú thích. YouTube tự xếp loại theo khung và độ dài, PAOS không ép được.
+
+**Đã loại.** Cắt khung dọc thành ngang (mất mặt hoặc chữ); thêm biến thể thứ hai cho YouTube trong `content_variants` (phải dựng lại bảng có khóa ngoại).

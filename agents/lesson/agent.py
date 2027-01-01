@@ -55,33 +55,43 @@ class LessonAgent:
     async def think(self, inputs: dict[str, Any]) -> Plan:
         self._artifacts: list[Artifact] = []
         self._notes: list[str] = []
-        return Plan(prompt=inputs["lesson"]["title"], context={"lesson": inputs["lesson"]})
+        aspects = inputs.get("aspects") or ["9:16"]
+        return Plan(
+            prompt=inputs["lesson"]["title"],
+            context={"lesson": inputs["lesson"], "aspects": aspects},
+        )
 
     async def execute(self, plan: Plan) -> ExecResult:
         lesson: dict[str, Any] = plan.context["lesson"]
         await self._ctx.progress(5.0, "Đang thu giọng và vẽ bối cảnh")
-        voices, places = await asyncio.gather(self._read(lesson), self._draw(lesson))
-        await self._ctx.progress(35.0, "Đang dựng nhân vật, khoảng 2 đến 3 phút")
-        out = await self._ctx.call(
-            "video.lesson@1", {"lesson": {**lesson, "places": places}, "voices": voices}
-        )
+        aspects = plan.context["aspects"]
+        voices, drawn = await asyncio.gather(self._read(lesson), self._draw(lesson, aspects))
+        minutes = "4 đến 6" if len(aspects) > 1 else "2 đến 3"
+        await self._ctx.progress(35.0, f"Đang dựng nhân vật, khoảng {minutes} phút")
+        out = await self._ctx.call("video.lesson@1", {
+            "lesson": {**lesson, "places": drawn.get("9:16") or {}}, "voices": voices,
+            "aspects": aspects, "wide_places": drawn.get("16:9") or {},
+        })  # fmt: skip
         video = out["video"]
-        if not video.get("path"):
+        if not video.get("videos"):
             raise AgentError(ErrorCode.PROVIDER_DOWN, "Chưa dựng được video", hint="Kiểm ffmpeg")
-        for kind, name, key, mime in (
-            ("subtitle", "bai-hoc.srt", "srt_path", "application/x-subrip"),
-            ("image", "bia.jpg", "cover_path", "image/jpeg"),
-            ("video", "bai-hoc.mp4", "path", "video/mp4"),
-        ):
-            if video.get(key):
+        files = [("subtitle", "bai-hoc.srt", video.get("srt_path"), "application/x-subrip")]
+        for made in video["videos"]:
+            tail = "-ngang" if made["aspect"] == "16:9" else ""
+            files += [
+                ("image", f"bia{tail}.jpg", made.get("cover_path"), "image/jpeg"),
+                ("video", f"bai-hoc{tail}.mp4", made["path"], "video/mp4"),
+            ]
+        for kind, name, path, mime in files:
+            if path:
                 self._artifacts.append(
-                    await self._ctx.write_artifact_file(kind, name, Path(video[key]), mime=mime)
+                    await self._ctx.write_artifact_file(kind, name, Path(path), mime=mime)
                 )
         return ExecResult(
             data={
                 "title": lesson["title"],
                 "duration_sec": video["duration_sec"],
-                "qc": video.get("qc") or {},
+                "qc": {v["aspect"]: v.get("qc") or {} for v in video["videos"]},
                 "notes": self._notes,
             }
         )
@@ -119,11 +129,13 @@ class LessonAgent:
                 }  # fmt: skip
         return out
 
-    async def _draw(self, lesson: dict[str, Any]) -> dict[str, str]:
+    async def _draw(self, lesson: dict[str, Any], aspects: list[str]) -> dict[str, dict[str, str]]:
         """Hai bối cảnh. Không vẽ được thì dùng nền màu, và nói rõ trong kết quả."""
         shots = [
-            {"id": who, "prompt": _STYLE.format(place=place), "seed": 21, "width": 512,
-             "height": 896}
+            {"id": f"{aspect} {who}", "prompt": _STYLE.format(place=place), "seed": 21,
+             "width": 896 if aspect == "16:9" else 512,
+             "height": 512 if aspect == "16:9" else 896}
+            for aspect in aspects
             for who, place in (lesson.get("places") or {}).items()
         ]  # fmt: skip
         if not shots:
@@ -135,7 +147,11 @@ class LessonAgent:
         except Exception as exc:
             self._notes.append(f"Dùng nền màu vì chưa vẽ được tranh: {exc}")
             return {}
-        return {str(x["id"]): str(x.get("path") or "") for x in out["images"]}
+        drawn: dict[str, dict[str, str]] = {}
+        for image in out["images"]:
+            aspect, _, who = str(image["id"]).partition(" ")
+            drawn.setdefault(aspect, {})[who] = str(image.get("path") or "")
+        return drawn
 
     async def review(self, result: ExecResult) -> ReviewResult:
         return ReviewResult(passed=bool(self._artifacts), reason="" if self._artifacts else "EMPTY")

@@ -14,9 +14,6 @@
         "duration_sec"
       ],
       "properties": {
-        "path": {
-          "type": "string"
-        },
         "srt_path": {
           "type": "string"
         },
@@ -27,8 +24,32 @@
         "placeholder_text": {
           "type": "string"
         },
-        "cover_path": {
-          "type": "string"
+        "videos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "aspect",
+              "path"
+            ],
+            "properties": {
+              "aspect": {
+                "enum": [
+                  "9:16",
+                  "16:9"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "cover_path": {
+                "type": "string"
+              },
+              "qc": {
+                "type": "object"
+              }
+            }
+          }
         }
       }
     },

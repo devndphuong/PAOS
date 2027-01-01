@@ -235,7 +235,9 @@ class AiManager:
             if plan.get("autopost"):  # đã ghi trong bản kế hoạch mà bạn duyệt
                 body["autopost"] = plan["autopost"]
             shapes = library.engines()[_engine(item)]["aspects"]
-            aspects = aspects_for(plan["platforms"], shapes)
+            youtube = str(plan.get("youtube") or "both")
+            body["youtube"] = youtube
+            aspects = aspects_for(plan["platforms"], shapes, youtube)
             content = await self._records.ensure(
                 CONTENTS,
                 f"cont_{tail}_{n:02d}",
@@ -250,7 +252,7 @@ class AiManager:
                     VARIANTS,
                     f"var_{tail}_{n:02d}_{platform}",
                     content_id=content["content_id"],
-                    **variant(platform, item, aspects),
+                    **variant(platform, item, aspects, youtube),
                 )
 
     async def _approved_plan(self, process_id: str) -> dict[str, Any] | None:
@@ -310,7 +312,7 @@ class AiManager:
         await self._records.change(CONTENTS, key, process_id=process.process_id)
 
     async def _lesson(self, content: dict[str, Any]) -> dict[str, Any]:
-        return {"lesson": content["body"]["lesson"]}
+        return {"lesson": content["body"]["lesson"], "aspects": _aspects(content["body"])}
 
     async def _present(self, content: dict[str, Any]) -> dict[str, Any]:
         body, count = content["body"], len(content["body"]["points"])
@@ -411,14 +413,17 @@ class AiManager:
     # --- Người dùng can thiệp ----------------------------------------------
 
     async def decide(
-        self, content_id: str, action: str, checked: list[str] | None = None
+        self, content_id: str, action: str, checked: list[str] | None = None, youtube: str = ""
     ) -> dict[str, Any]:
         """approve: đã xem và ưng · retry: dựng lại · drop: bỏ. Duyệt thì phải xác nhận đủ tiêu chí
-        của kênh và định dạng (`checked`)."""
+        của kênh và định dạng (`checked`). `youtube`: khung muốn đăng; lúc dựng lại thì là
+        khung muốn có."""
         async with self._lock:
-            return await self._decide(content_id, action, checked or [])
+            return await self._decide(content_id, action, checked or [], youtube)
 
-    async def _decide(self, content_id: str, action: str, checked: list[str]) -> dict[str, Any]:
+    async def _decide(
+        self, content_id: str, action: str, checked: list[str], youtube: str
+    ) -> dict[str, Any]:
         content = await self._records.get(CONTENTS, content_id)
         allowed = {
             "approve": ({"READY"}, {"state": "APPROVED"}),
@@ -435,11 +440,28 @@ class AiManager:
         unseen = [x for x in content["body"].get("checks") or [] if x not in checked]
         if action == "approve" and unseen:
             raise ValueError("Bạn chưa xác nhận: " + "; ".join(unseen))
+        if youtube and action != "drop":
+            values = {**values, "body": await self._reshape(content, action, youtube)}
         changed = await self._records.change(CONTENTS, content_id, **values)
         if action == "retry":
             await self._next()
             changed = await self._records.get(CONTENTS, content_id)
         return changed
+
+    async def _reshape(self, content: dict[str, Any], action: str, youtube: str) -> dict[str, Any]:
+        """Đổi khung YouTube. Duyệt: chọn trong các khung đã dựng. Dựng lại: dựng đủ khung mới."""
+        body = {**content["body"], "youtube": youtube}
+        if action == "approve":
+            missing = set(aspects_for(["youtube"], ["9:16", "16:9"], youtube)) - set(_aspects(body))
+            if missing:
+                raise ValueError("Video này chưa dựng khung đó, hãy chọn khung rồi bấm Dựng lại")
+            return body
+        places = [
+            v["platform"]
+            for v in await self._records.find(VARIANTS, content_id=content["content_id"])
+        ]
+        body["aspects"] = aspects_for(places, library.engines()[_engine(body)]["aspects"], youtube)
+        return body
 
     async def edit(self, content_id: str, values: dict[str, Any]) -> dict[str, Any]:
         """Sửa lời, chữ lớn, tranh. Video cũ không còn khớp nên quay về chờ dựng; lúc dựng chỉ cảnh
@@ -470,7 +492,12 @@ class AiManager:
                 CONTENTS, content_id, **fresh, state="PLANNED", error=None, process_id=None
             )
             for made in await self._records.find(VARIANTS, content_id=content_id):
-                again = variant(made["platform"], {**body, "title": title}, _aspects(body))
+                again = variant(
+                    made["platform"],
+                    {**body, "title": title},
+                    _aspects(body),
+                    str(body.get("youtube") or ""),
+                )
                 del again["platform"]
                 await self._records.change(VARIANTS, made["variant_id"], **again)
             await self._next()

@@ -18,6 +18,7 @@ from typing import Any
 import aiosqlite
 import httpx
 
+from apps.paosd.production import TALL, WIDE, shapes_of
 from apps.paosd.records import ACCOUNTS, CONTENTS, PUBLICATIONS, VARIANTS, RecordRefused, Records
 from apps.paosd.social_auth import SocialAuth
 from apps.paosd.tenancy import Directory
@@ -63,6 +64,26 @@ def _sha(path: Path) -> str:
     return found.hexdigest()
 
 
+def place(item: dict[str, Any]) -> str:
+    """Tên nơi đăng cho người đọc: YouTube có hai loại bài."""
+    name = NAMES[item["platform"]]
+    if item["platform"] != "youtube":
+        return name
+    return f"{name} Shorts" if item["aspect"] == TALL else f"{name} video ngang"
+
+
+def _shapes(content: dict[str, Any], variant: dict[str, Any], youtube: str) -> list[str]:
+    """Khung cần đăng. Nội dung làm trước ADR-0074 không ghi lựa chọn: giữ đúng khung của bản."""
+    choice = youtube or content["body"].get("youtube")
+    if variant["platform"] != "youtube" or not choice:
+        return [variant["aspect"]]
+    made = content["body"].get("aspects") or [variant["aspect"]]
+    missing = {"both": {TALL, WIDE}, "shorts": {TALL}, "video": {WIDE}}[choice] - set(made)
+    if youtube and missing:
+        raise PublishRefused("Video này chưa dựng khung đó. Chọn khung rồi bấm Dựng lại trước")
+    return shapes_of("youtube", choice, made)
+
+
 def _seconds(path: Path) -> float:
     """Độ dài video; 0 nếu máy chưa có công cụ đo."""
     probe = mc.find_tool("ffprobe")
@@ -95,7 +116,7 @@ class Publisher:
     # --- người dùng ra lệnh ----------------------------------------------------------------
     async def plan(
         self, content_id: str, platforms: list[str], publish_at: datetime | None,
-        options: dict[str, Any],
+        options: dict[str, Any], youtube: str = "",
     ) -> list[dict[str, Any]]:  # fmt: skip
         """Xếp hàng đăng một nội dung ĐÃ DUYỆT. Người dùng bấm nút này chính là lời đồng ý đăng."""
         scope.require("approve")
@@ -113,18 +134,27 @@ class Publisher:
                 raise PublishRefused(f"Kênh này chưa nối tài khoản {NAMES[platform]}")
             if platform not in variants:
                 raise PublishRefused(f"Nội dung này không có bản cho {NAMES[platform]}")
-            path, seconds = await self._file(content["process_id"], variants[platform]["aspect"])
-            if platform == "facebook":
-                if variants[platform]["aspect"] != "9:16":
-                    raise PublishRefused("Facebook Reels chỉ nhận khung dọc")
-                if seconds and not _REELS[0] <= seconds <= _REELS[1]:
-                    raise PublishRefused("Facebook Reels chỉ nhận video từ 3 đến 90 giây")
-            ready.append((platform, path, await asyncio.to_thread(_sha, path)))
+            for aspect in _shapes(content, variants[platform], youtube):
+                path, seconds = await self._file(content["process_id"], aspect)
+                if platform == "facebook":
+                    if aspect != TALL:
+                        raise PublishRefused("Facebook Reels chỉ nhận khung dọc")
+                    if seconds and not _REELS[0] <= seconds <= _REELS[1]:
+                        raise PublishRefused("Facebook Reels chỉ nhận video từ 3 đến 90 giây")
+                ready.append((platform, aspect, path, await asyncio.to_thread(_sha, path)))
+        for old in await self._records.find(PUBLICATIONS, content_id=content_id):
+            if old["state"] != "CANCELLED" and any(
+                (old["platform"], old["aspect"]) == (platform, aspect)
+                for platform, aspect, _path, _digest in ready
+            ):
+                raise PublishRefused(
+                    f"Nội dung này đã có trong hàng đăng của {place(old)}, không đăng hai lần"
+                )
         made = []
-        for platform, path, digest in ready:
+        for platform, aspect, path, digest in ready:
             try:
                 made.append(await self._records.add(
-                    PUBLICATIONS, content_id=content_id, platform=platform,
+                    PUBLICATIONS, content_id=content_id, platform=platform, aspect=aspect,
                     variant_id=variants[platform]["variant_id"],
                     account_id=accounts[platform]["account_id"], path=str(path), sha256=digest,
                     options=options, publish_at=when.isoformat(),
@@ -470,7 +500,7 @@ class Publisher:
             )
             return [r[0] for r in await cursor.fetchall()]
 
-        wide = aspect == "16:9"
+        wide = aspect == WIDE
         for name in await self._store.read(_select):
             path = Path(name) if Path(name).is_absolute() else self._root / name
             if path.stem.endswith("-ngang") == wide and await asyncio.to_thread(path.is_file):

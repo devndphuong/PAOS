@@ -50,6 +50,7 @@ class Options(_Body):
 
 class Order(_Body):
     platforms: list[Name] = Field(min_length=1, max_length=3)
+    youtube: Literal["", "both", "shorts", "video"] = ""  # rỗng: theo lựa chọn lúc duyệt
     publish_at: datetime | None = None
     options: Options = Field(default_factory=Options)
 
@@ -174,7 +175,9 @@ def _posts(app: FastAPI, publisher: Publisher, insights: Insights, records: Reco
             raise HTTPException(status_code=409, detail="Giờ đăng đã qua")
         names = list(dict.fromkeys(body.platforms))
         try:
-            return await publisher.plan(content_id, names, when, body.options.model_dump())
+            return await publisher.plan(
+                content_id, names, when, body.options.model_dump(), body.youtube
+            )
         except PublishRefused as exc:
             raise _refused(exc) from exc
 

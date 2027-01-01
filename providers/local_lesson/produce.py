@@ -14,8 +14,12 @@ from providers.local_lesson import cast, props, sound, timeline
 from providers.local_studio import audio
 from providers.local_toon.produce import _note, _srt, score_line
 
-FPS, SIZE = timeline.FPS, (1080, 1920)
-_PAINTER = "providers.local_lesson.film:Film"
+FPS = timeline.FPS
+# Mỗi khung một bố cục riêng; giọng, nhạc và mốc thời gian dùng chung.
+_SHAPES = {
+    "9:16": ((1080, 1920), "providers.local_lesson.film:Film", ""),
+    "16:9": ((1920, 1080), "providers.local_lesson.wide:Wide", "-ngang"),
+}
 _SHOTS = 9
 
 
@@ -78,22 +82,30 @@ def produce(payload: dict[str, Any], process: str = "") -> dict[str, Any]:
     keepwarm.ARTIST.stop()  # trả bộ nhớ cho ba tiến trình dựng
     total = round(plan["seconds"] * FPS)
     marks = [round(total * i / _SHOTS) for i in range(_SHOTS + 1)]
-    job = {"lesson": lesson, "plan": plan}
-    shots = [clips.Clip(_PAINTER, job, SIZE, a, b) for a, b in pairwise(marks)]
-    mix, final = work / "mix.wav", work / "bai-hoc.mp4"
+    mix = work / "mix.wav"
     audio.write_wav(mix, sound.track(plan, spoken, int(lesson.get("seed") or 4)))
 
     def note(done: int, total: int, new: int, seconds: float) -> None:
         _note(process, done=done, total=total, new=new, seconds=seconds)
 
-    report = clips.finish(ffmpeg, shots, mix, final, work, note)
+    aspects = payload.get("aspects") or ["9:16"]
+    made = []
+    for aspect in aspects:
+        size, painter, tail = _SHAPES[aspect]
+        places = payload.get("wide_places") if aspect == "16:9" else None
+        job = {"lesson": {**lesson, "places": places or lesson.get("places") or {}}, "plan": plan}
+        shots = [clips.Clip(painter, job, size, a, b) for a, b in pairwise(marks)]
+        final = work / f"bai-hoc{tail}.mp4"
+        report = clips.finish(ffmpeg, shots, mix, final, work, note)
+        made.append({
+            "aspect": aspect, "path": str(final), "qc": report,
+            "cover_path": _cover(ffmpeg, final, work / f"bia{tail}.jpg"),
+        })  # fmt: skip
     srt = work / "bai-hoc.srt"
     lines = sorted(plan["lines"].values(), key=lambda x: x["start"])
     srt.write_text(_srt(lines), encoding="utf-8")
     return {
-        "path": str(final),
+        "videos": made,
         "srt_path": str(srt),
-        "cover_path": _cover(ffmpeg, final, work / "bia.jpg"),
         "duration_sec": round(plan["seconds"], 2),
-        "qc": report,
     }

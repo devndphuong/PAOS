@@ -1,5 +1,5 @@
 # ruff: noqa: PLR2004, PLR0917
-"""Vẽ từng khung hình của một bài học, khung dọc 1080x1920 (ADR-0069)."""
+"""Vẽ từng khung hình của một bài học. `Film` là khung dọc; khung ngang ở `wide.py` (ADR-0069)."""
 
 from __future__ import annotations
 
@@ -37,7 +37,6 @@ from providers.local_studio.gfx import (
 )
 from providers.local_toon.captions import Type
 
-W, H = 1080, 1920
 RED, GREY = 0xFFFF4A3D, 0xFF7A6E80
 _COLD = (0.42, 0.45, 0.13, 0, -0.05, 0.30, 0.56, 0.14, 0, -0.03, 0.30, 0.45, 0.33, 0, 0.05, 0, 0, 0,
          1, 0)  # fmt: skip
@@ -57,6 +56,11 @@ def differing(sentence: str, model: str) -> str:
 
 
 class Film:
+    W, H = 1080, 1920
+    MIDDLE, ROOM = 540, 960  # giữa và bề rộng dành cho câu tiếng Nhật
+    REACH = 980  # chữ lớn rộng tối đa
+    GLOW = (540.0, 800.0)  # tâm vòng lấp lánh
+
     def __init__(self, job: dict[str, Any], surface: Any) -> None:
         self.lesson, self.plan = job["lesson"], job["plan"]
         self.at, self.lines = self.plan["at"], self.plan["lines"]
@@ -129,7 +133,7 @@ class Film:
             return
         k = 1 + 1.6 * (1 - ease_out(clamp(u / 0.13)))
         rattle = (1 - clamp((u - 0.1) / 0.25)) * 9 if u > 0.1 else 0
-        font = self.fitted(words, size, 980)
+        font = self.fitted(words, size, self.REACH)
         self.c.save()
         self.c.translate(x + rattle * math.sin(u * 90), y + rattle * math.cos(u * 77))
         self.c.rotate(turn)
@@ -157,28 +161,28 @@ class Film:
         """Tranh nền đã làm nhòe sẵn một lần, không nhòe lại ở mỗi khung."""
         if (who, blur) not in self._photos:
             source = (self.lesson.get("places") or {}).get(who) or ""
-            made = skia.Surface(W, H)
+            made = skia.Surface(self.W, self.H)
             c = made.getCanvas()
             if source and Path(source).is_file():
                 image = to_skia(load_rgb(Path(source), 1700))
-                s = max(W / image.width(), H / image.height())
+                s = max(self.W / image.width(), self.H / image.height())
                 w, h = image.width() * s, image.height() * s
                 paint = skia.Paint()
                 paint.setImageFilter(skia.ImageFilters.Blur(blur, blur, skia.TileMode.kClamp))
-                box = skia.Rect.MakeXYWH((W - w) / 2, (H - h) / 2, w, h)
+                box = skia.Rect.MakeXYWH((self.W - w) / 2, (self.H - h) / 2, w, h)
                 c.drawImageRect(image, box, skia.SamplingOptions(skia.FilterMode.kLinear), paint)
             else:  # chưa có tranh: nền màu dịu, video vẫn ra
                 top, low = (0xFF8FD3C8, 0xFF3F8F88) if who == "other" else (0xFFFFD9A8, 0xFFC98A5A)
                 shade = skia.GradientShader.MakeLinear(
-                    [skia.Point(0, 0), skia.Point(0, H)], [top, low]
+                    [skia.Point(0, 0), skia.Point(0, self.H)], [top, low]
                 )
                 c.drawPaint(skia.Paint(Shader=shade))
             self._photos[(who, blur)] = made.makeImageSnapshot()
         return self._photos[(who, blur)]
 
     def place(self, who: str, zoom: float, blur: float, dark: float, t: float) -> None:
-        w, h = W * zoom, H * zoom
-        box = skia.Rect.MakeXYWH((W - w) / 2, (H - h) / 2, w, h)
+        w, h = self.W * zoom, self.H * zoom
+        box = skia.Rect.MakeXYWH((self.W - w) / 2, (self.H - h) / 2, w, h)
         self.c.drawImageRect(
             self._photo(who, blur), box, skia.SamplingOptions(skia.FilterMode.kLinear)
         )
@@ -186,7 +190,10 @@ class Film:
             self.c.drawPaint(fill(0xFF1A1424, dark))
         for i in range(18):  # bụi nắng
             d = 0.4 + 0.6 * ((i * 37) % 23) / 23
-            x, y = ((i * 0.618 + t * 0.014 * d) % 1) * W, ((i * 0.377 - t * 0.022 * d) % 1) * H
+            x, y = (
+                ((i * 0.618 + t * 0.014 * d) % 1) * self.W,
+                ((i * 0.377 - t * 0.022 * d) % 1) * self.H,
+            )
             glow = fill(0xFFFFF3D6, (0.12 + 0.12 * math.sin(t * 1.3 + i) ** 2) * d)
             glow.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 4))
             self.c.drawCircle(x, y, 4 + 7 * d, glow)
@@ -231,12 +238,12 @@ class Film:
             ]
 
         room = widths(size)
-        if sum(room) > 960:
-            size *= 960 / sum(room)
+        if sum(room) > self.ROOM:
+            size *= self.ROOM / sum(room)
             room = widths(size)
         big, small = self.font(size, "ja"), self.font(size * 0.36, "ja")
         low = self.font(size * 0.34, "vi", "Bold")
-        x, inner = (W - sum(room)) / 2, t - line["start"]
+        x, inner = self.MIDDLE - sum(room) / 2, t - line["start"]
         for i, (word, wide) in enumerate(zip(words, room, strict=True)):
             on = word["start"] <= inner < word["end"]
             middle = x + wide / 2
@@ -323,7 +330,8 @@ class Film:
                         ("Q", -s * 0.3, -s * 0.3, 0, -2 * s))  # fmt: skip
             self.c.save()
             self.c.translate(
-                540 + math.cos(a) * (455 + 90 * v), 800 + math.sin(a) * (500 + 130 * v)
+                self.GLOW[0] + math.cos(a) * (455 + 90 * v),
+                self.GLOW[1] + math.sin(a) * (500 + 130 * v),
             )
             self.c.rotate(t * 90 + i * 40)
             self.c.drawPath(star, fill(YELLOW, (1 - v) * 0.95))
@@ -374,12 +382,12 @@ class Film:
         self.slam("SAI Ở ĐÂU?", 540, 390, 190, u - 0.02, YELLOW, -5, 36)
 
     def _why(self, t: float, u: float) -> None:
-        blame, half = t >= self.at["blame"], H / 2
+        blame, half = t >= self.at["blame"], self.H / 2
         for i, who in enumerate(("other", "you")):
             active = blame == (i == 1)
             top = i * half
             self.c.save()
-            window = skia.Rect.MakeLTRB(-60, top - 60 * (1 - i), W + 60, top + half + 60 * i)
+            window = skia.Rect.MakeLTRB(-60, top - 60 * (1 - i), self.W + 60, top + half + 60 * i)
             self.c.clipRect(window)
             self.c.translate((1 - ease_out(clamp(u / 0.3))) * (700 if i else -700), 0)
             self.c.save()
@@ -396,11 +404,13 @@ class Film:
             size = 1.0 + 0.05 * active
             self.person(who, t, 790 if i else 300, top + 560, size, side, **show)
             if not active:
-                shade = skia.Rect.MakeLTRB(-900, top - 60, W + 900, top + half + 60)
+                shade = skia.Rect.MakeLTRB(-900, top - 60, self.W + 900, top + half + 60)
                 self.c.drawRect(shade, fill(0xFF1A1424, 0.38))
             self.c.restore()
         for grow, color in ((15, INK), (9, CREAM)):
-            self.c.drawRect(skia.Rect.MakeLTRB(-60, half - grow, W + 60, half + grow), fill(color))
+            self.c.drawRect(
+                skia.Rect.MakeLTRB(-60, half - grow, self.W + 60, half + grow), fill(color)
+            )
         ask, wrong = self.lesson["ask"], self.lesson["wrong"]
         with self.pop(760, 500, u - 0.18):
             self.bubble((500, 250, 550, 230), ask["ja"], ask["vi"], 600, 0xFF1C8A57)
@@ -425,7 +435,7 @@ class Film:
         big, small = self.font(74, "ja"), self.font(38)
         sizes = [max(big.measureText(p["ja"]) + 60, small.measureText(p["vi"]) + 40) for p in parts]
         shrink = min(1.0, (980 - 24 * (len(parts) - 1)) / sum(sizes))
-        x = (W - sum(sizes) * shrink - 24 * (len(parts) - 1)) / 2
+        x = (self.W - sum(sizes) * shrink - 24 * (len(parts) - 1)) / 2
         for i, (part, size) in enumerate(zip(parts, sizes, strict=True)):
             w = size * shrink
             with self.pop(x + w / 2, 1000, u - 0.3 - 0.2 * i, -12):
@@ -462,10 +472,10 @@ class Film:
         slide = 1300 - 520 * ease_out(clamp((u - 0.15) / 0.55))
         if self.lesson.get("counter"):
             for box, color in (
-                ((-60, 1690, W + 60, H + 60), 0xFF8A5535),
-                ((-60, 1644, W + 60, 1690), 0xFFC9895A),
-                ((-60, 1644, W + 60, 1650), INK),
-                ((-60, 1690, W + 60, 1697), INK),
+                ((-60, 1690, self.W + 60, self.H + 60), 0xFF8A5535),
+                ((-60, 1644, self.W + 60, 1690), 0xFFC9895A),
+                ((-60, 1644, self.W + 60, 1650), INK),
+                ((-60, 1690, self.W + 60, 1697), INK),
             ):
                 self.c.drawRect(skia.Rect.MakeLTRB(*box), fill(color))
         if self.lesson.get("handed", True):
@@ -547,11 +557,13 @@ class Film:
         kick = 1 + 0.06 * (1 - ease_out(clamp(u / 0.25))) if t > 0.1 else 1.0
         quake = 26 * max(0.0, 1 - u / 0.35) ** 2 if name in ("hook", "shock") else 0.0
         canvas.save()
-        canvas.translate(W / 2 + quake * math.sin(u * 95), H / 2 + quake * math.cos(u * 83))
+        canvas.translate(
+            self.W / 2 + quake * math.sin(u * 95), self.H / 2 + quake * math.cos(u * 83)
+        )
         canvas.scale(kick, kick)
-        canvas.translate(-W / 2, -H / 2)
+        canvas.translate(-self.W / 2, -self.H / 2)
         scene = self._practice if name in ("swap", "turn") else getattr(self, f"_{name}")
         scene(t, u)
         canvas.restore()
-        bar = skia.Rect.MakeXYWH(0, H - 14, W * t / self.seconds, 14)
+        bar = skia.Rect.MakeXYWH(0, self.H - 14, self.W * t / self.seconds, 14)
         canvas.drawRect(bar, fill(CORAL))

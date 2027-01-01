@@ -441,7 +441,7 @@ async def test_every_platform_reports_numbers(
             p["platform"]: p for p in (await world.daemon.app.state.insights.report())["posts"]
         }
     assert {k: v["views"] for k, v in found.items()} == {
-        "YouTube": 100, "Facebook": 100, "TikTok": 100,
+        "YouTube video ngang": 100, "Facebook": 100, "TikTok": 100,
     }  # fmt: skip
     assert (found["Facebook"]["likes"], found["Facebook"]["watched"]) == (5, 50.0)
     assert found["TikTok"]["watched"] is None  # không biết thì để trống, không ghi 0
@@ -496,3 +496,56 @@ async def test_private_posts_never_drag_the_channel_down(
     with scope.use(scope.DEFAULT):
         assert await Records(world.daemon.store).find(METRICS) == []
         assert "chưa công khai" in (await insights.report())["posts"][0]["note"]
+
+
+@pytest.mark.parametrize(
+    ("choice", "shapes"),
+    [("shorts", ["9:16"]), ("video", ["16:9"]), ("both", ["16:9", "9:16"])],
+)
+async def test_youtube_takes_one_shape_or_both(
+    world: _World, choice: str, shapes: list[str]
+) -> None:
+    await world.connect()
+    content = await world.content(body={"aspects": ["9:16", "16:9"], "youtube": "both"})
+    order = {"platforms": ["youtube", "facebook"], "youtube": choice}
+    async with world.web() as web:
+        assert (await web.post(f"/v1/contents/{content}/publish", json=order)).status_code == 200
+        again = await web.post(f"/v1/contents/{content}/publish", json=order)
+        assert "không đăng hai lần" in again.json()["detail"]
+    await world.publisher.beat()
+    rows = [r for r in await world.rows() if r["platform"] == "youtube"]
+    assert sorted(r["aspect"] for r in rows) == shapes
+    assert all(r["path"].endswith("ngang.mp4") == (r["aspect"] == "16:9") for r in rows)
+    assert len({r["ticket"]["id"] for r in rows}) == len(shapes)
+    assert {r["state"] for r in await world.rows()} == {"PUBLISHED"}
+
+
+async def test_second_shape_can_follow_later_but_never_twice(world: _World) -> None:
+    await world.connect()
+    content = await world.content(body={"aspects": ["9:16", "16:9"], "youtube": "shorts"})
+    async with world.web() as web:
+        url = f"/v1/contents/{content}/publish"
+        assert (await web.post(url, json={"platforms": ["youtube"]})).status_code == 200
+        wide = {"platforms": ["youtube"], "youtube": "video"}
+        assert (await web.post(url, json=wide)).status_code == 200
+        assert (await web.post(url, json=wide)).status_code == 409
+
+
+async def test_a_shape_that_was_never_made_is_refused(world: _World) -> None:
+    await world.connect()
+    content = await world.content(body={"aspects": ["9:16"], "youtube": "both"})
+    async with world.web() as web:
+        url = f"/v1/contents/{content}/publish"
+        asked = await web.post(url, json={"platforms": ["youtube"], "youtube": "both"})
+        assert "Dựng lại" in asked.json()["detail"]
+
+
+async def test_auto_posting_follows_the_shape_chosen_at_approval(world: _World) -> None:
+    await world.connect()
+    later = (clock.now() + timedelta(hours=3)).isoformat()
+    body = {"autopost": "approved", "aspects": ["9:16", "16:9"], "youtube": "both"}
+    await world.content(body=body, planned_at=later)
+    await world.publisher.auto()
+    made = {(r["platform"], r["aspect"]) for r in await world.rows()}
+    assert made == {("youtube", "9:16"), ("youtube", "16:9"), ("facebook", "9:16"),
+                    ("tiktok", "9:16")}  # fmt: skip

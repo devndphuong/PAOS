@@ -417,3 +417,4 @@ details.where summary { cursor: pointer; padding: 6px 0; }
 fieldset { border: 1px solid var(--line); border-radius: 12px; margin: 14px 0; padding: 10px 16px; min-width: 0; }
 .field > input:not([type="checkbox"]), .field > select { width: min(100%, 640px); }
 #view a:not(.btn):not(.card) { color: var(--accent); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }

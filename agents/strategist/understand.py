@@ -53,6 +53,7 @@ class Ask:
     starts: datetime | None = None
     notes: list[str] = field(default_factory=list)
     formats: list[str] = field(default_factory=list)  # định dạng được gọi tên; rỗng: kênh quyết
+    youtube: str = ""  # both | shorts | video; rỗng: theo kênh
     refusal: str = ""  # lý do không nhận, khi hiểu yêu cầu nhưng chưa làm được
 
 
@@ -199,7 +200,15 @@ def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
     if re.search(r"đăng|publish|xuất bản", text):
         if channel.get("autopost") in (None, "", "ask"):
             notes.append("Tôi không tự đăng. Video xong, bạn duyệt rồi bấm Đăng hoặc hẹn giờ")
-    return Ask("campaign", count, per_day, platforms, starts, notes, formats)
+    shape = _youtube(text) if "youtube" in platforms else ""
+    return Ask("campaign", count, per_day, platforms, starts, notes, formats, shape)
+
+
+def _youtube(text: str) -> str:
+    """Khung YouTube người dùng nói tới trong câu, rỗng nếu không nói."""
+    short = re.search(r"\bshorts?\b|(?:video|khung|bản) dọc", text)
+    wide = re.search(r"(?:video|khung|bản) (?:ngang|dài|chính|thường)|\b16:9\b", text)
+    return "both" if short and wide else "shorts" if short else "video" if wide else ""
 
 
 def slots(ask: Ask) -> list[datetime]:
@@ -224,4 +233,5 @@ def as_dict(ask: Ask) -> dict[str, Any]:
         "starts": ask.starts.isoformat() if ask.starts else None,
         "notes": ask.notes,
         "formats": ask.formats,
+        "youtube": ask.youtube,
     }

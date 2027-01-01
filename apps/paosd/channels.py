@@ -78,6 +78,11 @@ def profile_fields() -> dict[str, Field]:
             "Tự động đăng", "Đăng bài", "Chỉ áp dụng cho kế hoạch duyệt từ lúc này trở đi",
             "one", AUTOPOST,
         ),
+        "youtube": Field(
+            "Khung hình trên YouTube", "Đăng bài",
+            "Để trống là dựng cả hai. Lúc duyệt và lúc đăng bạn vẫn đổi được từng bài",
+            "one", library.YOUTUBE,
+        ),
         "ai_label": Field(
             "Khai báo nội dung AI trên YouTube", "Đăng bài",
             "YouTube yêu cầu khai khi có hình hoặc tiếng AI trông như thật", "one", YES_NO,

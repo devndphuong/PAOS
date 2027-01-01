@@ -68,8 +68,8 @@ PUBLICATIONS = _table(
     "publications",
     "publication_id",
     "pub",
-    "content_id variant_id account_id platform path sha256 options publish_at next_at state stage "
-    "ticket url evidence attempts error",
+    "content_id variant_id account_id platform aspect path sha256 options publish_at next_at state "
+    "stage ticket url evidence attempts error",
     "publish_at, created_at",
 )
 METRICS = _table(

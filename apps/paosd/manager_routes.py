@@ -25,6 +25,7 @@ class Action(BaseModel):
 
     action: Literal["approve", "retry", "drop"]
     checked: list[str] = Field(default_factory=list, max_length=60)
+    youtube: Literal["", "both", "shorts", "video"] = ""
 
 
 Line = Annotated[str, Field(min_length=1, max_length=300)]
@@ -79,7 +80,7 @@ def register_manager_routes(app: FastAPI, manager: AiManager) -> None:
     @app.post("/v1/contents/{content_id}/decide")
     async def decide(content_id: str, body: Action) -> dict[str, Any]:
         try:
-            return await manager.decide(content_id, body.action, body.checked)
+            return await manager.decide(content_id, body.action, body.checked, body.youtube)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 

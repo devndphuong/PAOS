@@ -71,10 +71,12 @@ bài giảng dài, mẹo nhớ từ) và bốn định dạng làm ở màn riê
 - [x] YouTube, Facebook Reels, TikTok (bản nháp); hẹn giờ; nối lại khi token hỏng
 - [x] Màn Đăng bài; nút Đăng ở nội dung đã duyệt
 - [x] YouTube: nối thật bằng app Personal, đăng thử một bài riêng tư, đọc lại được từ YouTube (2027-01-01)
-- [ ] Facebook, TikTok: nối thật và đăng thử
+- [x] Facebook, TikTok: đã nối thật cho JPN Conversation (2027-01-01)
+- [ ] Facebook, TikTok: đăng thật bài đầu tiên
 - [ ] Ảnh bìa riêng cho YouTube; đăng bộ ảnh
 
 - [x] Tự động đăng ba mức theo kênh (ADR-0073)
+- [x] YouTube: chọn Shorts, video ngang hoặc cả hai (ADR-0074)
 
 ## Phase 7 và 8
 

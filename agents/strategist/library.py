@@ -16,6 +16,12 @@ import yaml
 
 _ROOT = Path(__file__).resolve().parents[2]
 LESSON = "language-dialogue"
+# YouTube nhận cả hai khung: dọc thành Shorts, ngang thành video thường (ADR-0074).
+YOUTUBE = {
+    "both": "Cả Shorts và video ngang",
+    "shorts": "Chỉ Shorts (khung dọc)",
+    "video": "Chỉ video ngang",
+}
 OBJECTIVES = {
     "educate": "Dạy, chia sẻ kiến thức",
     "engage": "Tương tác, kéo người xem",

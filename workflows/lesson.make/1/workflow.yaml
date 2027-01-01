@@ -1,9 +1,10 @@
 # Một bài học tiếng Nhật thành video có nhân vật (ADR-0069).
 id: lesson.make
 version: 1
-description: Bài học soạn sẵn -> giọng Nhật, bối cảnh, nhân vật cử động -> video dọc, chạy trên máy.
+description: Bài học soạn sẵn -> giọng Nhật, bối cảnh, nhân vật cử động -> video dọc, ngang, chạy trên máy.
 inputs:
   lesson: {type: object, required: true}
+  aspects: {type: array, required: false}
 
 steps:
   - id: work
@@ -11,6 +12,7 @@ steps:
     ref: lesson.agent@1
     with:
       lesson: "${inputs.lesson}"
+      aspects: "${inputs.aspects}"
 
 outputs:
   result: "${steps.work.output.title}"

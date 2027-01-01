@@ -379,3 +379,17 @@ def test_place_names_keep_their_capitals_in_captions() -> None:
     assert bank.sentence("HỌC Ở NHẬT BẢN, CHỦ NHẬT SINH NHẬT") == (
         "Học ở Nhật Bản, chủ nhật sinh nhật"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "shape"),
+    [
+        ("làm 2 video youtube", ""),
+        ("làm 2 youtube shorts", "shorts"),
+        ("làm 2 video ngang cho youtube", "video"),
+        ("làm 2 video youtube, cả shorts và video ngang", "both"),
+        ("làm 2 video dọc tiktok", ""),
+    ],
+)
+def test_youtube_shape_named_in_the_request(text: str, shape: str) -> None:
+    assert understand(text, _NOW).youtube == shape
