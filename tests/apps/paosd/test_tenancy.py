@@ -15,9 +15,11 @@ import pytest
 from fastapi.routing import APIRoute
 
 from apps.paosd.records import (
+    ACCOUNTS,
     CAMPAIGNS,
     CONTENTS,
     PROJECTS,
+    PUBLICATIONS,
     VARIANTS,
     RecordMissing,
     RecordRefused,
@@ -70,6 +72,10 @@ SYSTEM = {
     "/v1/restart": "cài đặt máy",
     "/v1/samples/{name}": "video mẫu kèm mã nguồn",
     "/v1/shutdown-all": "cài đặt máy",
+    "/v1/social/{platform}/app": "mã ứng dụng của chủ hệ thống, dùng chung cho mọi kênh",
+    "/v1/social/{platform}/connect": "kiểm riêng ở test_publisher",
+    "/v1/social/facebook/pages": "nối vào kênh hiện tại; kiểm ở test_publisher",
+    "/oauth/{platform}/callback/": "gắn với kênh đã bấm nối; kiểm ở test_publisher",
     "/v1/voices": "giọng dùng chung",
     "/v1/voices/{index}/sample": "giọng dùng chung",
     "/v1/workspace/export": "xuất cả hệ thống",
@@ -145,6 +151,14 @@ async def _fill(daemon: Daemon, web: httpx.AsyncClient, brand: str) -> dict[str,
             VARIANTS, content_id=content["content_id"], platform="tiktok", title=_MARK,
             caption=_MARK, hashtags=[], aspect="9:16",
         )  # fmt: skip
+        account = await Records(daemon.store).add(
+            ACCOUNTS, platform="tiktok", handle=_MARK, external_id=f"tt-{brand}", state="CONNECTED"
+        )
+        post = await Records(daemon.store).add(
+            PUBLICATIONS, content_id=content["content_id"], variant_id=made_variant["variant_id"],
+            account_id=account["account_id"], platform="tiktok", path=_MARK, sha256="x",
+            publish_at="2099-01-01T00:00:00+00:00", next_at="2099-01-01T00:00:00+00:00",
+        )  # fmt: skip
         from apps.paosd.knowledge_store import KnowledgeStore  # noqa: PLC0415
 
         node = await KnowledgeStore(daemon.store, daemon.events).create_or_reinforce_node(
@@ -164,6 +178,9 @@ async def _fill(daemon: Daemon, web: httpx.AsyncClient, brand: str) -> dict[str,
         "campaign_id": campaign,
         "content_id": content["content_id"],
         "variant_id": made_variant["variant_id"],
+        "account_id": account["account_id"],
+        "publication_id": post["publication_id"],
+        "action": "cancel",
         "node_id": node.node_id,
         "memory_id": memory["memory_id"],
     }
@@ -175,6 +192,7 @@ _PARAMS = {
     "/v1/media/{name}": {},
 }
 _BODIES: dict[str, Any] = {
+    "/v1/contents/{content_id}/publish": {"platforms": ["tiktok"]},
     "/v1/processes/{pid}": {"name": "đổi"},
     "/v1/artifacts/{artifact_id}/edited": {"text": "đổi"},
     "/v1/contents/{content_id}": {"title": "đổi"},
@@ -225,6 +243,8 @@ async def test_no_route_leaks_or_touches_another_brand(daemon: Daemon) -> None:
         assert (await mine.get("/v1/contents")).json()[0]["title"] == _MARK
         assert (await mine.get("/v1/contents")).json()[0]["state"] == "PLANNED"
         assert (await mine.get("/v1/campaigns")).json()[0]["state"] == "ACTIVE"
+        assert (await mine.get("/v1/publications")).json()[0]["state"] == "WAITING"
+        assert (await mine.get("/v1/social")).json()["accounts"][0]["handle"] == _MARK
         assert (await mine.get("/v1/schedules")).json()[0]["state"] == "ACTIVE"
 
 

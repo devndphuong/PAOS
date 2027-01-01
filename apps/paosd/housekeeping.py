@@ -10,6 +10,7 @@ from datetime import timedelta
 from apps.paosd.ai_manager import AiManager
 from apps.paosd.awake import Awake
 from apps.paosd.backup import BackupStore
+from apps.paosd.publisher import Publisher
 from apps.paosd.runner import Runner
 from apps.paosd.scheduler import Scheduler
 from apps.paosd.trash import Trash
@@ -27,19 +28,28 @@ async def care(backups: BackupStore, trash: Trash) -> None:
 
 
 async def run_forever(
-    scheduler: Scheduler, backups: BackupStore, trash: Trash, runner: Runner, manager: AiManager
+    scheduler: Scheduler,
+    backups: BackupStore,
+    trash: Trash,
+    runner: Runner,
+    manager: AiManager,
+    publisher: Publisher | None = None,
 ) -> None:
     """Không bao giờ tự chết: lỗi thì ghi log rồi thử lại ở nhịp sau."""
     recovered, next_care = False, 0.0
     awake = Awake()
+    posting = asyncio.create_task(publisher.run_forever()) if publisher else None
     try:
         while True:
             recovered, next_care = await _beat(
-                (scheduler, backups, trash, runner, manager), awake, recovered, next_care
+                (scheduler, backups, trash, runner, manager), awake, recovered, next_care, publisher
             )
             await asyncio.sleep(_TICK_SEC)
     finally:
         awake.set(False)
+        if posting is not None:
+            posting.cancel()
+            await asyncio.gather(posting, return_exceptions=True)
 
 
 async def _beat(
@@ -47,6 +57,7 @@ async def _beat(
     awake: Awake,
     recovered: bool,
     next_care: float,
+    publisher: Publisher | None = None,
 ) -> tuple[bool, float]:
     scheduler, backups, trash, runner, manager = parts
     try:
@@ -57,7 +68,9 @@ async def _beat(
         await runner.approvals.expire()
         await runner.resume_decided()
         await manager.beat()
-        awake.set(runner.busy or await scheduler.due_within(_WAKE_AHEAD))
+        soon = await scheduler.due_within(_WAKE_AHEAD)
+        soon = soon or (publisher is not None and await publisher.due_within(_WAKE_AHEAD))
+        awake.set(runner.busy or soon)
     except Exception:
         _log.exception("Nhịp nền lỗi, thử lại sau %s giây", _TICK_SEC)
     if time.monotonic() >= next_care:

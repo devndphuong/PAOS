@@ -41,14 +41,18 @@ from apps.paosd.memory_store import MemoryItem, MemoryStore
 from apps.paosd.plugin_manager import PluginManager, PluginSummary
 from apps.paosd.process_admin import ProcessAdmin
 from apps.paosd.process_routes import register_process_routes
+from apps.paosd.publisher import Publisher
 from apps.paosd.records import Records
 from apps.paosd.review_routes import register_review_routes
 from apps.paosd.runner import Runner
 from apps.paosd.scheduler import Scheduler
+from apps.paosd.social_auth import SocialAuth
+from apps.paosd.social_routes import register_social_routes
 from apps.paosd.tenancy import BrandScope, Directory, brand_dir
 from apps.paosd.toon_library import register_library_routes
 from apps.paosd.toon_routes import register_toon_routes
 from apps.paosd.trash import Trash
+from apps.paosd.vault import Vault
 from apps.paosd.workspace_export import ExportFormatError, WorkspaceExporter
 from kernel import clock
 from kernel.errors import PaosError
@@ -57,6 +61,7 @@ from kernel.events.types import EventType
 from kernel.process.manager import Process, ProcessManager, ProcessState
 from kernel.registry.registry import Registry
 from kernel.state.db import StateStore
+from providers.social import base as social
 from sdk.preference import decide_promotion
 
 
@@ -526,7 +531,22 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     scheduler = Scheduler(store, launcher, directory)
     register_care_routes(app, scheduler, trash, backups)
     register_control_routes(app, runner, partial(examine, store, runner, backups, workspace_root))
-    app.state.housekeeping = partial(run_forever, scheduler, backups, trash, runner, ai_manager)
+    records, vault = Records(store), Vault(store)
+    auth = SocialAuth(records, vault, social.client)
+    publisher = Publisher(
+        store=store,
+        records=records,
+        auth=auth,
+        vault=vault,
+        directory=directory,
+        workspace=workspace_root,
+        http=social.client,
+    )
+    register_social_routes(app, auth, publisher, records)
+    app.state.publisher = publisher
+    app.state.housekeeping = partial(
+        run_forever, scheduler, backups, trash, runner, ai_manager, publisher=publisher
+    )
 
     @app.post("/v1/jobs", response_model=CreateJobResponse)
     async def create_job(body: CreateJobRequest) -> CreateJobResponse:

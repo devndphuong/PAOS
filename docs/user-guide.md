@@ -106,7 +106,7 @@ flowchart LR
 
 Gõ yêu cầu bằng tiếng Việt, ví dụ "Làm 5 video TikTok về cà phê phin, từ ngày mai lúc 9 giờ". Khoảng một phút mỗi ý sau, kế hoạch hiện ở
 khung "Chờ bạn duyệt". Bấm Duyệt thì PAOS dựng từng video; bảng bên dưới cho xem video, chép chú thích, duyệt, dựng lại hoặc bỏ. Gõ "tình hình tới
-đâu" để nghe báo cáo. PAOS **chưa tự đăng**: bạn tải video và chép chú thích để đăng.
+đâu" để nghe báo cáo. Video đã duyệt thì bấm *Đăng* (xem mục Đăng bài).
 
 ```mermaid
 flowchart LR
@@ -167,6 +167,21 @@ flowchart LR
 - **Sửa:** bấm *Sửa* ở dòng nội dung để đổi lời, chữ lớn, hoặc vẽ tranh khác. Chỉ cảnh đã đổi phải dựng lại.
 - **Khung hình:** TikTok, Facebook ra khung dọc; YouTube ra khung ngang. Chọn cả hai thì có cả hai tệp.
 - **Ảnh bìa và bộ ảnh** nằm trong sản phẩm của việc, dùng để đăng dạng ảnh.
+
+### Đăng bài (ADR-0072)
+
+```mermaid
+flowchart LR
+  N[Nối tài khoản, một lần] --> D[Duyệt video] --> B[Bấm Đăng, chọn nơi và giờ] --> G[PAOS gửi] --> K{Đọc lại thấy bài?}
+  K -->|có| L[Đã lên] 
+  K -->|chưa| C[Đợi, kiểm tiếp]
+```
+
+- Màn **Đăng bài** có sẵn từng bước nối YouTube, Facebook, TikTok. Bạn đăng nhập trên trang của họ; PAOS không thấy mật khẩu.
+- **Mỗi kênh một bộ tài khoản.** Một tài khoản không nối được vào hai kênh.
+- **Hẹn giờ:** YouTube và Facebook giữ giờ hộ nên máy tắt vẫn lên. TikTok thì máy phải bật.
+- **TikTok:** PAOS gửi bản nháp vào Hộp thư. Bạn mở TikTok, dán chú thích rồi bấm đăng.
+- **"Đã lên"** nghĩa là PAOS đã đọc lại được bài. *Cần bạn mở xem* nghĩa là quá 24 giờ chưa thấy.
 
 ### Bài học tiếng Nhật của kênh
 

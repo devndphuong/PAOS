@@ -50,6 +50,8 @@ _STATE_NAMES = {
     "PRODUCING": "đang dựng",
     "READY": "dựng xong, chờ bạn xem",
     "APPROVED": "bạn đã duyệt",
+    "SCHEDULED": "đã hẹn đăng",
+    "PUBLISHING": "đang đăng",
     "PUBLISHED": "đã đăng",
     "NEEDS_ATTENTION": "cần bạn xử lý",
     "CANCELLED": "đã bỏ",
@@ -435,7 +437,7 @@ class AiManager:
         đã đổi phải vẽ lại. `redraw`: mã các cảnh cần vẽ tranh khác."""
         async with self._lock:
             content = await self._records.get(CONTENTS, content_id)
-            if content["state"] in ("PRODUCING", "PUBLISHED"):
+            if content["state"] in ("PRODUCING", "SCHEDULED", "PUBLISHING", "PUBLISHED"):
                 now = _STATE_NAMES[content["state"]]
                 raise ValueError(f"Nội dung này {now} nên chưa sửa được")
             body = dict(content["body"])
@@ -498,5 +500,7 @@ class AiManager:
             first = min(coming, key=lambda c: datetime.fromisoformat(c["planned_at"]))
             when = datetime.fromisoformat(first["planned_at"]).astimezone(config.zone())
             lines.append(f"Dự kiến gần nhất: {first['title']}, {when:%H:%M %d/%m}.")
-        lines.append("Tự đăng và số liệu sau đăng chưa có, nên báo cáo này chỉ tính phần sản xuất.")
+        lines.append(
+            "Chưa có số liệu lượt xem, nên báo cáo này chỉ tính phần sản xuất và đăng bài."
+        )
         return "\n".join(lines)

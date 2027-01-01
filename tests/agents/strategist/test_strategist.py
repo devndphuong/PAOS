@@ -49,7 +49,7 @@ def test_numbers_dates_and_platforms_are_read_exactly(
 
 def test_guesses_are_told_to_the_user() -> None:
     notes = " ".join(understand("làm video về bánh mì rồi đăng luôn", _NOW).notes)
-    for word in ("nền tảng", "ngày mai", "chưa có"):
+    for word in ("nền tảng", "ngày mai", "không tự đăng"):
         assert word in notes
 
 

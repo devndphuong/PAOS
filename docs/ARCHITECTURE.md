@@ -38,7 +38,8 @@ flowchart TD
 | Định dạng, bộ dựng, tiêu chí | `formats/`, `production/`, `agents/strategist/library.py` | Có (ADR-0070) |
 | Bộ dựng chung theo kênh | `agents/present`, `providers/local_present`, `providers/clips.py` | Có (ADR-0071) |
 | Bài học tiếng Nhật | `agents/lesson`, `providers/local_lesson` | Có (ADR-0069) |
-| Publishing, Analytics | — | Phase 6, 7 |
+| Đăng bài | `apps/paosd/publisher.py`, `social_auth.py`, `providers/social` | Có, chưa nối tài khoản thật (ADR-0072) |
+| Analytics | — | Phase 7 |
 
 ## Quy tắc cho phần sắp xây
 

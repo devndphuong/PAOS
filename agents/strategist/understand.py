@@ -192,7 +192,7 @@ def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
         starts += timedelta(days=1)
         notes.append("Giờ bắt đầu đã qua nên tôi lùi sang ngày hôm sau")
     if re.search(r"đăng|publish|xuất bản", text):
-        notes.append("Tự đăng lên mạng xã hội chưa có; tôi làm sẵn video và chú thích để bạn đăng")
+        notes.append("Tôi không tự đăng. Video xong, bạn duyệt rồi bấm Đăng hoặc hẹn giờ")
     return Ask("campaign", count, per_day, platforms, starts, notes, formats)
 
 

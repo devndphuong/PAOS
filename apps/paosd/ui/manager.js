@@ -1,15 +1,17 @@
 // Màn AI Manager: giao việc bằng lời, duyệt kế hoạch, theo dõi từng nội dung (ADR-0068).
 import { approvalPanel } from "./care.js";
+import { publishBox } from "./publish.js";
 import { mediaPicker, pickedMedia, setPickedMedia } from "./media.js";
 import { api, h, intro, pill, postJson, table, toast } from "./lib.js";
 
 const EXAMPLES = ["Làm 3 video, mỗi ngày 1 video, từ ngày mai", "Làm 2 video so sánh và câu đố cho TikTok, lúc 19 giờ", "Tình hình tới đâu rồi?"];
-const STATE = { PLANNED: ["chờ dựng", "info"], PRODUCING: ["đang dựng", "RUNNING"], READY: ["chờ bạn xem", "warn"], APPROVED: ["đã duyệt", "ok"], PUBLISHED: ["đã đăng", "ok"], NEEDS_ATTENTION: ["cần xử lý", "bad"], CANCELLED: ["đã bỏ", "info"] };
+const STATE = { PLANNED: ["chờ dựng", "info"], PRODUCING: ["đang dựng", "RUNNING"], READY: ["chờ bạn xem", "warn"], APPROVED: ["đã duyệt", "ok"], SCHEDULED: ["đã hẹn đăng", "ok"], PUBLISHING: ["đang đăng", "RUNNING"], PUBLISHED: ["đã đăng", "ok"], NEEDS_ATTENTION: ["cần xử lý", "bad"], CANCELLED: ["đã bỏ", "info"] };
 const NAMES = { tiktok: "TikTok", facebook: "Facebook", youtube: "YouTube" };
 const when = (iso) => (iso ? new Date(iso).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—");
 
 let box = null; // khung nhập dựng một lần để không mất chữ đang gõ khi màn hình làm mới
 let refresh = () => {};
+let accounts = []; // tài khoản đã nối của kênh
 let formats = {}; // mã định dạng -> tên
 
 function composer(canUseGpt) {
@@ -90,10 +92,11 @@ function contentRow(c) {
     h("td", {}, pill(...(STATE[c.state] ?? [c.state, "info"])), c.error ? h("div", { class: "hint" }, c.error) : ""),
     h("td", {}, ...c.variants.map(captionBox)),
     h("td", {}, h("div", { class: "row wrap" },
-      c.pid && ["READY", "APPROVED"].includes(c.state) ? h("a", { class: "btn", href: `#projects/${c.pid}` }, "Xem video") : "",
+      ["APPROVED", "PUBLISHED"].includes(c.state) ? publishBox(c, accounts, refresh) : "",
+      c.pid && ["READY", "APPROVED", "SCHEDULED", "PUBLISHING", "PUBLISHED"].includes(c.state) ? h("a", { class: "btn", href: `#projects/${c.pid}` }, "Xem video") : "",
       c.state === "READY" ? (wanted.length ? review(wanted, act) : button("Duyệt", "approve", "btn primary")) : "",
       ["READY", "APPROVED", "NEEDS_ATTENTION", "CANCELLED"].includes(c.state) ? button("Dựng lại", "retry") : "",
-      !c.body.lesson && !["PRODUCING", "PUBLISHED"].includes(c.state) ? h("button", { class: "btn", onclick: () => { editing = c.content_id; refresh(); scrollTo(0, 0); } }, "Sửa") : "",
+      !c.body.lesson && !["PRODUCING", "SCHEDULED", "PUBLISHING", "PUBLISHED"].includes(c.state) ? h("button", { class: "btn", onclick: () => { editing = c.content_id; refresh(); scrollTo(0, 0); } }, "Sửa") : "",
       ["PLANNED", "READY", "NEEDS_ATTENTION"].includes(c.state) ? button("Bỏ", "drop", "btn danger") : "")));
 }
 
@@ -113,12 +116,13 @@ function campaignPanel(campaign, contents) {
 
 export async function render(root, ctx) {
   refresh = ctx.refresh;
-  const [messages, campaigns, contents, gpt, tree, library, asks] = await Promise.all([api("/v1/manager"), api("/v1/campaigns"), api("/v1/contents"),
-    api("/v1/chatgpt").catch(() => ({})), api("/v1/directory"), api("/v1/formats"), approvalPanel(ctx.refresh)]);
+  const [messages, campaigns, contents, gpt, tree, library, social, asks] = await Promise.all([api("/v1/manager"), api("/v1/campaigns"), api("/v1/contents"),
+    api("/v1/chatgpt").catch(() => ({})), api("/v1/directory"), api("/v1/formats"), api("/v1/social"), approvalPanel(ctx.refresh)]);
   const brand = tree.organizations.flatMap((o) => o.brands).find((b) => b.brand_id === tree.current);
+  accounts = social.accounts;
   formats = Object.fromEntries(library.formats.map((f) => [f.id, f.name]));
   const bare = brand && !(brand.profile.niche && brand.profile.audience);
-  root.replaceChildren(...intro("AI Manager", `Giao việc bằng lời cho kênh ${brand?.name ?? ""}. AI viết kế hoạch, bạn duyệt, rồi PAOS dựng từng video. Chưa tự đăng lên mạng xã hội.`),
+  root.replaceChildren(...intro("AI Manager", `Giao việc bằng lời cho kênh ${brand?.name ?? ""}. AI viết kế hoạch, bạn duyệt, PAOS dựng từng video, bạn duyệt rồi bấm đăng.`),
     editing && contents.some((c) => c.content_id === editing) ? editor(contents.find((c) => c.content_id === editing)) : "",
     asks ?? "",
     composer(Boolean(gpt.signed_in && brand?.cloud_ai)),

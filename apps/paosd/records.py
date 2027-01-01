@@ -64,7 +64,17 @@ ACCOUNTS = _table(
 MESSAGES = _table(
     "manager_messages", "message_id", "msg", "request kind reply process_id", "created_at DESC"
 )
-_JSON = frozenset({"platforms", "body", "hashtags", "capabilities"})
+PUBLICATIONS = _table(
+    "publications",
+    "publication_id",
+    "pub",
+    "content_id variant_id account_id platform path sha256 options publish_at next_at state stage "
+    "ticket url evidence attempts error",
+    "publish_at, created_at",
+)
+_JSON = frozenset(
+    {"platforms", "body", "hashtags", "capabilities", "options", "ticket", "evidence"}
+)
 
 
 def _pack(table: Table, values: dict[str, Any]) -> dict[str, Any]:

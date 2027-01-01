@@ -1347,3 +1347,29 @@ Mô hình nhỏ vẫn có thể hiểu sai tư liệu, nên bước duyệt là 
 
 **Đã loại.** Sửa khung trống trong `local_studio` rồi giữ nguyên kiểu hình (vẫn là kiểu bị chê); Remotion (giấy phép thương mại, thêm Node và Chrome);
 mỗi định dạng một bộ dựng riêng (chín lần mã trùng nhau).
+
+---
+
+## ADR-0072 — Đăng bài: API chính thức, ghi ý định trước khi gọi, chỉ tin điều đọc lại được (2027-01-01)
+
+**Bối cảnh.** Đọc tài liệu gốc ngày 2027-01-01:
+- **YouTube:** từ 2026-11-02, video tải bằng app chưa xét duyệt không còn bị khóa riêng tư; hẹn giờ bằng `publishAt`; 100 lượt tải mỗi ngày.
+- **Facebook:** Reels chỉ lên Trang, dọc, 3 đến 90 giây, 30 bài mỗi 24 giờ, hẹn từ 10 phút tới 29 ngày.
+- **TikTok:** đăng thẳng bằng app chưa duyệt chỉ ra bài riêng tư, và quy định ghi rõ không duyệt "công cụ giúp tải nội dung lên tài khoản bạn hoặc nhóm bạn quản lý".
+
+**Quyết định.**
+1. **Chỉ API chính thức.** TikTok đi đường gửi bản nháp vào Hộp thư; người dùng viết chú thích và bấm đăng trong TikTok. Không điều khiển trình duyệt để lách luật.
+2. **Hàng chờ bền** (`publications`, `apps/paosd/publisher.py`): bốn bước xin chỗ, gửi tệp, cho lên, đọc lại; `stage` ghi TRƯỚC mỗi lượt gọi. Đứt giữa
+   chừng thì hỏi nền tảng đã nhận tới đâu rồi mới làm tiếp. Cơ sở dữ liệu chặn một biến thể lên cùng tài khoản hai lần.
+3. **"Đã lên" chỉ được ghi khi đọc lại được bài** từ nền tảng, kèm bằng chứng. Quá 24 giờ chưa thấy thì báo "cần bạn mở xem", không đoán.
+4. **Giao giờ hẹn cho nền tảng** khi được (YouTube, Facebook): gửi trước, máy tắt bài vẫn lên. TikTok thì máy phải bật.
+5. **Người dùng bấm đăng mới đăng.** Chỉ nội dung đã duyệt; tệp đổi sau khi duyệt thì hủy bài.
+6. **Đăng nhập trên trang của nền tảng** (PKCE, `state` dùng một lần, gắn với kênh). Token và địa chỉ tải lên nằm trong kho mật khẩu của Windows, không vào cơ sở
+   dữ liệu, API hay nhật ký. Một tài khoản chỉ thuộc một kênh.
+
+**Kiểm chứng.** `tests/apps/paosd/test_publisher.py` rút điện ở từng lượt gọi, trước và sau khi nền tảng xử lý, cho cả ba nền tảng: luôn đúng một bài.
+Nền tảng trong kiểm thử là giả, dựng theo tài liệu. **Chưa đăng bài nào lên tài khoản thật.**
+
+**Giới hạn.** Ứng dụng Facebook còn ở chế độ phát triển thì bài chỉ người trong app thấy, và PAOS không tự phát hiện được. Bài đã giao giờ hẹn cho nền tảng thì hủy ở đó.
+
+**Đã loại.** Đăng qua dịch vụ trung gian (tốn tiền, giao token cho bên thứ ba); tự động hóa trình duyệt (vi phạm điều khoản, dễ khóa tài khoản).

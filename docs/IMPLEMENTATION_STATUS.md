@@ -8,8 +8,9 @@ Cập nhật 2027-01-01. Đọc tệp này trước khi bắt đầu một phiê
 | 2. Hạ tầng lõi | Xong |
 | 3. Nhiều khách hàng, nhiều thương hiệu | Xong |
 | 4. AI Manager trung tâm | Xong |
-| 5. Nội dung và media | **Đang làm** |
-| 6–8. Đăng bài, số liệu, tối ưu | Chưa bắt đầu |
+| 5. Nội dung và media | Xong, trừ ba mục chờ chủ sở hữu quyết |
+| 6. Đăng bài | **Đang làm**: mã xong, chờ nối tài khoản thật |
+| 7–8. Số liệu, tối ưu | Chưa bắt đầu |
 
 ## Phase 2
 
@@ -62,6 +63,16 @@ Xong và có kiểm thử:
 
 Để lại cho Phase 7 và 8 vì cần số liệu thật: nhu cầu, đối thủ, phản hồi, lượt xem. Năm định dạng chưa có cách dựng (phim tài liệu, phỏng vấn, giải trí ngắn,
 bài giảng dài, mẹo nhớ từ) và bốn định dạng làm ở màn riêng (hoạt hình, đọc truyện, phim quảng cáo, review sách) cần tư liệu quay hoặc kịch bản của bạn.
+
+## Phase 6
+
+- [x] Hàng chờ đăng bền, không đăng trùng, đọc lại mới báo đã lên (ADR-0072)
+- [x] YouTube, Facebook Reels, TikTok (bản nháp); hẹn giờ; nối lại khi token hỏng
+- [x] Màn Đăng bài; nút Đăng ở nội dung đã duyệt
+- [ ] Nối tài khoản thật và đăng thử một bài ở chế độ riêng tư: cần chủ sở hữu tạo ứng dụng và đăng nhập
+- [ ] Ảnh bìa riêng cho YouTube; đăng bộ ảnh
+
+Kiểu hình của bộ dựng `present` đã được chủ sở hữu duyệt ngày 2027-01-01.
 
 ## Giới hạn đã biết
 
