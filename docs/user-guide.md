@@ -185,6 +185,8 @@ flowchart LR
 
 ### Tự động đăng và đánh giá (ADR-0073)
 
+- **Cụm kênh:** mỗi kênh trong PAOS là một cụm gồm một tài khoản YouTube, một Trang Facebook và một tài khoản TikTok. Một nội dung làm ra được đăng lên cả
+  cụm. Màn *Đăng bài* hiện mọi cụm một lúc; mã ứng dụng khai một lần, tài khoản thì nối riêng từng cụm.
 - **Tự động đăng:** ở *Kênh của tôi*, mục *Đăng bài*, chọn một mức: bấm từng bài; duyệt video xong tự lên lịch; duyệt kế hoạch là dựng và đăng luôn.
   Mức này chỉ áp dụng cho kế hoạch duyệt từ lúc đó trở đi, và được ghi rõ trong bản kế hoạch.
 - **Đánh giá:** PAOS tự đọc số liệu. Màn *Đánh giá* so mỗi bài với bài khác của cùng kênh ở mốc 24 giờ, gợi ý nên đổi gì. Dưới 3 bài thì chưa so được.

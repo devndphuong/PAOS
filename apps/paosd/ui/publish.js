@@ -1,5 +1,6 @@
 // Đăng bài: nối tài khoản của kênh, hàng chờ, bài đã lên (ADR-0072).
-import { api, empty, h, intro, pill, postJson, table, toast } from "./lib.js";
+import { useBrand } from "./brands.js";
+import { api, brandNow, empty, h, intro, pill, postJson, table, toast } from "./lib.js";
 
 const NAMES = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const STATE = { WAITING: ["chờ tới giờ", "info"], SENDING: ["đang gửi", "RUNNING"], CHECKING: ["đang kiểm bài", "RUNNING"], SCHEDULED: ["nền tảng đã giữ giờ", "ok"], HANDED: ["chờ bạn đăng trong TikTok", "warn"], PUBLISHED: ["đã lên", "ok"], FAILED: ["chưa đăng được", "bad"], UNSURE: ["cần bạn mở xem", "warn"], CANCELLED: ["đã hủy", "info"] };
@@ -42,13 +43,22 @@ function facebookToken(refresh) {
   return h("div", { oninput: () => { typing = true; } }, h("div", { class: "row wrap" }, token, h("button", { class: "btn", onclick: find }, "Tìm Trang")), list);
 }
 
-function account(platform, data, refresh) {
+/** Mỗi kênh là một cụm: nhìn cả các cụm một lúc để không nối nhầm tài khoản. */
+function clusters(channels) {
+  const open = channels.filter((c) => c.state === "ACTIVE");
+  const cell = (c, p) => { const a = c.accounts.find((x) => x.platform === p); return h("td", {}, a ? pill(a.state === "CONNECTED" ? a.handle : `${a.handle}: nối lại`, a.state === "CONNECTED" ? "ok" : "bad") : pill("chưa nối", "off")); };
+  return h("div", { class: "panel" }, h("h3", {}, "Các cụm kênh"), h("p", { class: "hint" }, "Mỗi kênh là một cụm gồm một tài khoản YouTube, một Trang Facebook và một tài khoản TikTok. Mã ứng dụng chỉ cần khai một lần cho mọi cụm."),
+    table(["Kênh", ...Object.values(NAMES), ""], open.map((c) => h("tr", {}, h("td", {}, h("b", {}, c.name)), ...Object.keys(NAMES).map((p) => cell(c, p)),
+      h("td", {}, c.brand_id === brandNow() ? pill("đang chọn", "info") : h("button", { class: "btn", onclick: () => useBrand(c.brand_id) }, "Chọn kênh này"))))));
+}
+
+function account(platform, data, refresh, name) {
   const mine = data.accounts.find((a) => a.platform === platform), ready = data.apps[platform];
   const link = async () => { try { const { url } = await postJson(`/v1/social/${platform}/connect`, {}); window.open(url, "_blank", "noopener"); toast("Đăng nhập ở trang vừa mở, xong quay lại đây"); } catch (e) { toast(e.message, "err"); } };
   const off = async () => { if (!confirm(`Ngắt ${NAMES[platform]} "${mine.handle}" khỏi kênh này? Token bị xóa khỏi máy.`)) return; try { await api(`/v1/social/accounts/${mine.account_id}`, { method: "DELETE" }); refresh(); } catch (e) { toast(e.message, "err"); } };
   const test = async () => { try { const { name } = await postJson(`/v1/social/accounts/${mine.account_id}/check`, {}); toast(`Nối tốt: ${name}`); } catch (e) { toast(e.message, "err"); refresh(); } };
   return h("div", { class: "where" }, h("b", {}, NAMES[platform]), " ", mine ? pill(mine.state === "CONNECTED" ? mine.handle : `${mine.handle}: cần nối lại`, mine.state === "CONNECTED" ? "ok" : "bad") : pill("chưa nối", "info"),
-    h("div", { class: "row wrap", style: "margin:8px 0" }, platform !== "facebook" && ready ? h("button", { class: "btn primary", onclick: link }, mine ? "Nối lại" : "Nối") : "", mine ? h("button", { class: "btn", onclick: test }, "Kiểm tra") : "", mine ? h("button", { class: "btn danger", onclick: off }, "Ngắt") : ""),
+    h("div", { class: "row wrap", style: "margin:8px 0" }, platform !== "facebook" && ready ? h("button", { class: "btn primary", onclick: link }, mine ? "Nối lại" : `Nối vào “${name}”`) : "", mine ? h("button", { class: "btn", onclick: test }, "Kiểm tra") : "", mine ? h("button", { class: "btn danger", onclick: off }, "Ngắt") : ""),
     h("details", { open: !mine && !ready }, h("summary", {}, ready ? "Đã có mã ứng dụng. Xem lại cách làm" : "Cách nối, làm một lần cho mọi kênh"), steps(data.guide[platform]), keys(platform, refresh)),
     platform === "facebook" ? facebookToken(refresh) : "");
 }
@@ -63,9 +73,11 @@ function row(p, refresh) {
 }
 
 export async function render(root, ctx) {
-  const [data, posts] = await Promise.all([api("/v1/social"), api("/v1/publications")]);
+  const [data, posts, channels] = await Promise.all([api("/v1/social"), api("/v1/publications"), api("/v1/channels")]);
+  const name = channels.find((c) => c.brand_id === brandNow())?.name ?? "";
   root.replaceChildren(...intro("Đăng bài", "Tài khoản và hàng chờ của kênh đang làm việc. PAOS chỉ báo “đã lên” khi đọc lại được bài trên nền tảng."),
-    h("div", { class: "panel" }, h("h3", {}, "Tài khoản của kênh"), ...Object.keys(NAMES).map((p) => account(p, data, ctx.refresh))),
+    clusters(channels),
+    h("div", { class: "panel" }, h("h3", {}, `Tài khoản của “${name}”`), ...Object.keys(NAMES).map((p) => account(p, data, ctx.refresh, name))),
     h("div", { class: "panel" }, h("h3", {}, "Hàng chờ và bài đã đăng"), posts.length ? table(["Nội dung", "Nơi đăng", "Giờ đăng", "Trạng thái", ""], posts.slice().reverse().map((p) => row(p, ctx.refresh))) : empty("Chưa có bài nào. Duyệt video ở màn AI Manager rồi bấm Đăng.")));
 }
 export const refreshMs = 8000;

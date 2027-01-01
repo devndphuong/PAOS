@@ -179,7 +179,7 @@ def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
     if not platforms:
         platforms = [p for p in channel.get("platforms") or [] if p in _PLATFORMS]
     if not platforms:
-        platforms = ["tiktok"]
+        platforms = list(_PLATFORMS)  # một kênh là một cụm, mặc định lên đủ các nơi
         notes.append("Bạn chưa nói nền tảng nên tôi chọn TikTok")
 
     day = _day(text, now)
