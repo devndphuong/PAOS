@@ -19,14 +19,18 @@ _STEPS: dict[str, tuple[tuple[str, str], ...]] = {
         ("Chọn tệp vừa tải ở ô dưới đây, rồi bấm Nối.", ""),
     ),
     "facebook": (
-        ("Tạo app, chọn mục đích quản lý Trang. Xong chuyển app sang “Live”; để ở chế độ phát "
-         "triển thì chỉ bạn thấy bài.", f"{_META}/apps/creation/"),
-        ("Mở Graph API Explorer, chọn app vừa tạo, xin các quyền: pages_show_list, "
-         "pages_read_engagement, pages_manage_posts, pages_manage_engagement, read_insights. Bấm "
-         "Generate Access Token.", f"{_META}/tools/explorer/"),
-        ("Dán App ID và App secret (ở App settings, Basic) để token dùng được lâu dài.",
+        ("Tạo app, chọn trường hợp sử dụng “Quản lý mọi thứ trên Trang”, chưa cần doanh nghiệp.",
+         f"{_META}/apps/creation/"),
+        ("Trong app, mở phần tùy chỉnh trường hợp sử dụng và bấm Thêm cho các quyền: "
+         "pages_manage_posts, pages_read_engagement, pages_manage_engagement, "
+         "pages_read_user_content (Facebook bắt đi kèm), read_insights.", f"{_META}/apps/"),
+        ("Dán App ID và App secret (ở Cài đặt ứng dụng, Thông tin cơ bản), bấm Lưu mã ứng dụng.",
          f"{_META}/apps/"),
-        ("Dán token, bấm Tìm Trang, chọn Trang của kênh này.", ""),
+        ("Mở Graph API Explorer, chọn app, thêm pages_show_list cùng các quyền trên, bấm Generate "
+         "Access Token, chọn các Trang của bạn.", f"{_META}/tools/explorer/"),
+        ("Dán token ở dưới, bấm Tìm Trang, chọn Trang của kênh này.", ""),
+        ("Muốn mọi người xem được bài thì phải Đăng app; Meta đòi liên kết chính sách quyền riêng "
+         "tư. Chưa đăng app thì chỉ bạn thấy bài.", f"{_META}/apps/"),
     ),
     "tiktok": (
         ("Tạo app, thêm “Login Kit” và “Content Posting API”, khai nền tảng Desktop.",
