@@ -11,6 +11,13 @@ export const isPaused = () => typing;
 // Các bước và liên kết do máy chủ đưa (social_guide.py); người dùng tự đăng nhập và đồng ý ở đó.
 const steps = (guide) => h("ol", {}, ...guide.map(({ text, page }) => h("li", { style: "margin-bottom:8px" }, text, page ? [" ", h("a", { href: page, target: "_blank", rel: "noopener" }, "Mở trang này")] : "")));
 
+/** Tệp Google vừa tải, PAOS tự thấy: một lần bấm là cất mã rồi mở trang cho phép. */
+function foundFiles(files, connect) {
+  const use = (f) => async () => { try { await postJson("/v1/social/youtube/file", { file: f.file }); await connect(); } catch (e) { toast(e.message, "err"); } };
+  return h("div", { class: "field" }, h("p", {}, "PAOS thấy tệp bạn tải từ Google:"), ...files.slice(0, 3).map((f, i) => h("div", { style: "margin:8px 0" },
+    h("button", { class: i ? "btn" : "btn primary", onclick: use(f) }, i ? "Dùng tệp này và nối" : "Dùng tệp mới nhất và nối"), h("div", { class: "hint" }, `Dự án ${f.project || "không rõ tên"}, tải lúc ${when(f.at)}, ở ${f.folder}`))));
+}
+
 function keys(platform, refresh) {
   const id = h("input", { "aria-label": "Mã ứng dụng", placeholder: platform === "tiktok" ? "Client key" : platform === "facebook" ? "App ID" : "Client ID", autocomplete: "off" });
   const secret = h("input", { type: "password", "aria-label": "Khóa ứng dụng", placeholder: "Secret", autocomplete: "off" });
@@ -59,7 +66,8 @@ function account(platform, data, refresh, name) {
   const test = async () => { try { const { name } = await postJson(`/v1/social/accounts/${mine.account_id}/check`, {}); toast(`Nối tốt: ${name}`); } catch (e) { toast(e.message, "err"); refresh(); } };
   return h("div", { class: "where" }, h("b", {}, NAMES[platform]), " ", mine ? pill(mine.state === "CONNECTED" ? mine.handle : `${mine.handle}: cần nối lại`, mine.state === "CONNECTED" ? "ok" : "bad") : pill("chưa nối", "info"),
     h("div", { class: "row wrap", style: "margin:8px 0" }, platform !== "facebook" && ready ? h("button", { class: "btn primary", onclick: link }, mine ? "Nối lại" : `Nối vào “${name}”`) : "", mine ? h("button", { class: "btn", onclick: test }, "Kiểm tra") : "", mine ? h("button", { class: "btn danger", onclick: off }, "Ngắt") : ""),
-    h("details", { open: !mine && !ready }, h("summary", {}, ready ? "Đã có mã ứng dụng. Xem lại cách làm" : "Cách nối, làm một lần cho mọi kênh"), steps(data.guide[platform]), keys(platform, refresh)),
+    platform === "youtube" && data.found.length ? foundFiles(data.found, async () => { await link(); refresh(); }) : "",
+    h("details", { open: !mine && !ready && !(platform === "youtube" && data.found.length) }, h("summary", {}, ready ? "Đã có mã ứng dụng. Xem lại cách làm" : "Cách nối, làm một lần cho mọi kênh"), steps(data.guide[platform]), keys(platform, refresh)),
     platform === "facebook" ? facebookToken(refresh) : "");
 }
 

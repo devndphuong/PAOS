@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 from html import escape
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import HTMLResponse
 
-from apps.paosd import config
+from apps.paosd import config, social_files
 from apps.paosd.insights import Insights
 from apps.paosd.publisher import NAMES, Publisher, PublishRefused
 from apps.paosd.records import ACCOUNTS, CONTENTS, PUBLICATIONS, Records
@@ -29,6 +31,10 @@ class _Body(BaseModel):
 class AppKey(_Body):
     app_id: str = Field(min_length=3, max_length=300)
     secret: str = Field(min_length=3, max_length=500)
+
+
+class AppFile(_Body):
+    file: str = Field(min_length=5, max_length=300)
 
 
 class PageToken(_Body):
@@ -58,18 +64,35 @@ def register_social_routes(
     publisher: Publisher,
     insights: Insights,
     records: Records,
+    *,
+    workspace: Path,
 ) -> None:
-    _accounts(app, auth, records)
+    _google_file(app, auth, workspace)
+    _accounts(app, auth, records, workspace)
     _posts(app, publisher, insights, records)
 
 
-def _accounts(app: FastAPI, auth: SocialAuth, records: Records) -> None:
+def _google_file(app: FastAPI, auth: SocialAuth, workspace: Path) -> None:
+    @app.post("/v1/social/youtube/file")
+    async def use_file(choice: AppFile) -> dict[str, bool]:
+        folders = social_files.places(workspace)
+        found = await asyncio.to_thread(social_files.take, folders, choice.file)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Không còn thấy tệp này, hãy chọn lại")
+        await auth.save_app("youtube", found["app_id"], found["secret"])
+        return {"ok": True}
+
+
+def _accounts(app: FastAPI, auth: SocialAuth, records: Records, workspace: Path) -> None:
     @app.get("/v1/social")
     async def accounts() -> dict[str, Any]:
         hidden = ("secret_ref", "capabilities", "org_id", "brand_id")
         found = [a for a in await records.find(ACCOUNTS) if a["state"] != "ARCHIVED"]
+        apps = {p: await auth.has_app(p) for p in PLATFORMS}
+        folders = [] if apps["youtube"] else social_files.places(workspace)
         return {
-            "apps": {p: await auth.has_app(p) for p in PLATFORMS},
+            "apps": apps,
+            "found": await asyncio.to_thread(social_files.found, folders),
             "guide": guide(),
             "accounts": [{k: v for k, v in a.items() if k not in hidden} for a in found],
         }

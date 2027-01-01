@@ -13,7 +13,7 @@ import httpx
 import keyring
 import pytest
 
-from apps.paosd import social_auth
+from apps.paosd import social_auth, social_files
 from apps.paosd.publisher import Publisher
 from apps.paosd.records import (
     CAMPAIGNS,
@@ -458,3 +458,23 @@ async def test_connection_can_be_checked_for_real(world: _World) -> None:
         world.social.fail = [httpx.Response(401, json={"error": {"message": "x", "code": 190}})]
         bad = next(a for a in data["accounts"] if a["platform"] == "facebook")
         assert (await web.post(f"/v1/social/accounts/{bad['account_id']}/check")).status_code == 409
+
+
+async def test_downloaded_google_file_is_used_with_one_press(
+    world: _World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "client_secret_1.json").write_text(
+        json.dumps({"installed": {"client_id": "ma-app", "client_secret": "KHOA-BI-MAT"}}), "utf-8"
+    )
+    monkeypatch.setattr(social_files, "places", lambda _workspace: [tmp_path])
+    async with world.web() as web:
+        before = await web.get("/v1/social")
+        assert "KHOA-BI-MAT" not in before.text
+        name = before.json()["found"][0]["file"]
+        assert (await web.post("/v1/social/youtube/file", json={"file": "khac.json"})).is_error
+        assert (await web.post("/v1/social/youtube/file", json={"file": name})).status_code == 200
+        after = (await web.get("/v1/social")).json()
+        assert (after["apps"]["youtube"], after["found"]) == (True, [])
+        url = (await web.post("/v1/social/youtube/connect")).json()["url"]
+    assert "client_id=ma-app" in url
+    assert "KHOA-BI-MAT" not in url

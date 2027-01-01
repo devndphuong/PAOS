@@ -73,6 +73,7 @@ SYSTEM = {
     "/v1/samples/{name}": "video mẫu kèm mã nguồn",
     "/v1/shutdown-all": "cài đặt máy",
     "/v1/social/{platform}/app": "mã ứng dụng của chủ hệ thống, dùng chung cho mọi kênh",
+    "/v1/social/youtube/file": "mã ứng dụng của chủ hệ thống, dùng chung cho mọi kênh",
     "/v1/social/{platform}/connect": "kiểm riêng ở test_publisher",
     "/v1/social/facebook/pages": "nối vào kênh hiện tại; kiểm ở test_publisher",
     "/oauth/{platform}/callback/": "gắn với kênh đã bấm nối; kiểm ở test_publisher",

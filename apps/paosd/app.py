@@ -547,7 +547,7 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
         store=store, records=records, auth=auth, directory=directory, http=social.client
     )
     ai_manager.learn_from(insights.weigh)
-    register_social_routes(app, auth, publisher, insights, records)
+    register_social_routes(app, auth, publisher, insights, records, workspace=workspace_root)
     app.state.publisher, app.state.insights = publisher, insights
     app.state.housekeeping = partial(
         run_forever,
