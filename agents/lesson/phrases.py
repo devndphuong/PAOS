@@ -33,6 +33,13 @@ _ROTATE = ("street", "cafe", "park", "station", "home", "restaurant")
 _OPENERS = ("NGƯỜI", "TIẾNG", "CHO", "TRONG", "BẰNG", "CỦA", "ĐỂ", "Ở", "VỚI", "DÙNG", "SỬ", "KHI")
 _MEN = ("office_man", "blond_man", "glasses_man", "grandfather")
 _LONG = 26
+_COMPOUNDS = (
+    "người nhật|người việt|tiếng nhật|tiếng việt|nhật bản|việt nam|giới thiệu|bản thân|đơn giản|"
+    "sử dụng|hàng ngày|hằng ngày|thông dụng|cơ bản|giao tiếp|hội thoại|mẫu câu|từ vựng|ngữ pháp|"
+    "lịch sự|quan trọng|cần thiết|cần nhớ|phải biết|bắt đầu|sinh viên|nhân viên|khách hàng|"
+    "du lịch|sân bay|khách sạn|thời tiết|gia đình|bạn bè|sở thích|số đếm|thời gian|ngày tháng|"
+    "đồ ăn|món ăn|đồ uống|quốc tịch|nghề nghiệp|tuổi tác|phương hướng|cảm xúc|màu sắc"
+)
 _AGAIN = "Vẫn là mẫu câu vừa học, chỉ thay từ đứng đầu câu."
 _NUMBERS = ("không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười")
 
@@ -148,6 +155,14 @@ def _complete(phrase: dict[str, Any], n: int) -> dict[str, Any]:
 # --- thành một bài ------------------------------------------------------------------------------
 
 
+@functools.lru_cache(maxsize=1)
+def _pairs() -> frozenset[str]:
+    """Các từ ghép không được ngắt đôi khi xuống dòng: từ thường gặp và tên các chủ đề trong kho."""
+    known = " | ".join([_COMPOUNDS, *(f"{t['name']}|{t['words']}" for t in topics())]).upper()
+    rows = [re.findall(r"[^\W\d_]+", part) for part in known.split("|")]
+    return frozenset(f"{a} {b}" for row in rows if len(row) == 2 for a, b in [row])  # noqa: PLR2004
+
+
 def _spoken(text: str) -> str:
     """Số đứng đầu đọc bằng chữ: giọng đọc không bỏ sót hay đọc kiểu Anh. Giữ chữ hoa tên riêng."""
     said = re.sub(
@@ -165,7 +180,7 @@ def _lines(title: str) -> list[str]:
         return [" ".join(words[a:b]) for a, b in pairwise((0, *cuts, len(words)))]
 
     def cost(cuts: tuple[int, ...]) -> float:
-        torn = sum(words[c - 1] in ("NGƯỜI", "TIẾNG") for c in cuts)  # "TIẾNG | NHẬT" là ngắt hỏng
+        torn = sum(f"{words[c - 1]} {words[c]}" in _pairs() for c in cuts)  # "GIỚI | THIỆU" là hỏng
         good = sum(words[c] in _OPENERS for c in cuts)
         return max(len(r) for r in rows(cuts)) - 4 * good + 20 * torn
 

@@ -119,3 +119,17 @@ def test_every_grammar_note_can_be_read_by_the_vietnamese_voice() -> None:
         assert phrases.explained({"ja": ja}, []).get("form", "") == form, ja
     own = phrases.explained({"ja": "私はミンです。", "note": "Lời của tôi"}, ["A は B です"])
     assert own == {"form": "A は B です", "note": "Lời của tôi"}
+
+
+@pytest.mark.parametrize(
+    ("title", "lines"),
+    [
+        ("Cách giới thiệu bản thân đơn giản", ["CÁCH GIỚI THIỆU", "BẢN THÂN", "ĐƠN GIẢN"]),
+        ("3 câu chào hỏi người Nhật sử dụng hàng ngày",
+         ["3 CÂU CHÀO HỎI", "NGƯỜI NHẬT", "SỬ DỤNG HÀNG NGÀY"]),
+        ("2 câu cảm ơn tiếng Nhật", ["2 CÂU CẢM ƠN", "TIẾNG NHẬT"]),
+        ("Chào", ["CHÀO"]),
+    ],
+)  # fmt: skip
+def test_big_title_never_breaks_a_word_in_two(title: str, lines: list[str]) -> None:
+    assert phrases._lines(title) == lines
