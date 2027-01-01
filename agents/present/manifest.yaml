@@ -1,0 +1,9 @@
+id: present.agent
+version: 1
+needs: [item, look]
+produces: [video]
+capabilities: [audio.narrate@1, image.illustrate@1, video.present@1]
+emits: []
+checkpointable: false
+timeout_sec: 7200
+entry: agents.present.agent:PresentAgent

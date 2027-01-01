@@ -6,18 +6,24 @@ audience: Người đã biết chút ít về chủ đề
 categories: ["kiến thức", "kinh nghiệm"]
 suits: [educate, engage]
 structure: ["Nêu điều nhiều người tin", "Vì sao chưa đúng", "Cách hiểu đúng", "Nên làm gì"]
-visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
-audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+visual: Người dẫn và bảng màu của kênh, mỗi ý một tranh, chữ lớn
+audio: Giọng đọc và nhạc của kênh
 subtitles: Phụ đề theo từng từ
 seconds: [25, 60]
 assets: []
 platforms: [tiktok, facebook, youtube]
-production: [{engine: studio, template: news}]
+production:
+  - engine: present
+    scenes: ["false", "true", "step"]
+    tags: ["NHIỀU NGƯỜI NGHĨ", "THẬT RA", "NÊN LÀM"]
 general: true
 checks:
   - "Điều bị cho là sai thật sự sai, có căn cứ"
 write:
-  steps: false
   strict: true
   angles: ["một hiểu lầm phổ biến", "một sai lầm hay gặp và cách tránh"]
-  points: ["vì sao điều đó chưa đúng", "cách hiểu đúng", "nên làm gì thay thế"]
+  points: ["điều nhiều người tin sai, nói rõ là nhiều người nghĩ vậy", "sự thật là gì và vì sao", "nên làm gì thay thế"]
+  # chữ mở màn dùng khi mô hình viết không đạt
+  punch: "Bạn đang nghĩ sai?"
+  # ý đầu là điều nhiều người tin SAI nên không thể có trong tư liệu; người duyệt tự xác nhận
+  roles: [belief, "", ""]

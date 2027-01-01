@@ -25,7 +25,7 @@ from sdk.provider import ErrorCode
 
 _MANIFEST_PATH = Path(__file__).parent / "manifest.yaml"
 _NARRATOR = "Trúc Ly"
-_VOICES = {
+VOICES = {
     "office_man": "st:M1", "blond_man": "st:M2", "glasses_man": "st:M5", "grandfather": "st:M4",
     "kind_woman": "st:F1", "bright_woman": "st:F2", "office_woman": "st:F3",
     "grandmother": "st:F4",
@@ -48,7 +48,7 @@ class LessonAgent:
         wrong = bank.problems(lesson)
         cast = lesson.get("cast") or {}
         for who in ("you", "other"):
-            if cast.get(who) not in _VOICES:
+            if cast.get(who) not in VOICES:
                 wrong.append(f"chưa có giọng cho {cast.get(who)}")
         return ValidationResult(ok=not wrong, reason="; ".join(wrong))
 
@@ -90,7 +90,7 @@ class LessonAgent:
         """Mỗi giọng đọc một lượt. Trả tệp tiếng và mốc từng từ theo khóa câu."""
         jobs: dict[tuple[str, str], dict[str, list[str]]] = {}
         for key, who in _SPEAKERS.items():
-            voice = _VOICES[lesson["cast"][who]]
+            voice = VOICES[lesson["cast"][who]]
             jobs.setdefault((voice, "ja"), {})[key] = [lesson[key]["ja"]]
         jobs[(_NARRATOR, "vi")] = {
             "why": bank.sentences(lesson["why"]), "fix": [lesson["fix"]["say"]],

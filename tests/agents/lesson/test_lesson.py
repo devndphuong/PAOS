@@ -35,7 +35,10 @@ def test_broken_lessons_are_named_not_rendered() -> None:
     lesson["turn"]["ja"] = "one tea please"
     lesson["why"] = "Chỉ có một câu."
     lesson["things"] = ["coffee"]
-    assert len(bank.problems(lesson)) == 3
+    assert len(bank.problems(lesson)) == 4  # câu turn vừa không phải tiếng Nhật, vừa sai khuôn
+    spicy = bank.lessons()[0]
+    spicy["ask"]["ja"] = "辛いのは大丈夫ですか。"  # từng hiện "tsurai" thay vì "karai"
+    assert any("からい" in x for x in bank.problems(spicy))
     del lesson["reply"]
     assert bank.problems(lesson) == ["thiếu reply"]
 

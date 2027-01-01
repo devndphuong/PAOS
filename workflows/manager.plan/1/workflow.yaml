@@ -8,6 +8,8 @@ inputs:
   brand: {type: object, required: false}
   used_titles: {type: array, required: false}
   used_formats: {type: array, required: false}
+  sources: {type: string, required: false}
+  own_lessons: {type: array, required: false}
   now: {type: string, required: true}
   engine: {type: string, required: false}
   photos: {type: array, required: false}
@@ -21,6 +23,8 @@ steps:
       brand: "${inputs.brand}"
       used_titles: "${inputs.used_titles}"
       used_formats: "${inputs.used_formats}"
+      sources: "${inputs.sources}"
+      own_lessons: "${inputs.own_lessons}"
       now: "${inputs.now}"
       engine: "${inputs.engine}"
       photos: "${inputs.photos}"

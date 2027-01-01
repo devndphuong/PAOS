@@ -12,8 +12,19 @@ subtitles: Có
 seconds: [45, 300]
 assets: []
 platforms: [tiktok, facebook, youtube]
-production: []
+production:
+  - engine: present
+    scenes: ["step", "step", "step"]
+    tags: ["TIN GÌ", "VÌ SAO", "ẢNH HƯỞNG"]
 general: false
+# Tin phải có nguồn: chỉ nhận khi bạn đưa tư liệu.
+needs_sources: true
 checks:
   - "Có ít nhất hai nguồn"
   - "Ghi ngày của thông tin"
+write:
+  strict: true
+  angles: ["giải thích một tin cho người chưa biết gì"]
+  points: ["chuyện gì xảy ra, khi nào", "bối cảnh hoặc nguyên nhân", "tác động, và điều còn chưa rõ"]
+  # chữ mở màn dùng khi mô hình viết không đạt
+  punch: "Chuyện gì đang xảy ra?"

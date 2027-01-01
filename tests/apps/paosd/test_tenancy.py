@@ -14,7 +14,15 @@ import httpx
 import pytest
 from fastapi.routing import APIRoute
 
-from apps.paosd.records import CAMPAIGNS, CONTENTS, PROJECTS, RecordMissing, RecordRefused, Records
+from apps.paosd.records import (
+    CAMPAIGNS,
+    CONTENTS,
+    PROJECTS,
+    VARIANTS,
+    RecordMissing,
+    RecordRefused,
+    Records,
+)
 from apps.paosd.scheduler import Scheduler
 from apps.paosd.wiring import Daemon, build_daemon
 from kernel import clock, scope
@@ -45,6 +53,7 @@ SYSTEM = {
     "/v1/events/replay": "chẩn đoán",
     "/v1/formats": "thư viện định dạng dùng chung",
     "/v1/health": "sức khỏe máy",
+    "/v1/lessons/{lesson_id}": "kiểm riêng ở test_lesson_routes",
     "/v1/memory/import": "ghi vào thương hiệu hiện tại",
     "/v1/open-folder": "mở thư mục trên máy",
     "/v1/organizations": "quản trị",
@@ -132,6 +141,10 @@ async def _fill(daemon: Daemon, web: httpx.AsyncClient, brand: str) -> dict[str,
     ).json()["campaign_id"]
     with scope.use(await daemon.runner._directory.scope_of(brand)):
         content = await Records(daemon.store).add(CONTENTS, campaign_id=campaign, title=_MARK)
+        made_variant = await Records(daemon.store).add(
+            VARIANTS, content_id=content["content_id"], platform="tiktok", title=_MARK,
+            caption=_MARK, hashtags=[], aspect="9:16",
+        )  # fmt: skip
         from apps.paosd.knowledge_store import KnowledgeStore  # noqa: PLC0415
 
         node = await KnowledgeStore(daemon.store, daemon.events).create_or_reinforce_node(
@@ -150,6 +163,7 @@ async def _fill(daemon: Daemon, web: httpx.AsyncClient, brand: str) -> dict[str,
         "item_id": trash,
         "campaign_id": campaign,
         "content_id": content["content_id"],
+        "variant_id": made_variant["variant_id"],
         "node_id": node.node_id,
         "memory_id": memory["memory_id"],
     }
@@ -165,6 +179,8 @@ _BODIES: dict[str, Any] = {
     "/v1/artifacts/{artifact_id}/edited": {"text": "đổi"},
     "/v1/contents/{content_id}": {"title": "đổi"},
     "/v1/contents/{content_id}/decide": {"action": "drop"},
+    "/v1/contents/{content_id}/edit": {"hook": "x"},
+    "/v1/variants/{variant_id}": {"title": "x", "caption": "x"},
     "/v1/campaigns/{campaign_id}/state": {"state": "PAUSED"},
 }
 

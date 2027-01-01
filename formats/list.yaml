@@ -6,18 +6,22 @@ audience: Người muốn xem nhanh nhiều ý
 categories: ["gợi ý", "tổng hợp"]
 suits: [engage, educate]
 structure: ["Nói danh sách về gì", "Từng mục ngắn gọn", "Hỏi người xem chọn mục nào"]
-visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
-audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+visual: Người dẫn và bảng màu của kênh, mỗi ý một tranh, chữ lớn
+audio: Giọng đọc và nhạc của kênh
 subtitles: Phụ đề theo từng từ
 seconds: [25, 60]
 assets: []
 platforms: [tiktok, facebook, youtube]
-production: [{engine: studio, template: promo}]
+production:
+  - engine: present
+    scenes: ["step", "step", "step"]
+    tags: ["SỐ 1", "SỐ 2", "SỐ 3"]
 general: true
 checks:
   - "Nói rõ tiêu chí chọn vào danh sách"
 write:
-  steps: false
   strict: true
   angles: ["ba gợi ý cho một hoàn cảnh cụ thể", "ba thứ nên có"]
   points: ["mục thứ nhất và lý do", "mục thứ hai và lý do", "mục thứ ba và lý do"]
+  # chữ mở màn dùng khi mô hình viết không đạt
+  punch: "Bạn chọn số mấy?"

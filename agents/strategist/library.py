@@ -23,6 +23,7 @@ OBJECTIVES = {
     "sell": "Bán hàng",
 }
 # Thiếu một trong các mục này thì chưa biết nói với ai về cái gì: không viết nội dung.
+MEN = frozenset(("office_man", "blond_man", "glasses_man", "grandfather", "boy"))
 REQUIRED = {"niche": "lĩnh vực", "audience": "khán giả mục tiêu"}
 
 
@@ -52,14 +53,26 @@ def formats() -> dict[str, dict[str, Any]]:
     return found
 
 
-def production(item: dict[str, Any], channel: dict[str, Any]) -> dict[str, str]:
-    """Bộ dựng và khuôn hình cho một định dạng; kênh được đặt khuôn riêng."""
+def production(item: dict[str, Any]) -> dict[str, Any]:
+    """Bộ dựng cho một định dạng, kèm cách bày và nhãn từng cảnh nếu bộ dựng cần."""
     chosen = next(p for p in item["production"] if engines()[p["engine"]]["auto"])
-    allowed = engines()[chosen["engine"]].get("templates") or []
-    own = str(channel.get("template") or "")
+    found: dict[str, Any] = {"engine": chosen["engine"]}
+    if chosen.get("scenes"):
+        found |= {"kinds": list(chosen["scenes"]), "labels": list(chosen["tags"])}
+    return found
+
+
+def look(channel: dict[str, Any]) -> dict[str, str]:
+    """Hình thức của kênh. Chưa chọn người dẫn thì KHÔNG tự lấy nhân vật nào: nhân vật là của kênh,
+    không phải của chung."""
+    host = str(channel.get("host") or "")
+    voice = str(channel.get("voice") or "")
     return {
-        "engine": chosen["engine"],
-        "template": own if own in allowed else str(chosen.get("template") or ""),
+        "host": host,
+        "voice": voice or ("Minh Quân" if host in MEN else "Trúc Ly"),
+        "palette": str(channel.get("palette") or "sky"),
+        "art": str(channel.get("art") or "photo"),
+        "music": str(channel.get("music") or "cute"),
     }
 
 
@@ -97,21 +110,30 @@ def missing(channel: dict[str, Any]) -> list[str]:
     return [label for key, label in REQUIRED.items() if not str(channel.get(key) or "").strip()]
 
 
-def candidates(channel: dict[str, Any]) -> list[str]:
+def lacks_sources(wanted: list[str]) -> str:
+    """Định dạng đầu tiên chỉ nhận khi có tư liệu. Rỗng nếu không có."""
+    return next((formats()[k]["name"] for k in wanted if formats()[k].get("needs_sources")), "")
+
+
+def candidates(channel: dict[str, Any], sourced: bool = False) -> list[str]:
     """Định dạng AI Manager được tự chọn cho kênh: danh sách kênh đã bật, không thì các định dạng
     dùng chung được. Định dạng thử nghiệm không bao giờ tự vào đây."""
     approved = [k for k in channel.get("formats") or [] if k in formats()]
     return [
         k
         for k in approved or [k for k, f in formats().items() if f["general"]]
-        if formats()[k]["state"] == "auto" and not formats()[k].get("experimental")
+        if formats()[k]["state"] == "auto"
+        and not formats()[k].get("experimental")
+        and (sourced or not formats()[k].get("needs_sources"))
     ]
 
 
-def choose(count: int, channel: dict[str, Any], wanted: list[str], used: list[str]) -> list[str]:
+def choose(
+    count: int, channel: dict[str, Any], wanted: list[str], used: list[str], sourced: bool = False
+) -> list[str]:
     """Định dạng cho từng nội dung: hợp mục tiêu của kênh trước, rồi luân phiên để không lặp mãi
     một kiểu. `used` là định dạng các nội dung gần đây của kênh."""
-    options = wanted or candidates(channel)
+    options = wanted or candidates(channel, sourced)
     goal = channel.get("objective")
     fits = [k for k in options if goal in formats()[k]["suits"]]
     if wanted:

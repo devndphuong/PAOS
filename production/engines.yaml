@@ -1,11 +1,11 @@
 # Bộ dựng (ADR-0070): LÀM RA video bằng cách nào. Định dạng (`formats/`) nói người xem THẤY gì.
 # auto: AI Manager giao việc được ngay. Không auto: bộ dựng có thật nhưng cần bạn làm ở màn riêng.
-studio:
-  name: Chữ động và ảnh
+present:
+  name: Người dẫn, tranh và chữ theo kênh
   auto: true
-  intent: video.create
+  intent: content.make
+  workflow: workflow:content.make@1
   aspects: ["9:16", "16:9"]
-  templates: [edu, story, news, promo, product, fashion, cinematic]
 lesson:
   name: Nhân vật tranh gốc, bài tiếng Nhật
   auto: true
@@ -17,3 +17,4 @@ story: {name: Đọc truyện, auto: false, screen: read, label: Đọc truyện
 review: {name: Review sách, auto: false, screen: review, label: Review sách}
 promo: {name: Phim quảng cáo, auto: false, screen: create, label: Tạo nội dung}
 film: {name: Phim có kịch bản, auto: false, screen: film, label: Phim}
+studio: {name: Chữ động và ảnh, auto: false, screen: studio, label: Studio video}

@@ -31,6 +31,7 @@ from apps.paosd.housekeeping import run_forever
 from apps.paosd.knowledge_provider import query_topic
 from apps.paosd.knowledge_store import KGEdge, KGNode, KnowledgeStore
 from apps.paosd.launcher import JobLauncher
+from apps.paosd.lesson_routes import LessonBook, register_lesson_routes
 from apps.paosd.local_only import LocalOnly
 from apps.paosd.manager_routes import register_manager_routes
 from apps.paosd.media_routes import register_media_routes
@@ -518,7 +519,9 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     cost_engine = CostEngine(store)
     register_process_routes(app, ProcessAdmin(store, workspace_root, trash))
     launcher = JobLauncher(manager, decision_engine, media)
-    ai_manager = ai_manager or AiManager(store, manager, launcher, directory)
+    book = LessonBook(workspace_root)
+    register_lesson_routes(app, book)
+    ai_manager = ai_manager or AiManager(store, manager, launcher, directory, book)
     register_manager_routes(app, ai_manager)
     scheduler = Scheduler(store, launcher, directory)
     register_care_routes(app, scheduler, trash, backups)

@@ -36,6 +36,7 @@ flowchart TD
 | AI Manager | `apps/paosd/ai_manager.py`, `production.py`, `agents/strategist` | Có (ADR-0068) |
 | Kênh của chủ sở hữu | `apps/paosd/channels.py`, hồ sơ trong bảng `brands` | Có (ADR-0070) |
 | Định dạng, bộ dựng, tiêu chí | `formats/`, `production/`, `agents/strategist/library.py` | Có (ADR-0070) |
+| Bộ dựng chung theo kênh | `agents/present`, `providers/local_present`, `providers/clips.py` | Có (ADR-0071) |
 | Bài học tiếng Nhật | `agents/lesson`, `providers/local_lesson` | Có (ADR-0069) |
 | Publishing, Analytics | — | Phase 6, 7 |
 

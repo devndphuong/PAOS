@@ -6,18 +6,22 @@ audience: Người thích thử sức
 categories: ["kiến thức", "giải trí"]
 suits: [engage, entertain]
 structure: ["Đặt câu đố", "Gợi ý", "Đáp án", "Vì sao"]
-visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
-audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+visual: Người dẫn và bảng màu của kênh, mỗi ý một tranh, chữ lớn
+audio: Giọng đọc và nhạc của kênh
 subtitles: Phụ đề theo từng từ
 seconds: [25, 60]
 assets: []
 platforms: [tiktok, facebook, youtube]
-production: [{engine: studio, template: promo}]
+production:
+  - engine: present
+    scenes: ["count", "reveal", "step"]
+    tags: ["GỢI Ý", "ĐÁP ÁN", "VÌ SAO"]
 general: true
 checks:
   - "Đáp án đúng và chỉ có một đáp án"
 write:
-  steps: false
   strict: true
   angles: ["một câu đố dễ nhưng hay trả lời sai"]
   points: ["gợi ý, chưa nói đáp án", "đáp án", "giải thích vì sao"]
+  # chữ mở màn dùng khi mô hình viết không đạt
+  punch: "Bạn đoán được không?"

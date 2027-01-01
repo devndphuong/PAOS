@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -17,6 +17,7 @@ class Request(BaseModel):
     request: str = Field(min_length=2, max_length=2000)
     engine: Literal["", "chatgpt"] = ""
     photos: list[str] = Field(default_factory=list, max_length=30)
+    sources: str = Field(default="", max_length=40000)
 
 
 class Action(BaseModel):
@@ -24,6 +25,31 @@ class Action(BaseModel):
 
     action: Literal["approve", "retry", "drop"]
     checked: list[str] = Field(default_factory=list, max_length=60)
+
+
+Line = Annotated[str, Field(min_length=1, max_length=300)]
+
+
+class Edit(BaseModel):
+    """Chỉ gửi mục cần đổi."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    punch: str | None = Field(default=None, min_length=1, max_length=40)
+    hook: Line | None = None
+    points: list[Line] | None = Field(default=None, min_length=2, max_length=3)
+    keys: list[Annotated[str, Field(min_length=1, max_length=40)]] | None = None
+    pictures: list[Annotated[str, Field(max_length=160)]] | None = Field(default=None, max_length=4)
+    cta: Line | None = None
+    redraw: list[Literal["hook", "p1", "p2", "p3"]] | None = None
+
+
+class Caption(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=120)
+    caption: str = Field(min_length=1, max_length=5000)
 
 
 class CampaignState(BaseModel):
@@ -40,7 +66,9 @@ def register_manager_routes(app: FastAPI, manager: AiManager) -> None:
     @app.post("/v1/manager")
     async def ask(body: Request) -> dict[str, Any]:
         try:
-            return await manager.ask(body.request.strip(), engine=body.engine, photos=body.photos)
+            return await manager.ask(
+                body.request.strip(), engine=body.engine, photos=body.photos, sources=body.sources
+            )
         except PaosError as exc:
             raise HTTPException(status_code=400, detail=exc.message) from exc
 
@@ -54,6 +82,17 @@ def register_manager_routes(app: FastAPI, manager: AiManager) -> None:
             return await manager.decide(content_id, body.action, body.checked)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/v1/contents/{content_id}/edit")
+    async def edit(content_id: str, body: Edit) -> dict[str, Any]:
+        try:
+            return await manager.edit(content_id, body.model_dump(exclude_none=True))
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.patch("/v1/variants/{variant_id}")
+    async def caption(variant_id: str, body: Caption) -> dict[str, Any]:
+        return await manager.caption(variant_id, body.title, body.caption)
 
     @app.post("/v1/campaigns/{campaign_id}/state")
     async def campaign_state(campaign_id: str, body: CampaignState) -> dict[str, Any]:

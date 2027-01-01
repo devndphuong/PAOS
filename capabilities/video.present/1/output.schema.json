@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/video.present/1/output.schema.json",
+  "title": "video.present@1 output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "video"
+  ],
+  "properties": {
+    "video": {
+      "type": "object",
+      "required": [
+        "duration_sec"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "srt_path": {
+          "type": "string"
+        },
+        "placeholder_text": {
+          "type": "string"
+        },
+        "duration_sec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "videos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "aspect",
+              "path"
+            ]
+          }
+        }
+      }
+    },
+    "meta": {
+      "type": "object"
+    }
+  }
+}

@@ -13,6 +13,8 @@ import yaml
 _PATH = Path(__file__).parent / "bank.yaml"
 SPOKEN = ("ask", "wrong", "huh", "right", "reply", "swap", "turn")
 _JAPANESE = re.compile(r"[぀-ヿ一-鿿]")
+# Chữ có nhiều cách đọc: máy có thể hiện một đằng, đọc một nẻo. Phải viết bằng kana.
+_UNSURE = {"日本": "にほん", "辛い": "からい"}
 _STOPS = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -25,10 +27,14 @@ def lessons() -> list[dict[str, Any]]:
     return copy.deepcopy(list(_bank()))
 
 
-def unused(titles: list[str]) -> list[dict[str, Any]]:
-    """Bài chưa làm cho thương hiệu này, giữ thứ tự: cuối mỗi bài hứa đúng bài kế tiếp."""
+def unused(titles: list[str], own: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Bài chưa làm cho kênh này: bài kênh tự soạn trước, rồi tới bài soạn sẵn. Giữ thứ tự vì cuối
+    mỗi bài hứa đúng bài kế tiếp. Bài kênh sửa từ bài soạn sẵn (cùng `id`) thay bài gốc."""
     done = {t.strip().lower() for t in titles}
-    return [x for x in lessons() if x["title"].lower() not in done]
+    mine = own or []
+    taken = {x.get("id") for x in mine}
+    every = [*mine, *(x for x in lessons() if x["id"] not in taken)]
+    return [x for x in every if x["title"].lower() not in done and not problems(x)]
 
 
 def sentences(text: str) -> list[str]:
@@ -43,13 +49,41 @@ def problems(lesson: dict[str, Any]) -> list[str]:
     for key in SPOKEN:
         if not _JAPANESE.search(lesson[key].get("ja") or ""):
             out.append(f"{key}: thiếu câu tiếng Nhật")
+        for word, kana in _UNSURE.items():
+            if word in (lesson[key].get("ja") or ""):
+                out.append(f"{key}: {word} có nhiều cách đọc, hãy viết {kana}")
         if not str(lesson[key].get("vi") or "").strip():
             out.append(f"{key}: thiếu nghĩa tiếng Việt")
     if len(sentences(lesson["why"])) != 2:  # noqa: PLR2004 — một câu tình huống, một câu chỗ sai
         out.append("why: phải đúng hai câu")
     if len(lesson.get("things") or []) != 3:  # noqa: PLR2004
         out.append("things: cần đúng ba món đồ")
+    if len([x for x in lesson.get("hook") or [] if str(x).strip()]) != 2:  # noqa: PLR2004
+        out.append("hook: cần đúng hai dòng chữ mở màn")
+    out += _pattern(lesson)
     return out
+
+
+def _pattern(lesson: dict[str, Any]) -> list[str]:
+    """Ba câu right, swap, turn phải cùng đuôi: người xem chỉ đổi đúng phần đầu câu."""
+    pattern = lesson["right"].get("ja") or ""
+    parts = "".join(p["ja"] for p in lesson["fix"].get("parts") or [])
+    out = [] if parts == pattern.strip("。") else ["fix: các mảnh ghép lại phải đúng bằng câu đúng"]
+    for key in ("swap", "turn"):
+        other = lesson[key].get("ja") or ""
+        same = 0
+        while same < min(len(pattern), len(other)) and pattern[-1 - same] == other[-1 - same]:
+            same += 1
+        if same < 3 or other == pattern:  # noqa: PLR2004 — ít nhất trợ từ và đuôi câu
+            out.append(f"{key}: phải giống câu đúng, chỉ khác từ đầu câu")
+    return out
+
+
+def blank(lesson_id: str) -> dict[str, Any]:
+    """Khuôn cho một bài mới: lấy bài đầu tiên làm mẫu để không thiếu mục nào."""
+    made = lessons()[0]
+    made["id"], made["title"] = lesson_id, ""
+    return made
 
 
 def outline(lesson: dict[str, Any]) -> dict[str, Any]:

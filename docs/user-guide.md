@@ -121,7 +121,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  A[Bạn giao việc] --> B[Chọn bài chưa làm trong bộ 10 bài]
+  A[Bạn giao việc] --> B[Chọn bài chưa làm trong bộ bài của kênh]
   B --> C[Bạn đọc từng câu Nhật và duyệt]
   C --> D[Giọng Nhật, bối cảnh, nhân vật cử động]
   D --> E{Tự chấm: khung trống, đứng hình, tiếng}
@@ -150,6 +150,27 @@ flowchart LR
 - Kiểu chưa làm được thì AI Manager nói rõ, không làm kiểu khác thay.
 - **Duyệt video:** bấm *Kiểm và duyệt*, xác nhận từng tiêu chí của kênh rồi mới duyệt được.
 - *Thư viện định dạng* ở cuối màn cho biết kiểu nào làm được ngay, kiểu nào chưa.
+
+### Video của kênh, tư liệu và sửa nội dung (ADR-0071)
+
+```mermaid
+flowchart LR
+  T[Tư liệu bạn dán vào] --> V[AI viết theo định dạng] --> D[Bạn duyệt] --> C[Dựng từng cảnh]
+  C --> X[Xem video, ảnh bìa, bộ ảnh] --> S{Cần sửa?} -->|sửa một ý| C
+  S -->|ổn| K[Kiểm và duyệt]
+```
+
+- **Hình thức của kênh:** ở *Kênh của tôi*, mục *Hình và tiếng*, chọn người dẫn, giọng, bảng màu, phong cách tranh, nhạc. Không chọn người dẫn thì video không có nhân vật.
+- **Tư liệu để AI dựa vào:** dán vào ô dưới khung giao việc, AI chỉ dùng dữ kiện ở đó. Tư liệu dùng mãi thì để ở *Tư liệu nền của kênh*. *Đánh giá* và *Phân tích tin* bắt buộc có tư liệu.
+  Mỗi dòng một dữ kiện; với video đánh giá ghi nhãn *Được: … / Chưa được: … / Hợp với: …*. Lúc duyệt, dưới mỗi câu có dòng tư liệu gốc để so.
+- **Ảnh thật của bạn:** nên chọn ở *Dùng ảnh của tôi* khi đánh giá một món hàng cụ thể, vì tranh vẽ chỉ giống loại đồ đó chứ không đúng món của bạn.
+- **Sửa:** bấm *Sửa* ở dòng nội dung để đổi lời, chữ lớn, hoặc vẽ tranh khác. Chỉ cảnh đã đổi phải dựng lại.
+- **Khung hình:** TikTok, Facebook ra khung dọc; YouTube ra khung ngang. Chọn cả hai thì có cả hai tệp.
+- **Ảnh bìa và bộ ảnh** nằm trong sản phẩm của việc, dùng để đăng dạng ảnh.
+
+### Bài học tiếng Nhật của kênh
+
+Màn **Bài học**: xem 17 bài soạn sẵn, sửa bài cho riêng kênh đang làm, hoặc soạn bài mới. Bài chưa đúng khuôn được lưu làm nháp và AI Manager không dùng.
 
 ### Khách hàng và thương hiệu (ADR-0067)
 

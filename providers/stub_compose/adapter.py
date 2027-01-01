@@ -65,6 +65,8 @@ class StubComposeAdapter:
                 "video": {"placeholder_text": "[stub:film]", "duration_sec": seconds},
                 "shorts": [],
             }
+        if name == "video.present":
+            return {"video": {"placeholder_text": "[stub:present]", "duration_sec": 30.0}}
         if name == "video.lesson":
             return {"video": {"placeholder_text": "[stub:lesson]", "duration_sec": 30.0}}
         if name == "video.toon":

@@ -51,15 +51,17 @@ Xong và có kiểm thử:
 
 - [x] Kiểu video bài học tiếng Nhật với nhân vật tranh gốc, tự chấm hình trước khi báo xong; AI Manager chọn đúng kiểu hoặc nói chưa làm được (ADR-0069)
 - [x] Nhiều kênh: hồ sơ kênh, thư viện 20 định dạng, chọn theo kênh, tiêu chí duyệt riêng, màn "Kênh của tôi" (ADR-0070)
-- [ ] Bộ dựng chữ động (`local_studio`) còn khung trống lúc chuyển cảnh và mở màn yếu: sửa trước, vì chín định dạng cùng dùng; rồi áp bước tự chấm `look.py`
-- [ ] Định dạng thử nghiệm `language-memory` (mẫu "ta mà gõ", 2026-12-30): chờ chủ sở hữu duyệt. Mã mẫu ở `D:\Dl\PAOS\mau-video\nguon-meo`. Không lấy làm mặc định
-- [ ] Bộ dựng đọc nhân vật, giọng, phong cách hình của kênh; giao việc tự động cho hoạt hình, đọc truyện, review, quảng cáo
-- [ ] Dựng lại từng cảnh hỏng thay vì cả video, cho bộ dựng bài học
-- [ ] Màn soạn và sửa bài học (câu, món đồ, nhân vật, bối cảnh); thêm bài ngoài 10 bài đầu
-- [ ] Thay thành phần phi thương mại trong thử đồ (`fashn-human-parser`)
-- [ ] Sửa ý, chú thích ngay trên màn AI Manager; dạng ảnh và bài viết, không chỉ video
-- [ ] Một nội dung ra nhiều khung hình; ảnh đại diện; kiểm chất lượng tệp
-- [ ] Nghiên cứu chủ đề (cài plugin, SearXNG) làm đầu vào cho kế hoạch
+- [x] Bộ dựng mới cho chín định dạng, theo người dẫn, giọng, màu, tranh, nhạc của kênh; tự chấm hình (ADR-0071)
+- [x] Chỉ dựng lại cảnh hỏng hoặc cảnh vừa sửa, cho cả video bài học
+- [x] Viết theo tư liệu; sửa lời, chữ lớn, tranh, chú thích ngay trên màn
+- [x] Khung dọc và ngang, ảnh bìa, bộ ảnh
+- [x] Màn Bài học; 17 bài soạn sẵn, đã xem hình cả 17
+- [ ] Định dạng thử nghiệm `language-memory` (mẫu "ta mà gõ"): chờ chủ sở hữu duyệt. Mã mẫu ở `D:\Dl\PAOS\mau-video\nguon-meo`. Không lấy làm mặc định
+- [ ] Thay thành phần phi thương mại trong thử đồ (`fashn-human-parser`): cần tải mô hình khác, chờ chủ sở hữu đồng ý
+- [ ] Nghiên cứu chủ đề trên mạng (SearXNG): cần cài thêm dịch vụ, chờ chủ sở hữu đồng ý
+
+Để lại cho Phase 7 và 8 vì cần số liệu thật: nhu cầu, đối thủ, phản hồi, lượt xem. Năm định dạng chưa có cách dựng (phim tài liệu, phỏng vấn, giải trí ngắn,
+bài giảng dài, mẹo nhớ từ) và bốn định dạng làm ở màn riêng (hoạt hình, đọc truyện, phim quảng cáo, review sách) cần tư liệu quay hoặc kịch bản của bạn.
 
 ## Giới hạn đã biết
 

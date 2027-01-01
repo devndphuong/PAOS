@@ -43,10 +43,12 @@ def judge(ffmpeg: str, video: Path) -> dict[str, Any]:
     seen = frames(ffmpeg, video)
     detail = np.abs(np.diff(seen, axis=2)).mean((1, 2)) + np.abs(np.diff(seen, axis=1)).mean((1, 2))
     motion = np.abs(np.diff(seen, axis=0)).mean((1, 2))
-    errors = [f"hình gần như trống tại giây {s:.1f}" for s in _runs(detail < BLANK, 2)]
-    errors += [f"hình đứng im tại giây {s:.1f}" for s in _runs(motion < STILL, 6)]
+    blank, still = _runs(detail < BLANK, 2), _runs(motion < STILL, 6)
+    errors = [f"hình gần như trống tại giây {s:.1f}" for s in blank]
+    errors += [f"hình đứng im tại giây {s:.1f}" for s in still]
     return {
         "errors": errors,
+        "moments": [*blank, *still],
         "detail": round(float(detail.min()), 2),
         "motion": round(float(motion.mean()), 2),
         "stillest": round(float(np.convolve(motion, np.ones(6) / 6, "valid").min()), 2),

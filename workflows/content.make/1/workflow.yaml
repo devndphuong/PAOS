@@ -1,0 +1,22 @@
+# Một nội dung của kênh thành video, ảnh bìa và bộ ảnh (ADR-0071).
+id: content.make
+version: 1
+description: Kịch bản theo định dạng -> giọng đọc, tranh, nhân vật của kênh -> video dọc, ngang.
+inputs:
+  item: {type: object, required: true}
+  look: {type: object, required: true}
+  aspects: {type: array, required: true}
+  media: {type: array, required: false}
+
+steps:
+  - id: work
+    kind: agent
+    ref: present.agent@1
+    with:
+      item: "${inputs.item}"
+      look: "${inputs.look}"
+      aspects: "${inputs.aspects}"
+      photos: "${inputs.media}"
+
+outputs:
+  result: "${steps.work.output.title}"

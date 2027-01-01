@@ -1,6 +1,6 @@
 id: review
 name: Đánh giá
-words: '\breview\b|đánh giá'
+words: '\breview\b(?! (?:sách|truyện))|đánh giá'
 purpose: Nhận xét một thứ dựa trên trải nghiệm hoặc nguồn có thật
 audience: Người sắp mua hoặc sắp đọc
 categories: ["sản phẩm", "sách", "dịch vụ"]
@@ -12,10 +12,23 @@ subtitles: Có
 seconds: [30, 90]
 assets: []
 platforms: [tiktok, facebook, youtube]
-production: [{engine: review}]
+production:
+  - engine: present
+    scenes: ["true", "false", "step"]
+    tags: ["ĐƯỢC", "CHƯA ĐƯỢC", "HỢP VỚI AI"]
 general: false
+# Mô hình không được tự bịa trải nghiệm: chỉ nhận khi bạn đưa tư liệu.
+needs_sources: true
 checks:
   - "Dữ kiện đúng, có nguồn"
   - "Nói rõ tiêu chí đánh giá"
   - "Nói cả hạn chế"
   - "Tách sự thật khỏi ý kiến"
+write:
+  strict: true
+  angles: ["đánh giá một thứ, nói kết luận sớm"]
+  points: ["điểm được, có dữ kiện trong tư liệu", "điểm chưa được, có dữ kiện trong tư liệu", "hợp với ai và không hợp với ai"]
+  # chữ mở màn dùng khi mô hình viết không đạt
+  punch: "Có đáng mua không?"
+  # mỗi ý nhận đúng loại dữ kiện: điểm được, điểm chưa được, hợp với ai
+  roles: [good, bad, fit]

@@ -1,0 +1,19 @@
+id: book-review
+name: Review sách, truyện
+words: 'review (?:sách|truyện)|điểm sách'
+purpose: Kể lại và nhận xét một cuốn sách có tranh minh họa
+audience: Người đang tìm sách để đọc
+categories: ["sách", "truyện"]
+suits: [educate, entertain]
+structure: ["Nêu cuốn sách", "Diễn biến chính", "Nhận xét", "Hợp với ai"]
+visual: Tranh minh họa theo nội dung sách
+audio: Giọng kể
+subtitles: Có
+seconds: [40, 300]
+assets: [Tệp hoặc phần chữ của cuốn sách]
+platforms: [tiktok, facebook, youtube]
+production: [{engine: review}]
+general: false
+checks:
+  - "Nội dung sách đúng"
+  - "Có quyền dùng phần trích"

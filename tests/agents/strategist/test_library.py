@@ -9,6 +9,7 @@ import pytest
 
 from agents.strategist import library
 from apps.paosd.ai_manager import AiManager
+from providers.local_present.produce import KINDS
 
 _KEYS = {
     "id", "name", "words", "purpose", "audience", "categories", "suits", "structure", "visual",
@@ -26,7 +27,9 @@ def test_every_format_is_fully_described(key: str) -> None:
     re.compile(item["words"])
     for made in item["production"]:
         engine = library.engines()[made["engine"]]
-        assert made.get("template", "") in ["", *engine.get("templates", [])]
+        assert engine["name"]
+        assert set(made.get("scenes", [])) <= KINDS
+        assert len(made.get("scenes", [])) == len(made.get("tags", [])) <= 3
     if item["state"] == "auto" and key != library.LESSON:
         assert len(item["write"]["points"]) == 3
         assert item["write"]["angles"]
@@ -63,11 +66,18 @@ def test_experimental_and_narrow_formats_never_spread_by_themselves() -> None:
     assert library.candidates({"formats": ["interview"]}) == []
 
 
-def test_channel_look_overrides_only_where_the_engine_allows() -> None:
-    tips, lesson = library.formats()["tips"], library.formats()[library.LESSON]
-    assert library.production(tips, {"template": "news"})["template"] == "news"
-    assert library.production(tips, {})["template"] == "edu"
-    assert library.production(lesson, {"template": "news"}) == {"engine": "lesson", "template": ""}
+def test_look_belongs_to_the_channel_and_characters_are_never_borrowed() -> None:
+    assert library.look({})["host"] == ""
+    assert library.look({"host": "boy"})["voice"] == "Minh Quân"
+    assert library.look({"host": "boy", "voice": "Adam"})["voice"] == "Adam"
+    assert library.look({"palette": "night"})["palette"] == "night"
+
+
+def test_formats_that_need_facts_are_never_picked_without_them() -> None:
+    channel = {"formats": ["review", "tips"]}
+    assert library.candidates(channel) == ["tips"]
+    assert library.candidates(channel, sourced=True) == ["review", "tips"]
+    assert library.lacks_sources(["tips", "review"]) == "Đánh giá"
 
 
 def test_checks_come_from_channel_kind_format_and_the_channel_itself() -> None:

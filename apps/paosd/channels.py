@@ -10,10 +10,21 @@ from typing import Any
 
 import aiosqlite
 
+from agents.present.agent import STYLES
 from agents.strategist import library
 from kernel import clock, scope
 from kernel.state.db import StateStore
+from providers import media_common as mc
+from providers.local_present.palettes import PALETTES
+from providers.local_voice.adapter import voices as installed
 
+HOSTS = {
+    "office_man": "Nam áo vest", "kind_woman": "Nữ tóc nâu, áo hồng", "blond_man": "Nam tóc vàng",
+    "bright_woman": "Nữ tóc vàng", "grandfather": "Ông", "grandmother": "Bà", "boy": "Bé trai",
+    "girl": "Bé gái", "glasses_man": "Nam đeo kính", "office_woman": "Nữ áo vest",
+}  # fmt: skip
+MUSIC = {"cute": "Vui nhẹ", "chill": "Thư giãn", "fashion": "Sôi động", "luxury": "Sang, chậm",
+         "drop": "Mạnh, dồn dập"}  # fmt: skip
 PLATFORMS = {"tiktok": "TikTok", "facebook": "Facebook", "youtube": "YouTube"}
 
 
@@ -26,12 +37,15 @@ class Field:
     options: dict[str, str] = field(default_factory=dict)
 
 
+def voices() -> dict[str, str]:
+    """Giọng Việt đã cài trên máy. Chưa cài thì rỗng, và hồ sơ để trống mục này."""
+    return {code: label for label, code in installed(mc.ai_dir())}
+
+
 def profile_fields() -> dict[str, Field]:
     """Mọi mục của hồ sơ. Mục nào PAOS chưa tự dùng khi dựng thì nói rõ trong gợi ý."""
-    kept = "Lưu làm chuẩn cho kênh; bộ dựng chưa tự đọc mục này"
     kinds = {k: v["name"] for k, v in library.channel_kinds().items()}
     able = {k: f["name"] for k, f in library.formats().items() if f["state"] == "auto"}
-    looks = library.engines()["studio"]["templates"]
     return {
         "niche": Field("Lĩnh vực", "Bản sắc", "Cần có trước khi giao việc", "line"),
         "kind": Field("Loại kênh", "Bản sắc", "Quyết định tiêu chí chất lượng", "one", kinds),
@@ -54,14 +68,21 @@ def profile_fields() -> dict[str, Field]:
         ),
         "platforms": Field("Nền tảng đăng", "Sản xuất", "", "many", PLATFORMS),
         "schedule": Field("Giờ đăng ưa thích", "Sản xuất", "Ví dụ: 19:30", "line"),
-        "template": Field(
-            "Khuôn hình riêng cho video chữ động", "Sản xuất", "Để trống: theo từng định dạng",
-            "one", {k: k for k in looks},
-        ),
         "quality": Field("Tiêu chí duyệt riêng của kênh", "Sản xuất", "Mỗi dòng một tiêu chí"),
-        "visual": Field("Phong cách hình ảnh", "Hình và tiếng", kept),
-        "characters": Field("Nhân vật của kênh", "Hình và tiếng", kept),
-        "audio": Field("Giọng đọc, âm nhạc", "Hình và tiếng", kept),
+        "facts": Field(
+            "Tư liệu nền của kênh", "Chiến lược",
+            "Dữ kiện đúng để AI dựa vào khi viết: sản phẩm, giá, kiến thức. Chỉ kênh này dùng",
+        ),
+        "host": Field(
+            "Người dẫn", "Hình và tiếng", "Để trống: video không có nhân vật", "one", HOSTS
+        ),
+        "voice": Field("Giọng đọc", "Hình và tiếng", "Để trống: theo người dẫn", "one", voices()),
+        "palette": Field("Bảng màu", "Hình và tiếng", "", "one",
+                         {k: v["name"] for k, v in PALETTES.items()}),
+        "art": Field("Phong cách tranh", "Hình và tiếng", "", "one",
+                     {k: v[0] for k, v in STYLES.items()}),
+        "music": Field("Nhạc nền", "Hình và tiếng", "", "one", MUSIC),
+        "visual": Field("Ghi chú hình ảnh", "Hình và tiếng", "Ghi chú cho bạn, bộ dựng không đọc"),
     }  # fmt: skip
 
 

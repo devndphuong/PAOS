@@ -11,9 +11,10 @@ from typing import Any
 import httpx
 import pytest
 
+from agents.strategist.ideas import headline
 from apps.paosd import ai_manager as module
 from apps.paosd.ai_manager import AiManager
-from apps.paosd.production import aspect_for, headline, storyboard, variant
+from apps.paosd.production import aspects_for, variant
 from apps.paosd.records import CONTENTS, Records
 from apps.paosd.wiring import Daemon, build_daemon
 from kernel import scope
@@ -55,11 +56,16 @@ class _Writer(_Base):
         self.prompts: list[str] = []
 
     async def invoke(self, _c: str, payload: dict[str, Any], _x: CallContext) -> dict[str, Any]:
+        if "stock picture" in payload["prompt"]:
+            shots = ["a coffee filter", "hot water", "ground coffee", "a cup"]
+            return {"text": json.dumps({"pictures": shots}), "usage": {}, "meta": {}}
         self.prompts.append(payload["prompt"])
         count = payload["json_schema"]["properties"]["items"]["minItems"]
         items = [
             {
                 "title": name,
+                "punch": "Đừng pha thế này!",
+                "keys": ["một", "hai", "ba"],
                 "hook": f"Bạn đã biết {name.lower()}?",
                 "points": [f"{name}, bước {word}" for word in ("một", "hai", "ba")],
                 "cta": "Ghé quán nhé",
@@ -71,16 +77,24 @@ class _Writer(_Base):
 
 
 class _Studio(_Base):
-    manifest = _manifest("stub.compose", "video.compose@1")
+    manifest = _manifest("stub.compose", "video.present@1")
 
     def __init__(self) -> None:
         self.fail = 0
-        self.boards: list[dict[str, Any]] = []
+        self.made: list[dict[str, Any]] = []
+        self.drawn: list[dict[str, Any]] = []
+        self.said: list[dict[str, Any]] = []
         self.gate = asyncio.Event()
         self.gate.set()
 
-    async def invoke(self, _c: str, payload: dict[str, Any], _x: CallContext) -> dict[str, Any]:
-        self.boards.append(payload["storyboard"])
+    async def invoke(self, cap: str, payload: dict[str, Any], _x: CallContext) -> dict[str, Any]:
+        if cap == "audio.narrate@1":
+            self.said.append(payload)
+            return {"scenes": [{"id": x["id"], "path": "a.wav"} for x in payload["scenes"]]}
+        if cap == "image.illustrate@1":
+            self.drawn.append(payload)
+            return {"images": [{"id": x["id"], "path": "a.png"} for x in payload["shots"]]}
+        self.made.append(payload)
         await self.gate.wait()
         if self.fail:
             self.fail -= 1
@@ -171,14 +185,18 @@ async def test_from_one_sentence_to_finished_videos(world: _World) -> None:
         ask = await _planned(web, _ASK)
         assert "Pha phin đúng nhiệt (09:00" in ask["detail"]["Kế hoạch"]
         assert (await web.get("/v1/contents")).json() == []  # chưa duyệt thì chưa tạo gì
-        assert world.studio.boards == []
+        assert world.studio.made == []
 
         await _decide(web, ask)
         done = await _poll(lambda: web.get("/v1/contents"), lambda c: _states(c) == ["READY"] * 3)
         assert [c["title"] for c in done] == list(_NAMES)
         assert [v["platform"] for v in done[0]["variants"]] == ["tiktok", "facebook"]
         assert "#caphe" in done[0]["variants"][0]["caption"]
-        assert [b["scenes"][0]["title"] for b in world.studio.boards] == [n.upper() for n in _NAMES]
+        assert len(world.studio.made) == 3
+        first = world.studio.made[0]
+        assert [s["kind"] for s in first["scenes"]] == ["hook", "step", "step", "step", "cta"]
+        assert first["scenes"][0]["key"] == "Đừng pha thế này!"
+        assert first["aspects"] == ["9:16"]
         [campaign] = (await web.get("/v1/campaigns")).json()
         assert campaign["platforms"] == ["tiktok", "facebook"]
 
@@ -322,7 +340,7 @@ async def test_two_brands_work_side_by_side(world: _World) -> None:
             assert (await admin.post(url, json={"approved": True})).status_code == 404
             await _decide(client, ask)
             await _poll(lambda: client.get("/v1/contents"), lambda c: _states(c) == ["READY"] * 3)
-            assert world.studio.boards[0]["brand"] == "Hương"
+            assert world.studio.made[0]["look"]["host"] == ""  # không mượn nhân vật của kênh khác
         assert (await admin.get("/v1/contents")).json() == []
         assert (await admin.get("/v1/manager")).json() == []
         with scope.use(scope.DEFAULT):
@@ -349,7 +367,7 @@ async def test_japanese_lessons_use_the_lesson_workflow(
         await _decide(web, await _planned(web, "Làm 2 video TikTok hội thoại tiếng Nhật"))
         done = await _poll(lambda: web.get("/v1/contents"), lambda c: _states(c) == ["READY"] * 2)
         assert [c["title"] for c in done] == [x["title"] for x in made]
-        assert world.studio.boards == []  # không rơi về kiểu mẹo bằng chữ
+        assert world.studio.made == []  # không rơi về kiểu mẹo bằng chữ
         assert "コーヒーを一つください" in done[0]["variants"][0]["caption"]
 
 
@@ -374,6 +392,7 @@ async def test_each_channel_gets_its_own_formats_look_and_checks(world: _World) 
             await world.channel(
                 made, niche="đồ gia dụng", kind="review", formats=["comparison", "myth"],
                 pillars="bếp\ndọn nhà", quality="Nói rõ giá mua", platforms=["youtube"],
+                host="glasses_man", palette="night", art="photo",
             )  # fmt: skip
             reply = (await other.post("/v1/manager", json={"request": "Làm 3 video"})).json()
             ask = (await _poll(lambda: other.get("/v1/approvals"), bool))[0]
@@ -387,8 +406,13 @@ async def test_each_channel_gets_its_own_formats_look_and_checks(world: _World) 
         assert [b["format"] for b in bodies] == ["comparison", "myth", "comparison"]
         assert [b["category"] for b in bodies] == ["bếp", "dọn nhà", "bếp"]
         assert {v["platform"] for c in done for v in c["variants"]} == {"youtube"}
-        assert [b["template"] for b in world.studio.boards] == ["story", "news", "story"]
-        assert "step" not in world.studio.boards[0]["scenes"][1]
+        kinds = [[s["kind"] for s in m["scenes"]][1:-1] for m in world.studio.made]
+        assert kinds == [["versus"] * 3, ["false", "true", "step"], ["versus"] * 3]
+        look = {"host": "glasses_man", "palette": "night", "music": "cute", "seed": 1}
+        assert world.studio.made[0]["look"] == look
+        assert world.studio.made[0]["aspects"] == ["16:9"]
+        assert world.studio.said[0]["voice"] == "Minh Quân"  # giọng nam theo người dẫn
+        assert "photograph" in world.studio.drawn[0]["shots"][0]["prompt"]
         assert {"Nói rõ hạn chế", "Nói rõ giá mua"} <= set(bodies[0]["checks"])
 
         mine, theirs = (await web.get("/v1/channels")).json()
@@ -417,14 +441,52 @@ async def test_wrong_channel_settings_are_refused(world: _World, profile: dict[s
         assert reply.status_code == 400
 
 
-def test_plan_waiting_since_before_the_library_still_runs() -> None:
-    """Kế hoạch lập trước ADR-0070 không ghi định dạng; duyệt sau khi nâng cấp vẫn phải dựng."""
-    lesson = {"title": "Cũ", "lesson": {"id": "goi-mon"}}
-    assert module._engine(lesson) == "lesson"
-    assert module._engine({"title": "Cũ", "hook": "h"}) == "studio"
-    item = {"title": "Cũ", "hook": "h", "points": ["a", "b"], "cta": "c"}
-    board = storyboard(item, "", "9:16", 1)
-    assert (board["template"], board["scenes"][1]["step"]) == ("edu", 1)
+async def test_content_made_before_formats_can_be_made_again(world: _World) -> None:
+    """Nội dung trước ADR-0071 chỉ có lời; dựng lại thì dùng bộ dựng mới với mặc định."""
+    assert module._engine({"title": "Cũ", "lesson": {"id": "goi-mon"}}) == "lesson"
+    old = {"title": "Ba mẹo cũ", "body": {"hook": "h", "points": ["Ý đầu", "Ý sau"], "cta": "c"}}
+    with scope.use(scope.DEFAULT):
+        spec = await world.manager._present(old)
+    assert spec["item"]["kinds"] == ["step", "step"]
+    assert spec["item"]["keys"] == ["Ý đầu", "Ý sau"]
+    assert spec["aspects"] == ["9:16"]
+
+
+async def test_editing_rebuilds_with_the_new_words_and_captions(world: _World) -> None:
+    async with world.web() as web:
+        await _decide(web, await _planned(web, "Làm 1 video tiktok và youtube cà phê từ mai"))
+        [c] = await _poll(lambda: web.get("/v1/contents"), lambda c: _states(c) == ["READY"])
+        assert world.studio.made[0]["aspects"] == ["9:16", "16:9"]
+        assert [v["aspect"] for v in c["variants"]] == ["9:16", "16:9"]
+        url = f"/v1/contents/{c['content_id']}/edit"
+        wrong = await web.post(url, json={"points": ["một", "hai"], "keys": ["chỉ một"]})
+        assert wrong.status_code == 409
+        change = {"hook": "Câu mở màn mới", "redraw": ["p2"]}
+        assert (await web.post(url, json=change)).is_success
+        [c] = await _poll(
+            lambda: web.get("/v1/contents"),
+            lambda c: _states(c) == ["READY"] and len(world.studio.made) == 2,
+        )
+        assert "Câu mở màn mới" in c["variants"][0]["caption"]
+        before, after = (x["shots"] for x in world.studio.drawn)
+        changed = [a["id"] for a, b in zip(before, after, strict=True) if a != b]
+        assert changed == ["p2"]  # các cảnh khác giữ nguyên nên được dùng lại
+
+        one = c["variants"][0]["variant_id"]
+        words = {"title": "Tên", "caption": "Lời riêng"}
+        assert (await web.patch(f"/v1/variants/{one}", json=words)).json()["caption"] == "Lời riêng"
+
+
+async def test_reviews_and_news_need_sources(world: _World) -> None:
+    async with world.web() as web:
+        ask = {"request": "Làm 1 video đánh giá nồi cơm cho tiktok"}
+        reply = (await web.post("/v1/manager", json=ask)).json()
+        assert "cần dữ kiện thật" in reply["reply"]
+        ask["sources"] = "Lòng nồi dễ rửa. Dây điện ngắn 80 cm. Hợp với người ở một mình."
+        reply = (await web.post("/v1/manager", json=ask)).json()
+        assert reply["kind"] == "campaign"
+        await _poll(lambda: web.get("/v1/approvals"), bool)
+        assert "Dây điện ngắn 80 cm" in world.writer.prompts[-1]
 
 
 async def test_unclear_request_gets_help_not_a_guess(world: _World) -> None:
@@ -437,11 +499,12 @@ async def test_unclear_request_gets_help_not_a_guess(world: _World) -> None:
 
 def test_one_content_fits_each_platform() -> None:
     item = {"title": "T" * 150, "hook": "h", "points": ["p1", "p2"], "cta": "c", "tags": ["a"]}
-    assert (aspect_for(["youtube"]), aspect_for(["youtube", "tiktok"])) == ("16:9", "9:16")
-    assert len(variant("youtube", item, "16:9")["title"]) <= 100
-    assert variant("tiktok", item, "9:16")["caption"].endswith("#a")
-    board = storyboard({**item, "photos": ["1.png", "2.png"]}, "B", "9:16", 1)
-    assert [s["media"] for s in board["scenes"]] == ["1.png", "2.png", "1.png", "2.png"]
+    both = ["9:16", "16:9"]
+    assert aspects_for(["youtube"], both) == ["16:9"]
+    assert aspects_for(["youtube", "tiktok"], both) == both
+    assert aspects_for(["youtube"], ["9:16"]) == ["9:16"]  # bộ dựng chỉ có khung dọc
+    assert len(variant("youtube", item, both)["title"]) <= 100
+    assert variant("tiktok", item, both)["caption"].endswith("#a")
 
 
 async def test_reminders_arriving_together_start_one_job(world: _World) -> None:

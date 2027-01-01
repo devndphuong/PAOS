@@ -18,9 +18,10 @@ import * as read from "./read.js";
 import * as toon from "./toon.js";
 import * as brands from "./brands.js";
 import * as channels from "./channels.js";
+import * as lessons from "./lessons.js";
 import * as manager from "./manager.js";
 
-const SCREENS = { manager, channels, brands, create, toon, read, review, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
+const SCREENS = { manager, channels, lessons, brands, create, toon, read, review, film, flow, studio, overview, processes, explain, projects, knowledge, memory, events, system, settings };
 const root = document.getElementById("view");
 const statusEl = document.getElementById("status");
 let timer = null;

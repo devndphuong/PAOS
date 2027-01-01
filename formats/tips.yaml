@@ -6,18 +6,22 @@ audience: Người bận, muốn áp dụng liền
 categories: ["kinh nghiệm", "đời sống", "học tập"]
 suits: [educate, engage]
 structure: ["Nêu chỗ vướng", "Ba mẹo làm được ngay", "Kêu gọi nhẹ"]
-visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
-audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+visual: Người dẫn và bảng màu của kênh, mỗi ý một tranh, chữ lớn
+audio: Giọng đọc và nhạc của kênh
 subtitles: Phụ đề theo từng từ
 seconds: [25, 60]
 assets: []
 platforms: [tiktok, facebook, youtube]
-production: [{engine: studio, template: edu}]
+production:
+  - engine: present
+    scenes: ["step", "step", "step"]
+    tags: ["MẸO 1", "MẸO 2", "MẸO 3"]
 general: true
 checks:
   - "Mỗi mẹo làm được thật, không nói chung chung"
 write:
-  steps: false
   strict: false
   angles: ["một mẹo làm được ngay", "điều ít người để ý", "mẹo cho người mới bắt đầu"]
   points: ["mẹo thứ nhất, nói rõ làm gì", "mẹo thứ hai", "mẹo thứ ba"]
+  # chữ mở màn dùng khi mô hình viết không đạt
+  punch: "Thử cách này chưa?"

@@ -25,6 +25,7 @@ from apps.paosd.knowledge_extractor import KnowledgeExtractor
 from apps.paosd.knowledge_provider import KnowledgeProviderAdapter
 from apps.paosd.knowledge_store import KnowledgeStore
 from apps.paosd.launcher import JobLauncher
+from apps.paosd.lesson_routes import LessonBook
 from apps.paosd.media_store import MediaStore
 from apps.paosd.memory_store import MemoryStore
 from apps.paosd.memory_writer import MemoryWriter
@@ -197,6 +198,7 @@ async def build_daemon(  # noqa: PLR0915 — nối dây tuần tự, tăng theo 
         manager,
         JobLauncher(manager, decision_engine, MediaStore(resolved_workspace_root)),
         directory,
+        LessonBook(resolved_workspace_root),
     )
     for ending in ("completed", "failed", "cancelled"):
         events.subscribe(

@@ -56,13 +56,29 @@ class StrategistAgent:
         notes = list(ask.notes)
         channel: dict[str, Any] = self._inputs.get("brand") or {}
         used = [str(x) for x in self._inputs.get("used_formats") or []]
-        chosen = library.choose(ask.count, channel, ask.formats, used)
+        self._sources = self._gather(channel)
+        chosen = library.choose(ask.count, channel, ask.formats, used, bool(self._sources))
         if not chosen:
             raise AgentError(
                 ErrorCode.INVALID_INPUT,
                 "Kênh này chưa bật định dạng nào mà tôi tự dựng được",
                 hint="Vào màn Kênh của tôi, chọn thêm định dạng được dùng",
             )
+        if library.lacks_sources(chosen) and not ideas.facts(self._sources):
+            raise AgentError(
+                ErrorCode.INVALID_INPUT,
+                "Tư liệu quá ít để viết: cần ít nhất ba dữ kiện riêng biệt",
+                hint="Thêm vài dòng: thông số, điểm được, điểm chưa được",
+            )
+        for key in dict.fromkeys(chosen):
+            roles = library.formats()[key].get("write", {}).get("roles") or []
+            missing = ideas.lacking_roles(ideas.facts(self._sources), roles)
+            if missing:
+                raise AgentError(
+                    ErrorCode.INVALID_INPUT,
+                    f"Tư liệu chưa nói: {', '.join(missing)}. Tôi không tự bịa phần này",
+                    hint="Thêm dòng có nhãn, ví dụ: “Chưa được: dây điện ngắn”",
+                )
         approved = channel.get("formats") or []
         outside = [k for k in dict.fromkeys(chosen) if approved and k not in approved]
         notes += [
@@ -88,6 +104,11 @@ class StrategistAgent:
             data={"plan": made_plan, "question": question, "summary": summary(made_plan)}
         )
 
+    def _gather(self, channel: dict[str, Any]) -> str:
+        """Tư liệu của lần giao này trước, rồi tới tư liệu nền của kênh."""
+        parts = [self._inputs.get("sources"), channel.get("facts")]
+        return "\n\n".join(str(p).strip() for p in parts if str(p or "").strip())
+
     async def _fill(
         self, request: str, ask: Ask, chosen: list[str], channel: dict[str, Any], notes: list[str]
     ) -> list[dict[str, Any]]:
@@ -108,7 +129,12 @@ class StrategistAgent:
                     item, angles[turn % len(angles)], themes[n % len(themes)] if themes else ""
                 )
             made = await self._write_ideas(request, channel, jobs)
-            notes.append("Ý do AI viết, có thể sai kiến thức: bạn kiểm từng câu trước khi duyệt")
+            notes.append(
+                "Mỗi câu đã được đối chiếu với một dòng tư liệu, ghi ngay bên dưới câu đó"
+                if self._sources
+                else "Ý do AI viết không có tư liệu, có thể sai kiến thức: bạn kiểm từng câu, hoặc "
+                "đưa tư liệu rồi giao lại"
+            )
             if len(made) < len(written):
                 notes.append(f"Chỉ viết được {len(made)}/{len(written)} ý đạt yêu cầu")
             found |= made
@@ -116,15 +142,16 @@ class StrategistAgent:
             key = chosen[n]
             item |= {
                 "format": key,
-                **library.production(library.formats()[key], channel),
-                "steps": bool(library.formats()[key].get("write", {}).get("steps")),
+                **library.production(library.formats()[key]),
                 "checks": library.checks(key, channel),
             }
         return [found[n] for n in sorted(found)]
 
     def _lessons(self, count: int, ask: Ask, notes: list[str]) -> list[dict[str, Any]]:
         """Bài lấy từ bộ soạn sẵn: mô hình trên máy viết tiếng Nhật chưa đủ tin để đem dạy."""
-        left = bank.unused([str(t) for t in self._inputs.get("used_titles") or []])
+        left = bank.unused(
+            [str(t) for t in self._inputs.get("used_titles") or []], self._inputs.get("own_lessons")
+        )
         if not left:
             raise AgentError(
                 ErrorCode.INVALID_INPUT,
@@ -167,7 +194,7 @@ class StrategistAgent:
         self, request: str, channel: dict[str, Any], jobs: dict[int, ideas.Job], used: list[str]
     ) -> dict[int, dict[str, Any]]:
         """Một nhóm ý; ý nào không đạt thì viết lại riêng ý đó, vẫn đúng định dạng đã giao."""
-        known = " ".join([request, *(str(v) for v in channel.values())])
+        known = " ".join([request, self._sources, *(str(v) for v in channel.values())])
         good: dict[int, dict[str, Any]] = {}
         for _ in range(_TRIES):
             left = [n for n in jobs if n not in good]
@@ -175,18 +202,47 @@ class StrategistAgent:
                 break
             taken = [*used, *(g["title"] for g in good.values())]
             answers = await self._write(request, channel, [jobs[n] for n in left], taken)
+            lines = ideas.facts(self._sources)
             for n, raw in zip(left, answers, strict=False):
                 rule = jobs[n].format["write"]
+                if lines and isinstance(raw, dict):
+                    raw = ideas.ground(raw, lines, rule.get("roles"))  # noqa: PLW2901
                 item = ideas.tidy(
                     raw,
                     known,
                     str(channel.get("avoid") or ""),
                     [*used, *(g["title"] for g in good.values())],
                     len(rule["points"]) if rule["strict"] else 2,
+                    rule.get("punch") or "",
                 )
                 if item is not None:
                     good[n] = {**item, "category": jobs[n].pillar}
+        for item in good.values():
+            item["pictures"] = await self._pictures(item)
         return dict(sorted(good.items()))
+
+    async def _pictures(self, item: dict[str, Any]) -> list[str]:
+        count = len(item["points"]) + 1
+        for _ in range(2):
+            out = await self._ctx.call(
+                "text.generate@1",
+                {
+                    "prompt": ideas.picture_prompt(item),
+                    "json_schema": ideas.picture_schema(count),
+                    "max_tokens": 220,
+                    "temperature": 0.3,
+                    "task_class": "campaign_ideas",
+                },
+            )
+            try:
+                found = ideas.pictures(json.loads(out["text"])["pictures"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if sum(bool(x) for x in found) >= count - 1:
+                # cảnh thiếu tranh mượn cảnh trước nó, không rơi về một tranh không liên quan
+                return [x or next(y for y in [*found[n::-1], *found] if y)
+                        for n, x in enumerate(found)]  # fmt: skip
+        return []
 
     async def _write(
         self, request: str, brand: dict[str, Any], jobs: list[ideas.Job], used: list[str]
@@ -195,10 +251,10 @@ class StrategistAgent:
         out = await self._ctx.call(
             "text.assist@1" if outside else "text.generate@1",
             {
-                "prompt": ideas.prompt(request, brand, jobs, used),
-                "json_schema": ideas.schema(len(jobs)),
-                "max_tokens": 400 * len(jobs),
-                "temperature": 0.7,
+                "prompt": ideas.prompt(request, brand, jobs, used, self._sources),
+                "json_schema": ideas.schema(len(jobs), len(ideas.facts(self._sources))),
+                "max_tokens": 650 * len(jobs),
+                "temperature": 0.4 if self._sources else 0.7,
                 "task_class": "campaign_ideas",
             },
         )
@@ -246,6 +302,18 @@ def brief(channel: dict[str, Any], ask: Ask, items: list[dict[str, Any]]) -> dic
     return {k: " ".join(str(v).split()) for k, v in found.items() if v}
 
 
+def _claims(item: dict[str, Any]) -> list[str]:
+    """Từng ý, kèm dòng tư liệu nó dựa vào để người duyệt so ngay tại chỗ."""
+    out = []
+    proof = item.get("proof") or []
+    for n, point in enumerate(item["points"]):
+        out.append(f"   • {point}")
+        if n < len(proof) and proof[n].strip(" .") != point.strip(" ."):
+            lead = "" if proof[n] == ideas.UNPROVEN else "tư liệu: "
+            out.append(f"     ↳ {lead}{proof[n]}")
+    return [*out, *(f"   • {p}" for p in item.get("also", []))]
+
+
 def summary(plan: dict[str, Any]) -> str:
     """Thứ người duyệt đọc: đủ để quyết định mà không cần mở tệp nào."""
     lines = [f"{len(plan['items'])} video", *(f"{k}: {v}" for k, v in plan["brief"].items())]
@@ -257,8 +325,9 @@ def summary(plan: dict[str, Any]) -> str:
             "",
             f"{i}. {item['title']} ({when:%H:%M %d/%m})",
             f"   Định dạng: {' · '.join(x for x in about if x)}",
+            *([f"   Chữ mở màn: {item['punch']}"] if item.get("punch") else []),
             f"   {item['hook']}",
-            *(f"   • {p}" for p in [*item["points"], *item.get("also", [])]),
+            *_claims(item),
             f"   {item['cta']}",
         ]
     return "\n".join(lines)

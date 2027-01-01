@@ -17,12 +17,13 @@ function composer(canUseGpt) {
   const text = h("textarea", { rows: "3", maxlength: "2000", placeholder: "Bạn muốn làm gì? Nói chủ đề, số lượng, nền tảng, ngày bắt đầu…", "aria-label": "Yêu cầu cho AI Manager" });
   const gpt = h("input", { type: "checkbox", id: "manager-gpt" });
   const send = h("button", { class: "btn primary" }, "Giao việc");
+  const sources = h("textarea", { rows: "5", maxlength: "40000", placeholder: "Mỗi dòng một dữ kiện. Với video đánh giá, ghi rõ: Được: … / Chưa được: … / Hợp với: …", "aria-label": "Tư liệu để AI dựa vào" });
   const go = async () => {
     if (!text.value.trim()) { text.focus(); return; }
     send.disabled = true;
     try {
-      await postJson("/v1/manager", { request: text.value.trim(), engine: gpt.checked ? "chatgpt" : "", photos: pickedMedia() });
-      text.value = ""; setPickedMedia([]); refresh();
+      await postJson("/v1/manager", { request: text.value.trim(), engine: gpt.checked ? "chatgpt" : "", photos: pickedMedia(), sources: sources.value.trim() });
+      text.value = ""; sources.value = ""; setPickedMedia([]); refresh();
     } catch (e) { toast(e.message, "err"); }
     send.disabled = false;
   };
@@ -31,6 +32,7 @@ function composer(canUseGpt) {
   box = h("div", { class: "panel" }, text,
     h("div", { class: "row wrap", style: "margin:8px 0" }, send, ...EXAMPLES.map((x) => h("button", { class: "btn", onclick: () => { text.value = x; text.focus(); } }, x))),
     canUseGpt ? h("label", { class: "row", for: "manager-gpt" }, gpt, h("span", {}, "Viết ý bằng ChatGPT (hay hơn, nhưng nội dung được gửi tới OpenAI)")) : "",
+    h("details", {}, h("summary", {}, "Tư liệu để AI dựa vào (nên có, để không viết sai kiến thức)"), sources),
     h("details", {}, h("summary", {}, "Dùng ảnh của tôi trong video (tùy chọn)"), mediaPicker()));
   return box;
 }
@@ -52,24 +54,46 @@ function review(wanted, act) {
     h("div", { onchange: () => { send.disabled = !boxes.every((b) => b.checked); } }, ...boxes.map((b, i) => h("label", { class: "row" }, b, h("span", {}, wanted[i])))), send);
 }
 
+// Sửa ngay trên màn: chỉ cảnh đã đổi phải dựng lại.
+let editing = "";
+function editor(c) {
+  const b = c.body, box = (label, value, max, rows = "1") => { const el = h(rows === "1" ? "input" : "textarea", { rows, maxlength: max, "aria-label": label }); el.value = value ?? ""; return [el, h("div", { class: "field" }, h("label", {}, label), el)]; };
+  const [title, titleRow] = box("Tiêu đề", c.title, "120"), [punch, punchRow] = box("Chữ lớn mở màn", b.punch, "40"), [hook, hookRow] = box("Câu mở màn", b.hook, "300", "2"), [cta, ctaRow] = box("Lời kêu gọi", b.cta, "300");
+  const ids = ["hook", "p1", "p2", "p3"], redo = {};
+  const redraw = (id) => { redo[id] = h("input", { type: "checkbox", value: id }); return h("label", { class: "row" }, redo[id], h("span", {}, "Vẽ tranh khác cho cảnh này")); };
+  const rows = b.points.map((p, i) => { const [key, keyRow] = box(`Chữ lớn ý ${i + 1}`, b.keys?.[i], "40"), [say, sayRow] = box(`Lời đọc ý ${i + 1}`, p, "300", "2"); return { key, say, el: h("fieldset", {}, h("legend", {}, `Ý ${i + 1}`), keyRow, sayRow, redraw(ids[i + 1])) }; });
+  const send = async () => {
+    const body = { title: title.value.trim(), hook: hook.value.trim(), cta: cta.value.trim(), points: rows.map((r) => r.say.value.trim()), keys: rows.map((r) => r.key.value.trim() || r.say.value.trim().split(" ").slice(0, 4).join(" ").slice(0, 40)), redraw: ids.filter((id) => redo[id]?.checked) };
+    if (punch.value.trim()) body.punch = punch.value.trim();
+    try { await postJson(`/v1/contents/${c.content_id}/edit`, body); editing = ""; toast("Đã lưu. Chỉ dựng lại cảnh đã đổi"); refresh(); } catch (e) { toast(e.message, "err"); }
+  };
+  return h("div", { class: "panel" }, h("h3", {}, `Sửa: ${c.title}`), titleRow, punchRow, hookRow, redraw("hook"), ...rows.map((r) => r.el), ctaRow,
+    h("div", { class: "row" }, h("button", { class: "btn primary", onclick: send }, "Lưu và dựng lại"), h("button", { class: "btn", onclick: () => { editing = ""; refresh(); } }, "Thôi")));
+}
+
+function captionBox(v) {
+  const text = h("textarea", { rows: "6", maxlength: "5000", "aria-label": `Chú thích ${NAMES[v.platform]}` }); text.value = v.caption;
+  const keep = async () => { try { await api(`/v1/variants/${v.variant_id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: v.title, caption: text.value.trim() }) }); toast("Đã lưu chú thích"); } catch (e) { toast(e.message, "err"); } };
+  const copy = async () => { try { await navigator.clipboard.writeText(`${v.title}\n\n${text.value}`); toast(`Đã chép chú thích ${NAMES[v.platform]}`); } catch { toast("Trình duyệt không cho chép", "err"); } };
+  return h("details", {}, h("summary", {}, `${NAMES[v.platform]} · ${v.aspect}`), text, h("div", { class: "row" }, h("button", { class: "btn", onclick: copy }, "Chép"), h("button", { class: "btn", onclick: keep }, "Lưu")));
+}
+
 function contentRow(c) {
   const wanted = c.body.checks ?? [];
   const act = (action, checked = []) => async () => {
     try { await postJson(`/v1/contents/${c.content_id}/decide`, { action, checked }); refresh(); } catch (e) { toast(e.message, "err"); }
-  };
-  const copy = (v) => async () => {
-    try { await navigator.clipboard.writeText(`${v.title}\n\n${v.caption}`); toast(`Đã chép chú thích ${NAMES[v.platform]}`); } catch { toast("Trình duyệt không cho chép", "err"); }
   };
   const button = (label, action, cls = "btn") => h("button", { class: cls, onclick: act(action) }, label);
   return h("tr", {},
     h("td", {}, h("details", {}, h("summary", {}, c.title), h("p", { class: "hint" }, [formats[c.body.format], c.body.category].filter(Boolean).join(" · ")), h("p", {}, c.body.hook), h("ul", {}, ...(c.body.points ?? []).map((p) => h("li", {}, p))), h("p", {}, c.body.cta))),
     h("td", {}, when(c.planned_at)),
     h("td", {}, pill(...(STATE[c.state] ?? [c.state, "info"])), c.error ? h("div", { class: "hint" }, c.error) : ""),
-    h("td", {}, h("div", { class: "row wrap" }, ...c.variants.map((v) => h("button", { class: "btn", title: v.caption, onclick: copy(v) }, `Chép chú thích ${NAMES[v.platform]}`)))),
+    h("td", {}, ...c.variants.map(captionBox)),
     h("td", {}, h("div", { class: "row wrap" },
       c.pid && ["READY", "APPROVED"].includes(c.state) ? h("a", { class: "btn", href: `#projects/${c.pid}` }, "Xem video") : "",
       c.state === "READY" ? (wanted.length ? review(wanted, act) : button("Duyệt", "approve", "btn primary")) : "",
       ["READY", "APPROVED", "NEEDS_ATTENTION", "CANCELLED"].includes(c.state) ? button("Dựng lại", "retry") : "",
+      !c.body.lesson && !["PRODUCING", "PUBLISHED"].includes(c.state) ? h("button", { class: "btn", onclick: () => { editing = c.content_id; refresh(); scrollTo(0, 0); } }, "Sửa") : "",
       ["PLANNED", "READY", "NEEDS_ATTENTION"].includes(c.state) ? button("Bỏ", "drop", "btn danger") : "")));
 }
 
@@ -96,6 +120,7 @@ export async function render(root, ctx) {
   const bare = brand && !(brand.profile.niche && brand.profile.audience);
   root.replaceChildren(...intro("AI Manager", `Giao việc bằng lời cho kênh ${brand?.name ?? ""}. AI viết kế hoạch, bạn duyệt, rồi PAOS dựng từng video. Chưa tự đăng lên mạng xã hội.`),
     asks ?? "",
+    editing && contents.some((c) => c.content_id === editing) ? editor(contents.find((c) => c.content_id === editing)) : "",
     composer(Boolean(gpt.signed_in && brand?.cloud_ai)),
     bare ? h("div", { class: "note" }, "Kênh này chưa có lĩnh vực hoặc khán giả, nên AI Manager chưa nhận việc. Điền ở màn ", h("a", { href: "#channels" }, "Kênh của tôi"), ".") : "",
     messages.length ? h("div", { class: "panel" }, h("h3", {}, "Trao đổi gần đây"), ...messages.slice(0, 5).map(reply)) : "",
@@ -110,4 +135,5 @@ export async function changed() {
   drawn = now;
   return differs;
 }
+export const isPaused = () => Boolean(editing); // đang sửa thì không vẽ lại
 export const refreshMs = 5000;

@@ -16,6 +16,7 @@ Mục lục. Nội dung đầy đủ và lý do nằm trong [ADR log](15-adr-log
 | Tự bật bằng khóa Run; token trong Credential Manager | 0066 |
 | Tách dữ liệu theo thương hiệu: phạm vi bắt buộc, truy vấn, trigger | 0067 |
 | AI Manager: mã quyết định, mô hình chỉ viết, người duyệt | 0068 |
+| Một bộ dựng cho mọi định dạng, dựng theo từng cảnh, hình thức của kênh | 0071 |
 | Kênh, định dạng, khuôn hình, bộ dựng tách rời; định dạng thử nghiệm không tự lan | 0070 |
 | Mô hình ngôn ngữ không chạy trên GPU bằng Vulkan | 0058 |
 | Hoạt hình, quảng cáo, đọc truyện dựng trên máy | 0042, 0050, 0053 |

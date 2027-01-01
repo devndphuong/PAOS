@@ -21,10 +21,12 @@ from typing import Any, ClassVar
 import aiosqlite
 
 from agents.strategist import library
+from agents.strategist.ideas import headline
 from agents.strategist.understand import understand
 from apps.paosd import config
 from apps.paosd.launcher import JobLauncher
-from apps.paosd.production import aspect_for, storyboard, variant
+from apps.paosd.lesson_routes import LessonBook
+from apps.paosd.production import aspects_for, variant
 from apps.paosd.records import CAMPAIGNS, CONTENTS, MESSAGES, PROJECTS, VARIANTS, Records
 from apps.paosd.tenancy import Directory
 from kernel import clock, scope
@@ -57,14 +59,14 @@ _HELP = (
     "“Làm 5 video TikTok về cà phê phin, từ ngày mai lúc 9 giờ”), và báo cáo (ví dụ “tình hình "
     "tới đâu rồi”)."
 )
-_BODY = ("hook", "points", "cta", "tags", "lesson", "format", "engine", "template", "steps",
-         "category", "checks")  # fmt: skip
+_BODY = ("punch", "hook", "points", "keys", "pictures", "proof", "cta", "tags", "lesson",
+         "format", "engine", "kinds", "labels", "category", "checks")  # fmt: skip
 _log = logging.getLogger("paosd.manager")
 
 
 def _engine(item: dict[str, Any]) -> str:
-    """Bộ dựng của một nội dung; nội dung có từ trước ADR-0070 chưa ghi mục này."""
-    return str(item.get("engine") or ("lesson" if item.get("lesson") else "studio"))
+    """Bộ dựng của một nội dung. Nội dung làm trước ADR-0071 dựng lại bằng bộ dựng mới."""
+    return "lesson" if item.get("lesson") else "present"
 
 
 class AiManager:
@@ -74,11 +76,13 @@ class AiManager:
         processes: ProcessManager,
         launcher: JobLauncher,
         directory: Directory,
+        lessons: LessonBook | None = None,
     ) -> None:
         self._store = store
         self._processes = processes
         self._launcher = launcher
         self._directory = directory
+        self._lessons = lessons
         self._records = Records(store)
         # Event và nhịp nền có thể tới cùng lúc; hai lượt xen nhau sẽ dựng một video hai lần.
         self._lock = asyncio.Lock()
@@ -86,7 +90,12 @@ class AiManager:
     # --- Nhận lời ----------------------------------------------------------
 
     async def ask(
-        self, request: str, *, engine: str = "", photos: list[str] | None = None
+        self,
+        request: str,
+        *,
+        engine: str = "",
+        photos: list[str] | None = None,
+        sources: str = "",
     ) -> dict[str, Any]:
         now = clock.now().astimezone(config.zone())
         channel = await self._directory.profile()
@@ -97,6 +106,14 @@ class AiManager:
             reply = await self.report()
         elif action == "unclear":
             reply = wanted.refusal or _HELP
+        elif (name := library.lacks_sources(wanted.formats)) and not (
+            sources.strip() or channel.get("facts")
+        ):
+            action = "unclear"
+            reply = (
+                f"Định dạng “{name}” cần dữ kiện thật, tôi không tự bịa. Hãy dán tư liệu vào ô "
+                "“Tư liệu để AI dựa vào” rồi giao lại."
+            )
         elif stop := await self._wrong_channel(request, channel):
             action, reply = "unclear", stop
         else:
@@ -114,6 +131,8 @@ class AiManager:
                     "used_formats": [c["body"].get("format") or "" for c in used[-60:]],
                     "now": now.isoformat(),
                     "engine": engine,
+                    "sources": sources,
+                    "own_lessons": self._lessons.own() if self._lessons else [],
                     "media": photos or [],
                     "photos": photos or [],
                 },
@@ -200,15 +219,14 @@ class AiManager:
         for n, item in enumerate(plan["items"], 1):
             body = {k: item[k] for k in _BODY if k in item}
             shapes = library.engines()[_engine(item)]["aspects"]
-            wanted = aspect_for(plan["platforms"])
-            aspect = wanted if wanted in shapes else shapes[0]
+            aspects = aspects_for(plan["platforms"], shapes)
             content = await self._records.ensure(
                 CONTENTS,
                 f"cont_{tail}_{n:02d}",
                 campaign_id=campaign["campaign_id"],
                 title=item["title"],
                 brief=item["hook"],
-                body={**body, "photos": plan.get("photos") or [], "aspect": aspect, "seed": n},
+                body={**body, "photos": plan.get("photos") or [], "aspects": aspects, "seed": n},
                 planned_at=datetime.fromisoformat(item["planned_at"]).isoformat(),
             )
             for platform in plan["platforms"]:
@@ -216,7 +234,7 @@ class AiManager:
                     VARIANTS,
                     f"var_{tail}_{n:02d}_{platform}",
                     content_id=content["content_id"],
-                    **variant(platform, item, aspect),
+                    **variant(platform, item, aspects),
                 )
 
     async def _approved_plan(self, process_id: str) -> dict[str, Any] | None:
@@ -278,19 +296,24 @@ class AiManager:
     async def _lesson(self, content: dict[str, Any]) -> dict[str, Any]:
         return {"lesson": content["body"]["lesson"]}
 
-    async def _studio(self, content: dict[str, Any]) -> dict[str, Any]:
-        body = content["body"]
-        brand = str((await self._directory.profile())["name"])
-        board = storyboard(
-            {**body, "title": content["title"]},
-            "" if scope.brand_id() == scope.DEFAULT_BRAND else brand,
-            body.get("aspect") or "9:16",
-            int(body.get("seed") or 1),
-        )
-        return {"text": content["title"], "storyboard": board}
+    async def _present(self, content: dict[str, Any]) -> dict[str, Any]:
+        body, count = content["body"], len(content["body"]["points"])
+        item = {
+            "title": content["title"], "punch": body.get("punch") or headline(content["title"], 32),
+            "keys": body.get("keys") or [headline(p, 30) for p in body["points"]],
+            "kinds": (body.get("kinds") or ["step"] * count)[:count],
+            "tags": (body.get("labels") or [f"Ý {n}" for n in range(1, count + 1)])[:count],
+            **{k: body.get(k) for k in ("hook", "points", "cta", "pictures", "redo", "seed")},
+        }  # fmt: skip
+        return {
+            "item": item,
+            "look": library.look(await self._directory.profile()),
+            "aspects": body.get("aspects") or [body.get("aspect") or "9:16"],
+            "media": body.get("photos") or [],
+        }
 
     # Mỗi bộ dựng tự động một cách viết đơn đặt hàng; `test_library` giữ hai bên khớp nhau.
-    _SPECS: ClassVar = {"lesson": _lesson, "studio": _studio}
+    _SPECS: ClassVar = {"lesson": _lesson, "present": _present}
 
     async def _settle(self, content: dict[str, Any]) -> None:
         """Đối chiếu một nội dung đang dựng với việc thật của nó."""
@@ -401,6 +424,44 @@ class AiManager:
             await self._next()
             changed = await self._records.get(CONTENTS, content_id)
         return changed
+
+    async def edit(self, content_id: str, values: dict[str, Any]) -> dict[str, Any]:
+        """Sửa lời, chữ lớn, tranh. Video cũ không còn khớp nên quay về chờ dựng; lúc dựng chỉ cảnh
+        đã đổi phải vẽ lại. `redraw`: mã các cảnh cần vẽ tranh khác."""
+        async with self._lock:
+            content = await self._records.get(CONTENTS, content_id)
+            if content["state"] in ("PRODUCING", "PUBLISHED"):
+                now = _STATE_NAMES[content["state"]]
+                raise ValueError(f"Nội dung này {now} nên chưa sửa được")
+            body = dict(content["body"])
+            if body.get("lesson"):
+                raise ValueError("Bài học sửa ở màn “Bài học”, để câu Nhật luôn được kiểm")
+            title = str(values.pop("title", "") or content["title"])
+            redraw = values.pop("redraw", None) or []
+            body |= values
+            size = len(body["points"])
+            if "points" in values and "keys" not in values:
+                body["keys"] = [headline(p, 30) for p in body["points"]]
+            if len(body.get("keys") or body["points"]) != size:
+                raise ValueError("Mỗi ý cần đúng một chữ lớn đi kèm")
+            body["redo"] = {
+                **(body.get("redo") or {}),
+                **{p: int((body.get("redo") or {}).get(p) or 0) + 1 for p in redraw},
+            }
+            fresh = {"title": title, "brief": body["hook"], "body": body, "attempts": 0}
+            await self._records.change(
+                CONTENTS, content_id, **fresh, state="PLANNED", error=None, process_id=None
+            )
+            for made in await self._records.find(VARIANTS, content_id=content_id):
+                again = variant(made["platform"], {**body, "title": title}, body["aspects"])
+                del again["platform"]
+                await self._records.change(VARIANTS, made["variant_id"], **again)
+            await self._next()
+            return await self._records.get(CONTENTS, content_id)
+
+    async def caption(self, variant_id: str, title: str, text: str) -> dict[str, Any]:
+        """Chú thích của một nền tảng; không đụng tới video."""
+        return await self._records.change(VARIANTS, variant_id, title=title, caption=text)
 
     async def set_campaign(self, campaign_id: str, state: str) -> dict[str, Any]:
         async with self._lock:

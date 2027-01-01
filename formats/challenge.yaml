@@ -6,18 +6,22 @@ audience: Người cần động lực
 categories: ["thói quen", "cộng đồng"]
 suits: [engage]
 structure: ["Rủ tham gia", "Luật chơi", "Việc cần làm hôm nay", "Mời báo kết quả"]
-visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
-audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+visual: Người dẫn và bảng màu của kênh, mỗi ý một tranh, chữ lớn
+audio: Giọng đọc và nhạc của kênh
 subtitles: Phụ đề theo từng từ
 seconds: [25, 60]
 assets: []
 platforms: [tiktok, facebook, youtube]
-production: [{engine: studio, template: promo}]
+production:
+  - engine: present
+    scenes: ["step", "true", "step"]
+    tags: ["LUẬT CHƠI", "HÔM NAY LÀM", "THEO DÕI"]
 general: true
 checks:
   - "Thử thách an toàn cho người xem"
 write:
-  steps: false
   strict: true
   angles: ["một thử thách nhỏ làm trong tuần"]
   points: ["luật chơi", "việc cần làm hôm nay", "cách tự theo dõi kết quả"]
+  # chữ mở màn dùng khi mô hình viết không đạt
+  punch: "Dám thử không?"

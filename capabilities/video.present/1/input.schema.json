@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "paos://capabilities/video.present/1/input.schema.json",
+  "title": "video.present@1 input",
+  "description": "ADR-0071 — một nội dung chia thành cảnh, dựng bằng hình thức của kênh.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scenes",
+    "voices",
+    "look",
+    "aspects"
+  ],
+  "properties": {
+    "scenes": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "key",
+          "tag"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "voices": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "path",
+          "text"
+        ]
+      }
+    },
+    "pictures": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "look": {
+      "type": "object",
+      "required": [
+        "palette",
+        "seed"
+      ],
+      "properties": {
+        "palette": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "music": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer"
+        }
+      }
+    },
+    "aspects": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "9:16",
+          "16:9"
+        ]
+      }
+    }
+  }
+}

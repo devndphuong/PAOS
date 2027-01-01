@@ -251,5 +251,180 @@
   swap: {title: "ĐỔI ĐÚNG 1 TỪ", say: "Thích trái cây? Đổi đúng một từ.", ja: "りんごが好きです。", vi: "Tôi thích táo"}
   turn: {say: "Đến lượt bạn. Nói bạn thích bánh ngọt!", task: "Nói bạn thích bánh ngọt", done: "Hết sợ nói hớ", ja: "ケーキが好きです。", vi: "Tôi thích bánh ngọt", blank: "Tôi thích …"}
   things: [noodles, apple, cake]
-  next: {title: [VÀO QUÁN NHẬT, "GỌI MÓN SAO CHO ĐÚNG?"], say: "Vào quán Nhật, gọi món sao cho đúng? Xem tập gọi món nhé!"}
+  next: {title: [LỠ MẤT VÍ…, "BÁO SAO CHO ĐÚNG?"], say: "Lỡ mất ví ở Nhật, báo sao cho đúng? Tập sau nhé!"}
+  tags: [hoctiengnhat, tiengnhatgiaotiep, nhat1cau, monngon, nhatban]
+
+- id: mat-do
+  title: "Báo mất đồ ở Nhật"
+  cast: {you: glasses_man, other: office_woman}
+  handed: false
+  places:
+    other: japanese train station information desk, bright light
+    you: japanese train station hall, signs, bright light
+  hook: ["LỠ MẤT VÍ", "ĐỪNG NÓI CÂU NÀY!"]
+  ask: {ja: "どうしましたか？", vi: "Anh cần gì ạ?"}
+  wrong: {ja: "財布をください！", vi: "Cho tôi cái ví!"}
+  huh: {ja: "えっ…！？", vi: "Hả… gì cơ!?"}
+  verdict: "NHƯ ĐI CƯỚP!"
+  why: "Bạn bị mất ví. Bạn lại đòi: đưa tôi cái ví!"
+  fix:
+    title: ["MẤT ĐỒ", "nói thế này"]
+    say: Mất đồ thì nói thế này.
+    parts: [{ja: "財布", vi: "đồ bị mất", slot: true}, {ja: "を", vi: "nối"}, {ja: "なくしました", vi: "tôi làm mất"}]
+  right: {ja: "財布をなくしました。", vi: "Tôi làm mất ví rồi ạ"}
+  reply: {ja: "一緒に探しましょう。", vi: "Mình cùng tìm nhé!"}
+  swap: {title: "ĐỔI ĐÚNG 1 TỪ", say: "Mất chìa khóa? Đổi đúng một từ.", ja: "鍵をなくしました。", vi: "Tôi làm mất chìa khóa rồi ạ"}
+  turn: {say: "Đến lượt bạn. Bạn mất điện thoại!", task: "Báo mất điện thoại", done: "Bình tĩnh báo được rồi", ja: "スマホをなくしました。", vi: "Tôi làm mất điện thoại rồi ạ", blank: "Tôi làm mất … rồi ạ"}
+  things: [wallet, key, phone]
+  next: {title: ["MUỐN CHỤP ẢNH", "XIN PHÉP SAO ĐÂY?"], say: "Muốn chụp ảnh, xin phép sao cho đúng? Tập sau nhé!"}
+  tags: [hoctiengnhat, tiengnhatgiaotiep, nhat1cau, matdo, nhatban]
+
+- id: xin-phep
+  title: "Xin phép chụp ảnh ở Nhật"
+  cast: {you: bright_woman, other: kind_woman}
+  handed: false
+  places:
+    other: traditional japanese garden gate, maple trees, sunny
+    you: traditional japanese garden path, maple trees, sunny
+  hook: ["MUỐN CHỤP ẢNH", "ĐỪNG NÓI THẾ!"]
+  ask: {ja: "何でしょうか？", vi: "Có việc gì vậy ạ?"}
+  wrong: {ja: "写真です！", vi: "Đây là ảnh!"}
+  huh: {ja: "え、どれ？", vi: "Ơ, cái nào?"}
+  verdict: "ẢNH NÀO CƠ?"
+  why: "Bạn muốn xin chụp ảnh. Bạn lại nói: đây là bức ảnh!"
+  fix:
+    title: ["XIN PHÉP", "dễ thế này"]
+    say: Muốn xin phép, dễ thế này thôi.
+    parts: [{ja: "写真を撮って", vi: "việc muốn làm", slot: true}, {ja: "も", vi: "thì"}, {ja: "いいですか", vi: "có được không"}]
+  right: {ja: "写真を撮ってもいいですか。", vi: "Tôi chụp ảnh được không ạ?"}
+  reply: {ja: "はい、どうぞ。", vi: "Vâng, xin mời ạ!"}
+  swap: {title: "ĐỔI ĐÚNG 1 TỪ", say: "Muốn vào trong? Đổi phần đầu câu.", ja: "中に入ってもいいですか。", vi: "Tôi vào trong được không ạ?"}
+  turn: {say: "Đến lượt bạn. Xin ngồi ở đây!", task: "Xin ngồi ở đây", done: "Lịch sự quá chừng", ja: "ここに座ってもいいですか。", vi: "Tôi ngồi đây được không ạ?", blank: "Tôi … được không ạ?"}
+  things: [camera, door, chair]
+  next: {title: ["VÀO CỬA HÀNG", "HỎI CÓ BÁN KHÔNG?"], say: "Vào cửa hàng, hỏi có bán món này không? Tập sau nhé!"}
+  tags: [hoctiengnhat, tiengnhatgiaotiep, nhat1cau, xinphep, nhatban]
+
+- id: tim-do
+  title: "Hỏi cửa hàng có bán không"
+  cast: {you: office_man, other: office_woman}
+  handed: false
+  places:
+    other: japanese general store counter, colorful goods, bright light
+    you: japanese general store aisle, colorful goods, bright light
+  hook: ["ĐI TÌM MUA Ô", "ĐỪNG NÓI CÂU NÀY!"]
+  ask: {ja: "何かお探しですか？", vi: "Anh tìm gì ạ?"}
+  wrong: {ja: "傘があります！", vi: "Tôi có ô!"}
+  huh: {ja: "あ…はい。", vi: "À… vâng ạ."}
+  verdict: "KHOE Ô À?"
+  why: "Cô ấy hỏi bạn tìm gì. Bạn lại khoe: tôi có ô!"
+  fix:
+    title: ["HỎI CÓ BÁN KHÔNG", "nói thế này"]
+    say: Muốn hỏi có bán không, nói thế này.
+    parts: [{ja: "傘", vi: "món cần tìm", slot: true}, {ja: "は", vi: "thì"}, {ja: "ありますか", vi: "có không"}]
+  right: {ja: "傘はありますか。", vi: "Ở đây có ô không ạ?"}
+  reply: {ja: "はい、こちらです。", vi: "Có ạ, bên này ạ!"}
+  swap: {title: "ĐỔI ĐÚNG 1 TỪ", say: "Tìm cái mũ? Đổi đúng một từ.", ja: "帽子はありますか。", vi: "Ở đây có mũ không ạ?"}
+  turn: {say: "Đến lượt bạn. Hỏi mua thuốc!", task: "Hỏi mua thuốc", done: "Tìm gì cũng ra", ja: "薬はありますか。", vi: "Ở đây có thuốc không ạ?", blank: "Ở đây có … không ạ?"}
+  things: [umbrella, hat, medicine]
+  next: {title: ["BỊ ĐAU ĐẦU", "NÓI SAO CHO ĐÚNG?"], say: "Bị đau đầu ở Nhật, nói sao cho đúng? Tập sau nhé!"}
+  tags: [hoctiengnhat, tiengnhatgiaotiep, nhat1cau, muasam, nhatban]
+
+- id: dau-dau
+  title: "Nói mình bị đau ở đâu"
+  cast: {you: blond_man, other: kind_woman}
+  handed: false
+  places:
+    other: japanese pharmacy counter, shelves, clean bright light
+    you: japanese clinic waiting room, chairs, clean bright light
+  hook: ["BỊ ĐAU ĐẦU", "ĐỪNG NÓI THẾ!"]
+  ask: {ja: "どうしましたか？", vi: "Bạn bị sao vậy?"}
+  wrong: {ja: "頭がいいです！", vi: "Tôi thông minh lắm!"}
+  huh: {ja: "へえ…。", vi: "Ồ… vậy à."}
+  verdict: "TỰ KHEN MÌNH!"
+  why: "Bạn đang đau đầu. Bạn lại khoe: tôi thông minh lắm!"
+  fix:
+    title: ["ĐAU Ở ĐÂU", "nói thế này"]
+    say: Đau ở đâu, nói thế này.
+    parts: [{ja: "頭", vi: "chỗ đau", slot: true}, {ja: "が", vi: "nối"}, {ja: "痛いです", vi: "bị đau"}]
+  right: {ja: "頭が痛いです。", vi: "Tôi bị đau đầu"}
+  reply: {ja: "お大事に。", vi: "Mau khỏe nhé!"}
+  swap: {title: "ĐỔI ĐÚNG 1 TỪ", say: "Ăn quá no? Đổi đúng một từ.", ja: "お腹が痛いです。", vi: "Tôi bị đau bụng"}
+  turn: {say: "Đến lượt bạn. Ăn ngọt nhiều, đau răng!", task: "Nói bạn bị đau răng", done: "Bác sĩ hiểu ngay", ja: "歯が痛いです。", vi: "Tôi bị đau răng", blank: "Tôi bị đau …"}
+  things: [medicine, noodles, cake]
+  next: {title: ["RA GA TÀU", "NÓI MUỐN ĐI ĐÂU?"], say: "Ra ga tàu, nói muốn đi đâu sao cho đúng? Tập sau nhé!"}
+  tags: [hoctiengnhat, tiengnhatgiaotiep, nhat1cau, suckhoe, nhatban]
+
+- id: muon-di
+  title: "Nói nơi mình muốn đến"
+  cast: {you: bright_woman, other: grandfather}
+  handed: false
+  places:
+    other: japanese train station ticket gate, signs, bright light
+    you: japanese train platform, clear sky
+  hook: ["RA GA TÀU NHẬT", "ĐỪNG NÓI THẾ!"]
+  ask: {ja: "どこに行きますか？", vi: "Cháu đi đâu thế?"}
+  wrong: {ja: "東京が来ます！", vi: "Tokyo đang tới!"}
+  huh: {ja: "えっ、東京が？", vi: "Hả, Tokyo á?"}
+  verdict: "ĐI NGƯỢC RỒI!"
+  why: "Bác hỏi bạn đi đâu. Bạn lại báo: Tokyo đang tới!"
+  fix:
+    title: ["MUỐN ĐI ĐÂU", "dễ thế này"]
+    say: Muốn đi đâu, nói dễ thế này thôi.
+    parts: [{ja: "東京", vi: "nơi muốn đến", slot: true}, {ja: "に", vi: "đến"}, {ja: "行きたいです", vi: "cháu muốn đi"}]
+  right: {ja: "東京に行きたいです。", vi: "Cháu muốn đi Tokyo ạ"}
+  reply: {ja: "あちらの電車です。", vi: "Chuyến tàu đằng kia nhé!"}
+  swap: {title: "ĐỔI ĐÚNG 1 TỪ", say: "Đi Kyoto? Đổi đúng một từ.", ja: "京都に行きたいです。", vi: "Cháu muốn đi Kyoto ạ"}
+  turn: {say: "Đến lượt bạn. Bạn muốn đi Osaka!", task: "Nói bạn muốn đi Osaka", done: "Không lo lạc đường", ja: "大阪に行きたいです。", vi: "Cháu muốn đi Osaka ạ", blank: "Cháu muốn đi … ạ"}
+  things: [train, bus, plane]
+  next: {title: ["LỠ ĐẾN MUỘN", "XIN LỖI SAO ĐÂY?"], say: "Lỡ đến muộn, xin lỗi sao cho đúng? Tập sau nhé!"}
+  tags: [hoctiengnhat, tiengnhatgiaotiep, nhat1cau, dulichnhat, nhatban]
+
+- id: xin-loi
+  title: "Xin lỗi khi đến muộn"
+  cast: {you: office_man, other: kind_woman}
+  handed: false
+  places:
+    other: japanese office meeting room, big window, morning light
+    you: japanese office corridor, morning light
+  hook: ["LỠ ĐẾN MUỘN", "ĐỪNG ĐÁP THẾ!"]
+  ask: {ja: "遅いですね。", vi: "Anh tới muộn nhỉ."}
+  wrong: {ja: "はい、遅いです！", vi: "Vâng, muộn thật!"}
+  huh: {ja: "え…？", vi: "Ơ… vậy thôi á?"}
+  verdict: "ĐỔ THÊM DẦU!"
+  why: "Cô ấy nhắc bạn đến muộn. Bạn lại gật gù: vâng, muộn thật!"
+  fix:
+    title: ["LỠ LÀM SAI", "xin lỗi thế này"]
+    say: Lỡ làm sai, xin lỗi thế này.
+    parts: [{ja: "遅れて", vi: "việc mình lỡ", slot: true}, {ja: "すみません", vi: "tôi xin lỗi"}]
+  right: {ja: "遅れてすみません。", vi: "Xin lỗi, tôi đến muộn"}
+  reply: {ja: "いえ、大丈夫です。", vi: "Không sao đâu ạ."}
+  swap: {title: "ĐỔI ĐÚNG 1 TỪ", say: "Lỡ quên sổ? Đổi đúng một từ.", ja: "忘れてすみません。", vi: "Xin lỗi, tôi quên mất"}
+  turn: {say: "Đến lượt bạn. Xin lỗi vì để người ta chờ!", task: "Xin lỗi vì để chờ", done: "Ai cũng bỏ qua", ja: "待たせてすみません。", vi: "Xin lỗi vì để bạn chờ", blank: "Xin lỗi …"}
+  things: [clock, notebook, watch]
+  next: {title: ["KHÔNG ĂN ĐƯỢC CAY", "TỪ CHỐI SAO ĐÂY?"], say: "Không ăn được cay, từ chối sao cho đúng? Tập sau nhé!"}
+  tags: [hoctiengnhat, tiengnhatgiaotiep, nhat1cau, congso, nhatban]
+
+- id: khong-cay
+  title: "Nói mình không ăn được cay"
+  cast: {you: glasses_man, other: bright_woman}
+  handed: false
+  places:
+    other: japanese curry restaurant counter, warm light
+    you: japanese curry restaurant table, warm light
+  hook: ["KHÔNG ĂN ĐƯỢC CAY", "ĐỪNG ĐÁP THẾ!"]
+  ask: {ja: "からいのは大丈夫ですか？", vi: "Anh ăn cay được không?"}
+  wrong: {ja: "はい、大丈夫です！", vi: "Vâng, ăn được ạ!"}
+  huh: {ja: "じゃあ、一番からいので！", vi: "Vậy loại cay nhất nhé!"}
+  verdict: "TỰ RƯỚC CAY!"
+  why: "Bạn định nói thôi, không cần. Câu này lại thành: vâng, ăn được!"
+  fix:
+    title: ["KHÔNG HỢP MÓN GÌ", "nói thế này"]
+    say: Không hợp món gì, nói thế này.
+    parts: [{ja: "からいの", vi: "thứ không hợp", slot: true}, {ja: "は", vi: "thì"}, {ja: "苦手です", vi: "tôi không quen"}]
+  right: {ja: "からいのは苦手です。", vi: "Tôi không ăn cay được"}
+  reply: {ja: "わかりました。", vi: "Tôi hiểu rồi ạ!"}
+  swap: {title: "ĐỔI ĐÚNG 1 TỪ", say: "Không ăn ngọt? Đổi đúng một từ.", ja: "甘いのは苦手です。", vi: "Tôi không ăn ngọt được"}
+  turn: {say: "Đến lượt bạn. Bạn không quen ăn cá!", task: "Nói bạn không quen ăn cá", done: "Hết lo bị ép ăn", ja: "魚は苦手です。", vi: "Tôi không quen ăn cá", blank: "Tôi không quen ăn …"}
+  things: [noodles, cake, fish]
+  next: {title: ["VÀO QUÁN NHẬT", "GỌI MÓN SAO CHO ĐÚNG?"], say: "Vào quán Nhật, gọi món sao cho đúng? Xem tập gọi món nhé!"}
   tags: [hoctiengnhat, tiengnhatgiaotiep, nhat1cau, monngon, nhatban]

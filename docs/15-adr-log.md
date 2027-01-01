@@ -1318,3 +1318,32 @@ Mô hình trên máy viết kiến thức chưa đáng tin, nên bước duyệt
 
 **Đã loại.** Bảng `channels` riêng (trùng `brands`, phải viết lại việc tách dữ liệu); để mô hình chọn định dạng (không giải thích được, khó kiểm);
 lấy video mẹo mẫu làm khuôn chung (một mẫu tốt chưa chứng minh hợp mọi kênh).
+
+---
+
+## ADR-0071 — Một bộ dựng cho mọi định dạng chung, dựng theo từng cảnh, theo hình thức của kênh (2027-01-01)
+
+**Bối cảnh.** ADR-0070 tách định dạng khỏi bộ dựng nhưng chín định dạng vẫn ra cùng một kiểu hình mà chủ sở hữu đã chê: chữ trên nền trơn, có khung trống,
+mở màn yếu. Nhân vật, giọng, màu của kênh chỉ được lưu. Hỏng một cảnh hay sửa một chữ là dựng lại cả video.
+
+**Quyết định.**
+1. **Bộ dựng `present`** (`providers/local_present`): chín cách bày cảnh (`hook`, `step`, `versus`, `false`, `true`, `count`, `reveal`, `story`, `cta`).
+   Định dạng chọn cách bày và nhãn trong tệp của nó; thêm định dạng không phải sửa bộ vẽ. Nền luôn có tranh hoặc tia sáng chuyển động nên không có khung trống.
+   Chữ mở màn, người và tranh có đủ ngay khung đầu, đổi cỡ máy trong 1,5 giây.
+2. **Hình thức thuộc về kênh**: người dẫn, giọng, bảng màu, phong cách tranh, nhạc. Kênh chưa chọn người dẫn thì video không có nhân vật;
+   không bao giờ mượn nhân vật của kênh khác.
+3. **Dựng theo cảnh có nhớ** (`providers/clips.py`): khóa của một đoạn là dữ liệu vẽ ra nó cộng mã nguồn bộ vẽ. Cảnh không đổi thì dùng lại; cảnh bị
+   tự chấm hỏng thì dựng lại đúng cảnh đó một lần. Bài học tiếng Nhật dùng chung cơ chế này.
+4. **Một nội dung, đúng khung của từng nền tảng**: 9:16 và 16:9 bày lại bố cục, không cắt xén. Kèm ảnh bìa và bộ ảnh từng cảnh để đăng dạng ảnh.
+5. **Tư liệu**: ô tư liệu mỗi lần giao việc và tư liệu nền của kênh. Chỉ dặn mô hình là không đủ: chạy thử, tư liệu ghi 1,1 kg mà nó viết "nặng đến nỗi
+   không di chuyển được". Nên mã đối chiếu: mỗi câu dẫn một dòng tư liệu; không khớp từ, sai số, nói ngược hay sai vai (điểm được, chưa được, hợp với ai)
+   thì thay bằng chính dòng đó. Người duyệt thấy dòng gốc dưới từng câu. Đánh giá và phân tích tin bắt buộc có tư liệu.
+6. **Sửa trên màn**: lời, chữ lớn, tranh, chú thích. **Màn Bài học**: sửa bài soạn sẵn cho riêng kênh hoặc soạn mới; bài sai khuôn chỉ là nháp, không bao giờ được chọn.
+7. Nội dung làm trước đó, khi dựng lại, dùng bộ dựng mới. Màn Studio video cũ vẫn còn cho ai muốn tự bày cảnh.
+
+**Giới hạn.** Tranh do Stable Diffusion 1.5 vẽ: kiểu như ảnh chụp đúng đồ vật phổ thông, không phải đúng món hàng của bạn; đánh giá thì nên dùng ảnh thật.
+Câu thay bằng dòng tư liệu thì đúng nhưng khô. Phép đối chiếu dựa vào từ chung nên vẫn có thể lọt câu hiểu sai ý. Người dẫn nửa người.
+Mô hình nhỏ vẫn có thể hiểu sai tư liệu, nên bước duyệt là bắt buộc.
+
+**Đã loại.** Sửa khung trống trong `local_studio` rồi giữ nguyên kiểu hình (vẫn là kiểu bị chê); Remotion (giấy phép thương mại, thêm Node và Chrome);
+mỗi định dạng một bộ dựng riêng (chín lần mã trùng nhau).
