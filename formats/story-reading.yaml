@@ -1,0 +1,19 @@
+id: story-reading
+name: Đọc truyện dài
+words: 'đọc truyện|truyện đọc|sách nói'
+purpose: Nghe trọn một truyện
+audience: Người nghe lúc làm việc hoặc trước khi ngủ
+categories: ["truyện"]
+suits: [entertain]
+structure: ["Giới thiệu", "Đọc nguyên văn", "Kết"]
+visual: Tranh minh họa chuyển cảnh chậm
+audio: Giọng kể, nhạc nền
+subtitles: Có
+seconds: [180, 3600]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: story}]
+general: false
+checks:
+  - "Có quyền dùng bản truyện"
+  - "Đọc đúng nguyên văn"

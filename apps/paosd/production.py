@@ -51,6 +51,7 @@ def variant(platform: str, item: dict[str, Any], aspect: str) -> dict[str, Any]:
 
 
 def storyboard(item: dict[str, Any], brand: str, aspect: str, seed: int) -> dict[str, Any]:
+    """`template` và `steps` do định dạng quyết định (ADR-0070); nội dung cũ thì như trước."""
     photos = item.get("photos") or []
     lines = [("hook", item["title"], item["hook"])]
     lines += [(f"point{n}", headline(p), p) for n, p in enumerate(item["points"], 1)]
@@ -63,7 +64,7 @@ def storyboard(item: dict[str, Any], brand: str, aspect: str, seed: int) -> dict
             "title": title.upper(),
             "voice": voice,
         }
-        if role.startswith("point"):
+        if role.startswith("point") and item.get("steps", True):
             scene["step"] = n - 1
         if role == "cta":
             scene["cta"] = "Theo dõi"
@@ -72,7 +73,7 @@ def storyboard(item: dict[str, Any], brand: str, aspect: str, seed: int) -> dict
         scenes.append(scene)
     return {
         "version": 1,
-        "template": "edu",
+        "template": item.get("template") or "edu",
         "aspect": aspect,
         "seed": seed,
         "music": "auto",

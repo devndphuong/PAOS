@@ -16,11 +16,12 @@ import logging
 import os
 from collections import Counter
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 import aiosqlite
 
-from agents.strategist.understand import KINDS, understand
+from agents.strategist import library
+from agents.strategist.understand import understand
 from apps.paosd import config
 from apps.paosd.launcher import JobLauncher
 from apps.paosd.production import aspect_for, storyboard, variant
@@ -32,7 +33,6 @@ from kernel.process.manager import ProcessManager, ProcessState
 from kernel.state.db import StateStore
 
 PLAN_REF = "workflow:manager.plan@1"
-LESSON_REF = "workflow:lesson.make@1"
 MARKER = "_content_run"
 _MAX_ATTEMPTS = 2
 _LOW_PRIORITY = 2  # việc người dùng tự giao luôn được chạy trước
@@ -57,12 +57,14 @@ _HELP = (
     "“Làm 5 video TikTok về cà phê phin, từ ngày mai lúc 9 giờ”), và báo cáo (ví dụ “tình hình "
     "tới đâu rồi”)."
 )
-_UNSUPPORTED = (
-    "Tôi chưa làm được video dạy {what}, nên không nhận việc này thay vì lẳng lặng làm kiểu khác. "
-    "Hiện tôi làm được hai kiểu: bài học tiếng Nhật có nhân vật, và mẹo ngắn bằng chữ kèm lời đọc "
-    "tiếng Việt."
-)
+_BODY = ("hook", "points", "cta", "tags", "lesson", "format", "engine", "template", "steps",
+         "category", "checks")  # fmt: skip
 _log = logging.getLogger("paosd.manager")
+
+
+def _engine(item: dict[str, Any]) -> str:
+    """Bộ dựng của một nội dung; nội dung có từ trước ADR-0070 chưa ghi mục này."""
+    return str(item.get("engine") or ("lesson" if item.get("lesson") else "studio"))
 
 
 class AiManager:
@@ -87,21 +89,29 @@ class AiManager:
         self, request: str, *, engine: str = "", photos: list[str] | None = None
     ) -> dict[str, Any]:
         now = clock.now().astimezone(config.zone())
-        wanted = understand(request, now)
+        channel = await self._directory.profile()
+        wanted = understand(request, now, channel)
         action = wanted.action
         process_id = None
         if action == "report":
             reply = await self.report()
         elif action == "unclear":
-            reply = _HELP if wanted.kind in KINDS else _UNSUPPORTED.format(what=wanted.kind)
+            reply = wanted.refusal or _HELP
+        elif stop := await self._wrong_channel(request, channel):
+            action, reply = "unclear", stop
         else:
-            used = await self._records.find(CONTENTS, limit=200)
+            used = [
+                c
+                for c in await self._records.find(CONTENTS, limit=5000)
+                if c["state"] != "CANCELLED"
+            ]
             process = await self._launcher.launch(
                 intent="manager.plan",
                 spec={
                     "request": request,
-                    "brand": await self._directory.profile(),
-                    "used_titles": [c["title"] for c in used if c["state"] != "CANCELLED"],
+                    "brand": channel,
+                    "used_titles": [c["title"] for c in used[-200:]],
+                    "used_formats": [c["body"].get("format") or "" for c in used[-60:]],
                     "now": now.isoformat(),
                     "engine": engine,
                     "media": photos or [],
@@ -112,14 +122,30 @@ class AiManager:
                 priority=7,
             )
             process_id = process.process_id
-            what = "bài học tiếng Nhật có nhân vật" if wanted.kind == "lesson" else "mẹo bằng chữ"
+            what = ", ".join(library.formats()[k]["name"] for k in wanted.formats)
             reply = (
-                f"Tôi đang lập kế hoạch, kiểu video: {what}. Xong sẽ hỏi bạn duyệt trước khi dựng "
-                "video nào."
+                f"Tôi đang lập kế hoạch cho kênh {channel['name']}, định dạng: "
+                f"{what or 'chọn theo hồ sơ kênh'}. Xong sẽ hỏi bạn duyệt trước khi dựng video nào."
             )
         return await self._records.add(
             MESSAGES, request=request, kind=action, reply=reply, process_id=process_id
         )
+
+    async def _wrong_channel(self, request: str, channel: dict[str, Any]) -> str:
+        """Chưa biết chắc làm cho kênh nào, cho ai thì không viết (ADR-0070)."""
+        other = await self._directory.other_channel(request)
+        if other:
+            return (
+                f"Bạn nhắc tới kênh {other} nhưng đang làm việc ở kênh {channel['name']}. Hãy chọn "
+                f"kênh {other} ở góc trái rồi giao lại, để không lẫn nội dung giữa hai kênh."
+            )
+        lacking = library.missing(channel)
+        if lacking:
+            return (
+                f"Kênh {channel['name']} chưa có {' và '.join(lacking)}, nên tôi chưa biết viết "
+                "cho ai. Điền ở màn “Kênh của tôi” rồi giao lại nhé."
+            )
+        return ""
 
     async def messages(self, limit: int = 20) -> list[dict[str, Any]]:
         """Các lượt gần nhất, mới nhất trước, kèm trạng thái của việc lập kế hoạch."""
@@ -171,10 +197,11 @@ class AiManager:
             starts_on=min(days),
             ends_on=max(days),
         )
-        lessons = plan.get("kind") == "lesson"
-        aspect = "9:16" if lessons else aspect_for(plan["platforms"])
         for n, item in enumerate(plan["items"], 1):
-            body = {k: item[k] for k in ("hook", "points", "cta", "tags", "lesson") if k in item}
+            body = {k: item[k] for k in _BODY if k in item}
+            shapes = library.engines()[_engine(item)]["aspects"]
+            wanted = aspect_for(plan["platforms"])
+            aspect = wanted if wanted in shapes else shapes[0]
             content = await self._records.ensure(
                 CONTENTS,
                 f"cont_{tail}_{n:02d}",
@@ -230,17 +257,14 @@ class AiManager:
             CONTENTS, key, state="PRODUCING", attempts=attempt, process_id=None, error=None
         )
         body = content["body"]
-        order: dict[str, Any]
-        if body.get("lesson"):
-            order = {"intent": "lesson.make", "workflow_ref": LESSON_REF}
-            order["spec"] = {"lesson": body["lesson"]}
-        else:
-            board = await self._board(content)
-            order = {"intent": "video.create", "workflow_ref": None}
-            order["spec"] = {"text": content["title"], "storyboard": board}
+        name = _engine(body)
+        engine = library.engines()[name]
         try:
+            spec = await self._SPECS[name](self, content)
             process = await self._launcher.launch(
-                **order,
+                intent=engine["intent"],
+                workflow_ref=engine.get("workflow"),
+                spec=spec,
                 name=content["title"],
                 priority=_LOW_PRIORITY,
                 marker={MARKER: f"{key}|{attempt}"},
@@ -251,15 +275,22 @@ class AiManager:
             return
         await self._records.change(CONTENTS, key, process_id=process.process_id)
 
-    async def _board(self, content: dict[str, Any]) -> dict[str, Any]:
+    async def _lesson(self, content: dict[str, Any]) -> dict[str, Any]:
+        return {"lesson": content["body"]["lesson"]}
+
+    async def _studio(self, content: dict[str, Any]) -> dict[str, Any]:
         body = content["body"]
         brand = str((await self._directory.profile())["name"])
-        return storyboard(
+        board = storyboard(
             {**body, "title": content["title"]},
             "" if scope.brand_id() == scope.DEFAULT_BRAND else brand,
             body.get("aspect") or "9:16",
             int(body.get("seed") or 1),
         )
+        return {"text": content["title"], "storyboard": board}
+
+    # Mỗi bộ dựng tự động một cách viết đơn đặt hàng; `test_library` giữ hai bên khớp nhau.
+    _SPECS: ClassVar = {"lesson": _lesson, "studio": _studio}
 
     async def _settle(self, content: dict[str, Any]) -> None:
         """Đối chiếu một nội dung đang dựng với việc thật của nó."""
@@ -340,12 +371,15 @@ class AiManager:
 
     # --- Người dùng can thiệp ----------------------------------------------
 
-    async def decide(self, content_id: str, action: str) -> dict[str, Any]:
-        """approve: đã xem và ưng · retry: dựng lại · drop: bỏ."""
+    async def decide(
+        self, content_id: str, action: str, checked: list[str] | None = None
+    ) -> dict[str, Any]:
+        """approve: đã xem và ưng · retry: dựng lại · drop: bỏ. Duyệt thì phải xác nhận đủ tiêu chí
+        của kênh và định dạng (`checked`)."""
         async with self._lock:
-            return await self._decide(content_id, action)
+            return await self._decide(content_id, action, checked or [])
 
-    async def _decide(self, content_id: str, action: str) -> dict[str, Any]:
+    async def _decide(self, content_id: str, action: str, checked: list[str]) -> dict[str, Any]:
         content = await self._records.get(CONTENTS, content_id)
         allowed = {
             "approve": ({"READY"}, {"state": "APPROVED"}),
@@ -359,6 +393,9 @@ class AiManager:
         if content["state"] not in states:
             now = _STATE_NAMES.get(content["state"], content["state"])
             raise ValueError(f"Nội dung này {now} nên không làm được")
+        unseen = [x for x in content["body"].get("checks") or [] if x not in checked]
+        if action == "approve" and unseen:
+            raise ValueError("Bạn chưa xác nhận: " + "; ".join(unseen))
         changed = await self._records.change(CONTENTS, content_id, **values)
         if action == "retry":
             await self._next()
@@ -377,7 +414,7 @@ class AiManager:
         """Chỉ nói điều đọc được từ dữ liệu, không hỏi mô hình."""
         contents = await self._records.find(CONTENTS, limit=5000)
         if not contents:
-            return "Thương hiệu này chưa có nội dung nào. Hãy giao tôi một chiến dịch."
+            return "Kênh này chưa có nội dung nào. Hãy giao tôi một chiến dịch."
         counts = Counter(c["state"] for c in contents)
         lines = [f"Có {len(contents)} nội dung:"]
         lines += [f"• {counts[s]} {name}" for s, name in _STATE_NAMES.items() if counts[s]]

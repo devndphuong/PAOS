@@ -3,13 +3,14 @@ import { approvalPanel } from "./care.js";
 import { mediaPicker, pickedMedia, setPickedMedia } from "./media.js";
 import { api, h, intro, pill, postJson, table, toast } from "./lib.js";
 
-const EXAMPLES = ["Làm 3 video TikTok về cách pha cà phê phin, từ ngày mai lúc 9 giờ", "Tạo chiến dịch 7 ngày cho Facebook và TikTok, mỗi ngày 1 video hội thoại tiếng Nhật", "Tình hình tới đâu rồi?"];
+const EXAMPLES = ["Làm 3 video, mỗi ngày 1 video, từ ngày mai", "Làm 2 video so sánh và câu đố cho TikTok, lúc 19 giờ", "Tình hình tới đâu rồi?"];
 const STATE = { PLANNED: ["chờ dựng", "info"], PRODUCING: ["đang dựng", "RUNNING"], READY: ["chờ bạn xem", "warn"], APPROVED: ["đã duyệt", "ok"], PUBLISHED: ["đã đăng", "ok"], NEEDS_ATTENTION: ["cần xử lý", "bad"], CANCELLED: ["đã bỏ", "info"] };
 const NAMES = { tiktok: "TikTok", facebook: "Facebook", youtube: "YouTube" };
 const when = (iso) => (iso ? new Date(iso).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—");
 
 let box = null; // khung nhập dựng một lần để không mất chữ đang gõ khi màn hình làm mới
 let refresh = () => {};
+let formats = {}; // mã định dạng -> tên
 
 function composer(canUseGpt) {
   if (box) return box;
@@ -43,22 +44,31 @@ function reply(m) {
   return h("div", { class: "where" }, h("b", {}, m.request), h("div", { class: "hint" }, when(m.created_at)), h("p", { style: "white-space:pre-wrap" }, text));
 }
 
+// Duyệt theo tiêu chí của đúng kênh và định dạng: xác nhận đủ mới bấm được.
+function review(wanted, act) {
+  const boxes = wanted.map((text) => h("input", { type: "checkbox", value: text }));
+  const send = h("button", { class: "btn primary", disabled: true, onclick: act("approve", wanted) }, "Duyệt");
+  return h("details", {}, h("summary", { class: "btn" }, "Kiểm và duyệt"),
+    h("div", { onchange: () => { send.disabled = !boxes.every((b) => b.checked); } }, ...boxes.map((b, i) => h("label", { class: "row" }, b, h("span", {}, wanted[i])))), send);
+}
+
 function contentRow(c) {
-  const act = (action) => async () => {
-    try { await postJson(`/v1/contents/${c.content_id}/decide`, { action }); refresh(); } catch (e) { toast(e.message, "err"); }
+  const wanted = c.body.checks ?? [];
+  const act = (action, checked = []) => async () => {
+    try { await postJson(`/v1/contents/${c.content_id}/decide`, { action, checked }); refresh(); } catch (e) { toast(e.message, "err"); }
   };
   const copy = (v) => async () => {
     try { await navigator.clipboard.writeText(`${v.title}\n\n${v.caption}`); toast(`Đã chép chú thích ${NAMES[v.platform]}`); } catch { toast("Trình duyệt không cho chép", "err"); }
   };
   const button = (label, action, cls = "btn") => h("button", { class: cls, onclick: act(action) }, label);
   return h("tr", {},
-    h("td", {}, h("details", {}, h("summary", {}, c.title), h("p", {}, c.body.hook), h("ul", {}, ...(c.body.points ?? []).map((p) => h("li", {}, p))), h("p", {}, c.body.cta))),
+    h("td", {}, h("details", {}, h("summary", {}, c.title), h("p", { class: "hint" }, [formats[c.body.format], c.body.category].filter(Boolean).join(" · ")), h("p", {}, c.body.hook), h("ul", {}, ...(c.body.points ?? []).map((p) => h("li", {}, p))), h("p", {}, c.body.cta))),
     h("td", {}, when(c.planned_at)),
     h("td", {}, pill(...(STATE[c.state] ?? [c.state, "info"])), c.error ? h("div", { class: "hint" }, c.error) : ""),
     h("td", {}, h("div", { class: "row wrap" }, ...c.variants.map((v) => h("button", { class: "btn", title: v.caption, onclick: copy(v) }, `Chép chú thích ${NAMES[v.platform]}`)))),
     h("td", {}, h("div", { class: "row wrap" },
       c.pid && ["READY", "APPROVED"].includes(c.state) ? h("a", { class: "btn", href: `#projects/${c.pid}` }, "Xem video") : "",
-      c.state === "READY" ? button("Duyệt", "approve", "btn primary") : "",
+      c.state === "READY" ? (wanted.length ? review(wanted, act) : button("Duyệt", "approve", "btn primary")) : "",
       ["READY", "APPROVED", "NEEDS_ATTENTION", "CANCELLED"].includes(c.state) ? button("Dựng lại", "retry") : "",
       ["PLANNED", "READY", "NEEDS_ATTENTION"].includes(c.state) ? button("Bỏ", "drop", "btn danger") : "")));
 }
@@ -79,14 +89,15 @@ function campaignPanel(campaign, contents) {
 
 export async function render(root, ctx) {
   refresh = ctx.refresh;
-  const [messages, campaigns, contents, gpt, tree, asks] = await Promise.all([api("/v1/manager"), api("/v1/campaigns"), api("/v1/contents"),
-    api("/v1/chatgpt").catch(() => ({})), api("/v1/directory"), approvalPanel(ctx.refresh)]);
+  const [messages, campaigns, contents, gpt, tree, library, asks] = await Promise.all([api("/v1/manager"), api("/v1/campaigns"), api("/v1/contents"),
+    api("/v1/chatgpt").catch(() => ({})), api("/v1/directory"), api("/v1/formats"), approvalPanel(ctx.refresh)]);
   const brand = tree.organizations.flatMap((o) => o.brands).find((b) => b.brand_id === tree.current);
-  const bare = brand && !brand.profile.tone && !brand.profile.audience;
-  root.replaceChildren(...intro("AI Manager", `Giao việc bằng lời cho thương hiệu ${brand?.name ?? ""}. AI viết kế hoạch, bạn duyệt, rồi PAOS dựng từng video. Chưa tự đăng lên mạng xã hội.`),
+  formats = Object.fromEntries(library.formats.map((f) => [f.id, f.name]));
+  const bare = brand && !(brand.profile.niche && brand.profile.audience);
+  root.replaceChildren(...intro("AI Manager", `Giao việc bằng lời cho kênh ${brand?.name ?? ""}. AI viết kế hoạch, bạn duyệt, rồi PAOS dựng từng video. Chưa tự đăng lên mạng xã hội.`),
     asks ?? "",
     composer(Boolean(gpt.signed_in && brand?.cloud_ai)),
-    bare ? h("div", { class: "note" }, "Điền giọng điệu và khách hàng mục tiêu ở ", h("a", { href: "#brands" }, "hồ sơ thương hiệu"), " để AI viết sát hơn.") : "",
+    bare ? h("div", { class: "note" }, "Kênh này chưa có lĩnh vực hoặc khán giả, nên AI Manager chưa nhận việc. Điền ở màn ", h("a", { href: "#channels" }, "Kênh của tôi"), ".") : "",
     messages.length ? h("div", { class: "panel" }, h("h3", {}, "Trao đổi gần đây"), ...messages.slice(0, 5).map(reply)) : "",
     ...campaigns.slice().reverse().map((c) => campaignPanel(c, contents.filter((x) => x.campaign_id === c.campaign_id))));
 }

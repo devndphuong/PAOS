@@ -1,6 +1,6 @@
 # Trạng thái triển khai
 
-Cập nhật 2026-12-30. Đọc tệp này trước khi bắt đầu một phiên làm việc mới.
+Cập nhật 2027-01-01. Đọc tệp này trước khi bắt đầu một phiên làm việc mới.
 
 | Phase | Trạng thái |
 |---|---|
@@ -50,7 +50,11 @@ Xong và có kiểm thử:
 ## Phase 5: việc kế tiếp, theo thứ tự
 
 - [x] Kiểu video bài học tiếng Nhật với nhân vật tranh gốc, tự chấm hình trước khi báo xong; AI Manager chọn đúng kiểu hoặc nói chưa làm được (ADR-0069)
-- [ ] Kiểu "mẹo bằng chữ" vẫn còn khung trống lúc chuyển cảnh và mở màn yếu: làm lại theo hướng của bài học, rồi áp dụng cùng bước tự chấm
+- [x] Nhiều kênh: hồ sơ kênh, thư viện 20 định dạng, chọn theo kênh, tiêu chí duyệt riêng, màn "Kênh của tôi" (ADR-0070)
+- [ ] Bộ dựng chữ động (`local_studio`) còn khung trống lúc chuyển cảnh và mở màn yếu: sửa trước, vì chín định dạng cùng dùng; rồi áp bước tự chấm `look.py`
+- [ ] Định dạng thử nghiệm `language-memory` (mẫu "ta mà gõ", 2026-12-30): chờ chủ sở hữu duyệt. Mã mẫu ở `D:\Dl\PAOS\mau-video\nguon-meo`. Không lấy làm mặc định
+- [ ] Bộ dựng đọc nhân vật, giọng, phong cách hình của kênh; giao việc tự động cho hoạt hình, đọc truyện, review, quảng cáo
+- [ ] Dựng lại từng cảnh hỏng thay vì cả video, cho bộ dựng bài học
 - [ ] Màn soạn và sửa bài học (câu, món đồ, nhân vật, bối cảnh); thêm bài ngoài 10 bài đầu
 - [ ] Thay thành phần phi thương mại trong thử đồ (`fashn-human-parser`)
 - [ ] Sửa ý, chú thích ngay trên màn AI Manager; dạng ảnh và bài viết, không chỉ video

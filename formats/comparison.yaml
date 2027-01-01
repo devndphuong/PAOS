@@ -1,0 +1,24 @@
+id: comparison
+name: So sánh
+words: 'so sánh|\bvs\b|nên chọn'
+purpose: Giúp người xem chọn giữa hai lựa chọn
+audience: Người đang phân vân
+categories: ["lựa chọn", "mua sắm", "phương pháp"]
+suits: [educate, sell]
+structure: ["Nêu tình huống phải chọn", "Lựa chọn thứ nhất", "Lựa chọn thứ hai", "Khi nào chọn cái nào"]
+visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
+audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+subtitles: Phụ đề theo từng từ
+seconds: [25, 60]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: studio, template: story}]
+general: true
+checks:
+  - "So sánh công bằng, nói cả mặt yếu"
+  - "Phân biệt rõ sự thật và ý kiến"
+write:
+  steps: false
+  strict: true
+  angles: ["so sánh hai lựa chọn hay bị nhầm", "so sánh hai cách làm"]
+  points: ["lựa chọn thứ nhất hợp với ai", "lựa chọn thứ hai hợp với ai", "khi nào nên chọn cái nào"]

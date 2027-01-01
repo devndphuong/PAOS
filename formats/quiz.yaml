@@ -1,0 +1,23 @@
+id: quiz
+name: Câu đố
+words: 'câu đố|đố vui|\bquiz\b|trắc nghiệm'
+purpose: Kéo người xem tự trả lời
+audience: Người thích thử sức
+categories: ["kiến thức", "giải trí"]
+suits: [engage, entertain]
+structure: ["Đặt câu đố", "Gợi ý", "Đáp án", "Vì sao"]
+visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
+audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+subtitles: Phụ đề theo từng từ
+seconds: [25, 60]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: studio, template: promo}]
+general: true
+checks:
+  - "Đáp án đúng và chỉ có một đáp án"
+write:
+  steps: false
+  strict: true
+  angles: ["một câu đố dễ nhưng hay trả lời sai"]
+  points: ["gợi ý, chưa nói đáp án", "đáp án", "giải thích vì sao"]

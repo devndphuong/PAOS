@@ -1,0 +1,23 @@
+id: explainer
+name: Giải thích
+words: 'giải thích|là gì|vì sao|tại sao'
+purpose: Làm rõ một khái niệm hoặc nguyên nhân
+audience: Người tò mò, muốn hiểu bản chất
+categories: ["kiến thức", "khoa học", "ngành nghề"]
+suits: [educate]
+structure: ["Đặt câu hỏi", "Trả lời ngắn", "Vì sao lại vậy", "Ý nghĩa với người xem"]
+visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
+audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+subtitles: Phụ đề theo từng từ
+seconds: [25, 60]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: studio, template: edu}]
+general: true
+checks:
+  - "Giải thích đúng, không đơn giản hóa tới mức sai"
+write:
+  steps: false
+  strict: true
+  angles: ["trả lời một câu hỏi hay gặp", "giải thích một từ chuyên môn bằng lời thường"]
+  points: ["câu trả lời ngắn gọn", "nguyên nhân hoặc cách hoạt động", "điều đó có ích gì cho người xem"]

@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from dataclasses import asdict
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field
 
+from agents.strategist import library
+from apps.paosd import channels
+from apps.paosd.media_store import MediaStore
 from apps.paosd.records import CAMPAIGNS, CONTENTS, PROJECTS, VARIANTS, Records
-from apps.paosd.tenancy import PROFILE, Directory
+from apps.paosd.tenancy import Directory
 from kernel import scope
 from kernel.process.manager import ProcessManager
+from kernel.scope import Scope
+from kernel.state.db import StateStore
 
+Text = Annotated[str, Field(max_length=4000)]
 Name = Field(min_length=1, max_length=120)
 Day = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
@@ -34,12 +41,12 @@ class OrgChange(_Body):
 
 class NewBrand(_Body):
     name: str = Name
-    profile: dict[str, str] = Field(default_factory=dict)
+    profile: dict[str, Text | list[Text]] = Field(default_factory=dict)
 
 
 class BrandChange(_Body):
     name: str = Field(default="", max_length=120)
-    profile: dict[str, str] | None = None
+    profile: dict[str, Text | list[Text]] | None = None
     cloud_ai: bool | None = None
     state: Literal["ACTIVE", "ARCHIVED"] | None = None
 
@@ -69,14 +76,37 @@ def _given(body: BaseModel) -> dict[str, Any]:
 
 
 def register_business_routes(
-    app: FastAPI, directory: Directory, records: Records, processes: ProcessManager
+    app: FastAPI,
+    directory: Directory,
+    records: Records,
+    processes: ProcessManager,
+    store: StateStore,
+    media: MediaStore,
 ) -> None:
     @app.get("/v1/directory")
     async def tree() -> dict[str, Any]:
         return {
             "current": scope.brand_id(),
-            "profile_fields": PROFILE,
+            "profile_fields": {k: asdict(f) for k, f in channels.profile_fields().items()},
             "organizations": await directory.tree(),
+        }
+
+    @app.get("/v1/channels")
+    async def owned() -> list[dict[str, Any]]:
+        found = await channels.overview(store, await directory.tree())
+        for channel in found:
+            with scope.use(Scope(channel["org_id"], channel["brand_id"])):
+                channel["assets"] = len(media.list())
+        return found
+
+    @app.get("/v1/formats")
+    async def formats() -> dict[str, Any]:
+        hidden = ("words", "write")
+        return {
+            "formats": [
+                {k: v for k, v in f.items() if k not in hidden} for f in library.formats().values()
+            ],
+            "engines": library.engines(),
         }
 
     @app.post("/v1/organizations")

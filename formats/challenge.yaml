@@ -1,0 +1,23 @@
+id: challenge
+name: Thử thách
+words: 'thử thách|challenge'
+purpose: Rủ người xem cùng làm một việc trong vài ngày
+audience: Người cần động lực
+categories: ["thói quen", "cộng đồng"]
+suits: [engage]
+structure: ["Rủ tham gia", "Luật chơi", "Việc cần làm hôm nay", "Mời báo kết quả"]
+visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
+audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+subtitles: Phụ đề theo từng từ
+seconds: [25, 60]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: studio, template: promo}]
+general: true
+checks:
+  - "Thử thách an toàn cho người xem"
+write:
+  steps: false
+  strict: true
+  angles: ["một thử thách nhỏ làm trong tuần"]
+  points: ["luật chơi", "việc cần làm hôm nay", "cách tự theo dõi kết quả"]

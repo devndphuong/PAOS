@@ -1,0 +1,21 @@
+id: language-dialogue
+name: Bài học hội thoại có nhân vật
+words: ''
+purpose: Dạy một câu giao tiếp dùng được ngay
+audience: Người mới học tiếng Nhật
+categories: ["hội thoại", "ngoại ngữ"]
+suits: [educate]
+structure: ["Nói sai một cách tự nhiên", "Vì sao sai", "Câu đúng, chậm rồi nhanh", "Đổi một từ", "Người xem tự nói", "Hẹn tập sau"]
+visual: Hai nhân vật tranh gốc cử động, chữ Nhật có cách đọc và nghĩa
+audio: Giọng Nhật cho nhân vật, giọng Việt dẫn chuyện
+subtitles: Chữ Nhật, furigana, romaji, nghĩa Việt
+seconds: [35, 50]
+assets: [Bảng tranh nhân vật của bạn, Bài soạn sẵn]
+platforms: [tiktok, facebook, youtube]
+production: [{engine: lesson}]
+# Chỉ hợp chủ đề học tiếng Nhật, nên không tự chọn cho kênh khác; kênh phải bật định dạng này.
+general: false
+checks:
+  - "Câu tiếng Nhật đúng và tự nhiên"
+  - "Cách đọc và nghĩa tiếng Việt đúng"
+  - "Giọng đọc rõ, phát âm đúng"

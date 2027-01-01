@@ -1,0 +1,23 @@
+id: myth
+name: Hiểu lầm thường gặp
+words: 'hiểu lầm|lầm tưởng|sự thật về|sai lầm'
+purpose: Sửa một điều nhiều người tin sai
+audience: Người đã biết chút ít về chủ đề
+categories: ["kiến thức", "kinh nghiệm"]
+suits: [educate, engage]
+structure: ["Nêu điều nhiều người tin", "Vì sao chưa đúng", "Cách hiểu đúng", "Nên làm gì"]
+visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
+audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+subtitles: Phụ đề theo từng từ
+seconds: [25, 60]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: studio, template: news}]
+general: true
+checks:
+  - "Điều bị cho là sai thật sự sai, có căn cứ"
+write:
+  steps: false
+  strict: true
+  angles: ["một hiểu lầm phổ biến", "một sai lầm hay gặp và cách tránh"]
+  points: ["vì sao điều đó chưa đúng", "cách hiểu đúng", "nên làm gì thay thế"]

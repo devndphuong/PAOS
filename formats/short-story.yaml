@@ -1,0 +1,24 @@
+id: short-story
+name: Câu chuyện ngắn
+words: 'câu chuyện|kể chuyện|storytelling'
+purpose: Gợi cảm xúc bằng một chuyện có mở đầu, biến cố, kết
+audience: Người xem giải trí, thích đồng cảm
+categories: ["đời thường", "cảm hứng"]
+suits: [entertain, engage]
+structure: ["Mở bằng khoảnh khắc lạ", "Chuyện gì xảy ra", "Bước ngoặt", "Điều đọng lại"]
+visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
+audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+subtitles: Phụ đề theo từng từ
+seconds: [25, 60]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: studio, template: story}]
+general: true
+checks:
+  - "Chuyện hư cấu không được kể như chuyện thật của khách"
+  - "Mạch chuyện có biến cố và kết"
+write:
+  steps: false
+  strict: true
+  angles: ["một câu chuyện ngắn đời thường", "một ngày của nhân vật tưởng tượng"]
+  points: ["hoàn cảnh và nhân vật", "bước ngoặt", "kết thúc và điều đọng lại"]

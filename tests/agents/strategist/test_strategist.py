@@ -101,6 +101,13 @@ def test_invented_promises_and_figures_are_removed() -> None:
     assert ideas.tidy(_idea("Cà phê tốt nhất Hà Nội"), known, "", []) is None
 
 
+def test_numbers_the_model_adds_to_points_are_dropped() -> None:
+    points = ["1/ Lau khô ngay", "(2) Lửa vừa", "Bước 3: cất riêng", "3 phút là đủ"]
+    item = ideas.tidy(_idea("A", points=points), "", "", [])
+    assert item is not None
+    assert item["points"] == ["Lau khô ngay", "Lửa vừa", "cất riêng", "3 phút là đủ"]
+
+
 def test_banned_words_and_repeats_are_rejected() -> None:
     assert ideas.tidy(_idea("Pha trà sữa"), "", "trà sữa, thuốc lá", []) is None
     assert ideas.tidy(_idea("Cách pha cà phê phin ngon"), "", "", ["cách pha cà phê phin"]) is None
@@ -122,7 +129,9 @@ class _Ctx:
 async def _plan(request: str, replies: list[Any], **inputs: Any) -> tuple[dict[str, Any], _Ctx]:
     agent, ctx = StrategistAgent(), _Ctx(replies)
     await agent.initialize(ctx)  # type: ignore[arg-type]
-    plan = await agent.think({"request": request, "now": _NOW.isoformat(), **inputs})
+    plan = await agent.think(
+        {"request": request, "now": _NOW.isoformat(), "brand": {"formats": ["tips"]}, **inputs}
+    )
     return (await agent.execute(plan)).data, ctx
 
 
@@ -136,10 +145,11 @@ async def test_bad_ideas_are_rewritten_one_by_one() -> None:
         "Làm 3 video tiktok cà phê", ["không phải json", first, [_idea("Rửa phin mỗi ngày")]]
     )
     titles = [i["title"] for i in data["plan"]["items"]]
-    assert titles == ["Pha phin đúng nhiệt", "Chọn hạt cho người mới", "Rửa phin mỗi ngày"]
+    assert titles == ["Pha phin đúng nhiệt", "Rửa phin mỗi ngày", "Chọn hạt cho người mới"]
     assert [c[1]["json_schema"]["properties"]["items"]["minItems"] for c in ctx.calls] == [3, 3, 1]
     assert {c[0] for c in ctx.calls} == {"text.generate@1"}
     assert "Duyệt kế hoạch 3 video" in data["question"]
+    assert "có thể sai kiến thức" in data["summary"]
     assert "Pha phin đúng nhiệt (09:00 31/12)" in data["summary"]
 
 
@@ -167,20 +177,45 @@ _REAL = (
 
 
 @pytest.mark.parametrize(
-    ("text", "kind"),
+    ("text", "formats"),
     [
-        (_REAL, "lesson"),
-        ("làm 3 video dạy tiếng nhật", "lesson"),
-        ("làm 5 video tiktok về cà phê phin", "tips"),
-        ("làm 5 video giới thiệu trung tâm tiếng Nhật Sakura", "tips"),
-        ("làm 2 video dạy tiếng Hàn giao tiếp", "tiếng Hàn"),
-        ("tạo video hội thoại bằng tiếng anh", "tiếng Anh"),
+        (_REAL, ["language-dialogue"]),
+        ("làm 3 video dạy tiếng nhật", ["language-dialogue"]),
+        ("làm 3 video mẹo học tiếng nhật", ["tips"]),
+        ("làm 5 video tiktok về cà phê phin", []),
+        ("làm 5 video giới thiệu trung tâm tiếng Nhật Sakura", []),
+        ("làm 4 video so sánh và câu đố về trà", ["comparison", "quiz"]),
+        ("làm 2 video khách hài lòng", []),
+        ("làm 2 video mẹo phỏng vấn xin việc", ["tips"]),
     ],
 )
-def test_kind_of_video_follows_the_request(text: str, kind: str) -> None:
+def test_format_named_in_the_request_wins(text: str, formats: list[str]) -> None:
     ask = understand(text, _NOW)
-    assert ask.kind == kind
-    assert ask.action == ("campaign" if kind in ("tips", "lesson") else "unclear")
+    assert (ask.action, ask.formats) == ("campaign", formats)
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        ("làm 2 video dạy tiếng Hàn giao tiếp", "dạy tiếng Hàn"),
+        ("tạo video hội thoại bằng tiếng anh", "dạy tiếng Anh"),
+        ("làm 2 video phỏng vấn chuyên gia", "chưa có cách dựng"),
+        ("làm 1 video review nồi cơm", "màn “Review sách”"),
+        ("làm 1 video nhớ từ vựng", "đang thử nghiệm"),
+    ],
+)
+def test_what_cannot_be_made_is_said_not_replaced(text: str, why: str) -> None:
+    ask = understand(text, _NOW)
+    assert ask.action == "unclear"
+    assert why in ask.refusal
+
+
+def test_channel_fills_in_what_the_request_leaves_out() -> None:
+    ask = understand("làm 2 video", _NOW, {"platforms": ["youtube"], "schedule": "19:30"})
+    assert ask.starts is not None
+    assert (ask.platforms, f"{ask.starts:%H:%M}") == (["youtube"], "19:30")
+    ask = understand("làm 2 video tiktok lúc 8h", _NOW, {"platforms": ["youtube"]})
+    assert ask.platforms == ["tiktok"]
 
 
 async def test_japanese_request_gets_japanese_lessons_without_asking_the_model() -> None:
@@ -192,7 +227,7 @@ async def test_japanese_request_gets_japanese_lessons_without_asking_the_model()
     assert all(bank.problems(i["lesson"]) == [] for i in items)
     assert "コーヒーを一つください。 (Cho tôi một ly cà phê ạ)" in data["summary"]
     assert "ご注文は" in data["summary"]  # câu của người đối diện cũng phải được duyệt
-    assert "Kiểu video: bài học tiếng Nhật" in data["summary"]
+    assert "Định dạng: Bài học hội thoại có nhân vật" in data["summary"]
 
 
 async def test_says_when_prepared_lessons_run_out() -> None:

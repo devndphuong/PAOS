@@ -105,6 +105,13 @@ class _World:
             time_policy_path=_NONE,
             adapter_overrides={"stub.deterministic": self.writer, "stub.compose": self.studio},
         )
+        await self.channel(scope.DEFAULT_BRAND, formats=["tips"])
+
+    async def channel(self, brand: str, **profile: Any) -> None:
+        """Hồ sơ tối thiểu để AI Manager nhận việc (ADR-0070)."""
+        known = {"niche": "cà phê", "audience": "người mới pha", **profile}
+        with scope.use(scope.DEFAULT):
+            await self.daemon.runner._directory.change("brands", brand, {"profile": known})
 
     def web(self, brand: str = "") -> httpx.AsyncClient:
         return httpx.AsyncClient(
@@ -214,7 +221,11 @@ async def test_failure_is_retried_once_then_shown(world: _World) -> None:
         assert (await web.post(url, json={"action": "approve"})).status_code == 409
         assert (await web.post(url, json={"action": "retry"})).is_success
         await _poll(lambda: web.get("/v1/contents"), lambda c: _states(c) == ["READY"] * 3)
-        assert (await web.post(url, json={"action": "approve"})).json()["state"] == "APPROVED"
+        refused = await web.post(url, json={"action": "approve"})
+        assert refused.status_code == 409
+        assert "chưa xác nhận" in refused.json()["detail"]
+        yes = {"action": "approve", "checked": done[0]["body"]["checks"]}
+        assert (await web.post(url, json=yes)).json()["state"] == "APPROVED"
 
 
 async def test_one_video_at_a_time_and_pause_stops_the_rest(world: _World) -> None:
@@ -301,6 +312,7 @@ async def test_two_brands_work_side_by_side(world: _World) -> None:
         made = await admin.post("/v1/organizations", json={"name": "Khách"})
         org = made.json()["org_id"]
         body = {"name": "Hương", "profile": {"tone": "thân mật", "avoid": "thuốc lá"}}
+        body["profile"] |= {"niche": "cà phê", "audience": "dân văn phòng"}  # type: ignore[operator]
         brand = (await admin.post(f"/v1/organizations/{org}/brands", json=body)).json()["brand_id"]
         async with world.web(brand) as client:
             ask = await _planned(client, _ASK)
@@ -347,6 +359,72 @@ async def test_other_languages_are_declined_instead_of_replaced(world: _World) -
         reply = (await web.post("/v1/manager", json=ask)).json()
         assert "chưa làm được video dạy tiếng Hàn" in reply["reply"]
         assert (await web.get("/v1/processes")).json() == []
+
+
+async def test_each_channel_gets_its_own_formats_look_and_checks(world: _World) -> None:
+    async with world.web() as web:
+        orgs = (await web.get("/v1/directory")).json()["organizations"]
+        url = f"/v1/organizations/{orgs[0]['org_id']}/brands"
+        made = (await web.post(url, json={"name": "RevAll"})).json()["brand_id"]
+        async with world.web(made) as other:
+            reply = (await other.post("/v1/manager", json={"request": _ASK})).json()
+            assert "chưa có lĩnh vực và khán giả" in reply["reply"]
+            assert (await other.get("/v1/processes")).json() == []  # chưa đủ hồ sơ thì không viết
+
+            await world.channel(
+                made, niche="đồ gia dụng", kind="review", formats=["comparison", "myth"],
+                pillars="bếp\ndọn nhà", quality="Nói rõ giá mua", platforms=["youtube"],
+            )  # fmt: skip
+            reply = (await other.post("/v1/manager", json={"request": "Làm 3 video"})).json()
+            ask = (await _poll(lambda: other.get("/v1/approvals"), bool))[0]
+            assert "Kênh: RevAll" in ask["detail"]["Kế hoạch"]
+            assert "Chuyên mục: dọn nhà" in world.writer.prompts[-1]
+            await _decide(other, ask)
+            done = await _poll(
+                lambda: other.get("/v1/contents"), lambda c: _states(c) == ["READY"] * 3
+            )
+        bodies = [c["body"] for c in done]
+        assert [b["format"] for b in bodies] == ["comparison", "myth", "comparison"]
+        assert [b["category"] for b in bodies] == ["bếp", "dọn nhà", "bếp"]
+        assert {v["platform"] for c in done for v in c["variants"]} == {"youtube"}
+        assert [b["template"] for b in world.studio.boards] == ["story", "news", "story"]
+        assert "step" not in world.studio.boards[0]["scenes"][1]
+        assert {"Nói rõ hạn chế", "Nói rõ giá mua"} <= set(bodies[0]["checks"])
+
+        mine, theirs = (await web.get("/v1/channels")).json()
+        assert (mine["states"], theirs["states"]) == ({}, {"READY": 3})
+        assert theirs["mix"] == [
+            {"format": "So sánh", "count": 2}, {"format": "Hiểu lầm thường gặp", "count": 1},
+        ]  # fmt: skip
+
+        lost = (await web.post("/v1/manager", json={"request": "làm 2 video cho revall"})).json()
+        assert "nhắc tới kênh RevAll" in lost["reply"]
+
+
+async def test_clients_are_not_channels(world: _World) -> None:
+    async with world.web() as web:
+        org = (await web.post("/v1/organizations", json={"name": "Khách"})).json()["org_id"]
+        await web.post(f"/v1/organizations/{org}/brands", json={"name": "Hương"})
+        assert [c["name"] for c in (await web.get("/v1/channels")).json()] == ["Mặc định"]
+
+
+@pytest.mark.parametrize(
+    "profile", [{"la": "x"}, {"formats": "tips"}, {"formats": ["interview"]}, {"kind": "x"}]
+)
+async def test_wrong_channel_settings_are_refused(world: _World, profile: dict[str, Any]) -> None:
+    async with world.web() as web:
+        reply = await web.patch("/v1/brands/brand_default", json={"profile": profile})
+        assert reply.status_code == 400
+
+
+def test_plan_waiting_since_before_the_library_still_runs() -> None:
+    """Kế hoạch lập trước ADR-0070 không ghi định dạng; duyệt sau khi nâng cấp vẫn phải dựng."""
+    lesson = {"title": "Cũ", "lesson": {"id": "goi-mon"}}
+    assert module._engine(lesson) == "lesson"
+    assert module._engine({"title": "Cũ", "hook": "h"}) == "studio"
+    item = {"title": "Cũ", "hook": "h", "points": ["a", "b"], "cta": "c"}
+    board = storyboard(item, "", "9:16", 1)
+    assert (board["template"], board["scenes"][1]["step"]) == ("edu", 1)
 
 
 async def test_unclear_request_gets_help_not_a_guess(world: _World) -> None:

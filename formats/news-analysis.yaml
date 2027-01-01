@@ -1,0 +1,19 @@
+id: news-analysis
+name: Phân tích tin
+words: 'phân tích tin|tin tức|thời sự'
+purpose: Giải thích một tin đang nóng
+audience: Người muốn hiểu nhanh bối cảnh
+categories: ["thời sự", "ngành"]
+suits: [educate]
+structure: ["Tin gì", "Bối cảnh", "Tác động", "Điều chưa rõ"]
+visual: Chữ, biểu đồ, tư liệu có nguồn
+audio: Lời đọc hoặc tiếng thật
+subtitles: Có
+seconds: [45, 300]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: []
+general: false
+checks:
+  - "Có ít nhất hai nguồn"
+  - "Ghi ngày của thông tin"

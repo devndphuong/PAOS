@@ -1,0 +1,20 @@
+id: language-memory
+name: Mẹo nhớ từ bằng hình
+words: 'nhớ từ'
+purpose: Cho người xem nhớ một từ ngay trong video, rồi mới gọi tên mẹo
+audience: Người mới học ngoại ngữ
+categories: ["từ vựng", "ngoại ngữ"]
+suits: [educate, engage]
+structure: ["Thách người xem", "Từ gắn với một hình ảnh vui", "Ba mẹo", "Đố lại", "Hẹn từ tiếp theo"]
+visual: Nhân vật tranh gốc và vật cử động
+audio: Giọng Việt dẫn chuyện, giọng Nhật cho từ
+subtitles: Có
+seconds: [30, 45]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: []
+general: false
+checks:
+  - "Câu để nhớ không bị hiểu là cách đọc chuẩn"
+  - "Từ và câu ví dụ đúng"
+experimental: true

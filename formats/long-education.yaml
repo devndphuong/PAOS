@@ -1,0 +1,19 @@
+id: long-education
+name: Bài giảng dài
+words: 'bài giảng dài|khóa học|video dài'
+purpose: Dạy trọn một chủ đề
+audience: Người học nghiêm túc
+categories: ["giáo dục"]
+suits: [educate]
+structure: ["Mục tiêu bài", "Từng phần", "Ví dụ", "Ôn lại"]
+visual: Hình minh họa, sơ đồ
+audio: Lời đọc hoặc tiếng thật
+subtitles: Có
+seconds: [300, 3600]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: []
+general: false
+checks:
+  - "Nội dung được người có chuyên môn xem"
+  - "Có phần ôn lại"

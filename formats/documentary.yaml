@@ -1,0 +1,19 @@
+id: documentary
+name: Phim tài liệu ngắn
+words: 'phim tài liệu|documentary'
+purpose: Kể một sự việc có thật bằng tư liệu
+audience: Người thích tìm hiểu sâu
+categories: ["lịch sử", "xã hội"]
+suits: [educate]
+structure: ["Câu hỏi lớn", "Tư liệu", "Nhân chứng", "Kết luận"]
+visual: Tư liệu thật có quyền dùng
+audio: Lời đọc hoặc tiếng thật
+subtitles: Có
+seconds: [120, 900]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: []
+general: false
+checks:
+  - "Có nguồn cho từng dữ kiện"
+  - "Có quyền dùng tư liệu"

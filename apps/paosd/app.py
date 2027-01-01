@@ -497,11 +497,11 @@ def create_app(  # noqa: PLR0915, PLR0917 — đăng ký route tăng tuyến tí
     directory = directory or Directory(store)
     app.add_middleware(BrandScope, directory=directory)
     app.add_middleware(LocalOnly)  # thêm sau nên chạy trước
-    register_business_routes(app, directory, Records(store), manager)
     trash = Trash(store, workspace_root)
     artifacts = ArtifactStore(store, workspace_root)
     register_data_routes(app, artifacts, workspace_root)
     media = MediaStore(workspace_root)
+    register_business_routes(app, directory, Records(store), manager, store, media)
     register_media_routes(app, media, trash)
     register_flow_routes(app, workspace_root, trash)
     register_review_routes(app, workspace_root, trash)

@@ -134,9 +134,26 @@ flowchart LR
 - Câu tiếng Nhật do AI soạn: nên nhờ người giỏi tiếng Nhật xem trước khi đăng.
 - Cài nhân vật lần đầu: `python -m providers.local_lesson.cast <ảnh bảng 10 nhân vật>`.
 
+### Kênh của tôi (ADR-0070)
+
+Mỗi kênh có hồ sơ, định dạng, tư liệu, lịch và tiêu chí duyệt riêng. Vào **Kênh của tôi** để xem mọi kênh một chỗ, thêm kênh, sửa hồ sơ.
+
+```mermaid
+flowchart LR
+  A[Chọn kênh] --> B[Giao việc bằng lời] --> C[AI Manager đọc hồ sơ kênh]
+  C --> D[Chọn định dạng hợp kênh] --> E[Bạn duyệt kế hoạch] --> F[Dựng] --> G[Bạn kiểm theo tiêu chí của kênh]
+```
+
+- **Bắt buộc:** *Lĩnh vực* và *Khán giả mục tiêu*. Thiếu thì AI Manager không nhận việc.
+- **Định dạng được dùng:** bật những kiểu hợp kênh. Không bật gì thì AI Manager luân phiên các kiểu dùng chung.
+- **Gọi tên định dạng** trong yêu cầu thì được làm đúng kiểu đó: *Làm 2 video so sánh và câu đố*.
+- Kiểu chưa làm được thì AI Manager nói rõ, không làm kiểu khác thay.
+- **Duyệt video:** bấm *Kiểm và duyệt*, xác nhận từng tiêu chí của kênh rồi mới duyệt được.
+- *Thư viện định dạng* ở cuối màn cho biết kiểu nào làm được ngay, kiểu nào chưa.
+
 ### Khách hàng và thương hiệu (ADR-0067)
 
-Màn **Khách hàng & thương hiệu** để thêm khách, thêm thương hiệu và điền hồ sơ (khách mục tiêu, giọng điệu, điều cần tránh). Chọn thương hiệu
+Màn **Khách hàng** dành cho việc bạn làm cho người khác, để thêm khách, thêm thương hiệu và điền hồ sơ (khách mục tiêu, giọng điệu, điều cần tránh). Chọn thương hiệu
 đang làm ở đầu thanh bên: mọi màn chỉ còn dữ liệu của thương hiệu đó. Dữ liệu bạn có từ trước nằm ở thương hiệu "Mặc định".
 Thương hiệu mới mặc định không gửi nội dung ra ChatGPT; bật ở hồ sơ nếu muốn. Không có nút xóa thương hiệu, chỉ lưu trữ và mở lại.
 

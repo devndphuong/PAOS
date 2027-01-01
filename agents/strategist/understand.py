@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
 
+from agents.strategist import library
+
 MAX_ITEMS = 30
 _DEFAULT_TIME = time(9, 0)
 _WORDS = {
@@ -28,8 +30,9 @@ _PLATFORMS = {
 _REPORT = re.compile(
     r"báo cáo|tình hình|tiến độ|tới đâu|đến đâu|thế nào rồi|đang làm gì|còn gì chờ|thống kê"
 )
-# Kiểu video. Không nhận ra kiểu thì nói thẳng, không âm thầm làm kiểu khác (ADR-0069).
+# Chủ đề học ngoại ngữ. Không làm được thì nói thẳng, không âm thầm làm kiểu khác (ADR-0069).
 _LEARN = r"học|dạy|hội thoại|giao tiếp|bài giảng|từ vựng|ngữ pháp|mẫu câu|luyện nói|phát âm"
+_SPEAKING = re.compile(r"hội thoại|giao tiếp|mẫu câu|luyện nói")
 _JAPANESE = re.compile(r"tiếng nhật|nhật ngữ|日本語|\bjlpt\b")
 _ABOUT_JAPAN_ONLY = re.compile(
     r"(?:trung tâm|lớp|khóa|du học|tuyển sinh)[^.,;]*(?:tiếng nhật|nhật ngữ)"
@@ -49,7 +52,8 @@ class Ask:
     platforms: list[str] = field(default_factory=list)
     starts: datetime | None = None
     notes: list[str] = field(default_factory=list)
-    kind: str = "tips"  # tips: mẹo bằng chữ và lời đọc | lesson: bài học tiếng Nhật có nhân vật
+    formats: list[str] = field(default_factory=list)  # định dạng được gọi tên; rỗng: kênh quyết
+    refusal: str = ""  # lý do không nhận, khi hiểu yêu cầu nhưng chưa làm được
 
 
 def _n(word: str) -> int:
@@ -100,28 +104,50 @@ def _day(text: str, now: datetime) -> datetime | None:  # noqa: PLR0911 — mỗ
     return None
 
 
-KINDS = ("tips", "lesson")
+_NO_LANGUAGE = (
+    "Tôi chưa làm được video dạy {what}, nên không nhận việc này thay vì lẳng lặng làm kiểu khác. "
+    "Bài học có nhân vật hiện chỉ có tiếng Nhật. Bạn vẫn có thể giao mẹo, hướng dẫn hay so sánh "
+    "bằng tiếng Việt về việc học {what}."
+)
 
 
-def kind_of(text: str) -> str:
-    """tips | lesson | tên thứ tiếng chưa làm được bài học."""
-    if _JAPANESE.search(text) and not _ABOUT_JAPAN_ONLY.search(text):
-        return "lesson"
+def wanted_formats(text: str) -> tuple[list[str], str]:
+    """(định dạng được gọi tên, lý do từ chối). Tên gọi thắng chủ đề: "mẹo học tiếng Nhật" là mẹo,
+    còn "hội thoại tiếng Nhật" là bài học có nhân vật."""
+    called = library.named(text)
+    japanese = _JAPANESE.search(text) and not _ABOUT_JAPAN_ONLY.search(text)
+    if japanese and (not called or _SPEAKING.search(text)):
+        return [library.LESSON], ""
+    if called:
+        able = [k for k in called if library.formats()[k]["state"] == "auto"]
+        return able or called, "" if able else library.refusal(called)
     other = _OTHER_LANGUAGE.search(text)
-    return f"tiếng {next(g for g in other.groups() if g).capitalize()}" if other else "tips"
+    if other:
+        what = f"tiếng {next(g for g in other.groups() if g).capitalize()}"
+        return [], _NO_LANGUAGE.format(what=what)
+    return [], ""
 
 
-def understand(request: str, now: datetime) -> Ask:  # noqa: PLR0915 — đọc lần lượt từng ý
+def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
+    request: str, now: datetime, channel: dict[str, Any] | None = None
+) -> Ask:
+    channel = channel or {}
     text = unicodedata.normalize("NFC", request).lower()
     making = _MAKE.search(text) is not None
     counted = re.search(rf"\b{_NUM}\s+{_THING}", text)
     if _REPORT.search(text) and not counted and "chiến dịch mới" not in text:
         return Ask("report")
-    kind = kind_of(text) if making else "tips"
-    if not making or kind not in KINDS:
-        return Ask("unclear", kind=kind)
+    if not making:
+        return Ask("unclear")
+    formats, refusal = wanted_formats(text)
+    if refusal:
+        return Ask("unclear", refusal=refusal)
 
-    notes: list[str] = []
+    notes = [
+        f"Chưa tự dựng được định dạng “{library.formats()[k]['name']}” nên không có trong kế hoạch"
+        for k in library.named(text)
+        if formats != [library.LESSON] and k not in formats
+    ]
     days = re.search(rf"\b{_NUM}[\s-]*ngày(?!\s*(?:{_NUM}|tháng))", text)
     weeks = re.search(rf"\b{_NUM}\s*tuần(?! (?:sau|tới))", text)
     months = re.search(rf"\b{_NUM}\s*tháng(?! (?:sau|tới|\d))", text)
@@ -151,6 +177,8 @@ def understand(request: str, now: datetime) -> Ask:  # noqa: PLR0915 — đọc 
     if re.search(r"(?:tất cả|mọi|các|ba|3) (?:nền tảng|kênh)", text):
         platforms = list(_PLATFORMS)
     if not platforms:
+        platforms = [p for p in channel.get("platforms") or [] if p in _PLATFORMS]
+    if not platforms:
         platforms = ["tiktok"]
         notes.append("Bạn chưa nói nền tảng nên tôi chọn TikTok")
 
@@ -158,13 +186,14 @@ def understand(request: str, now: datetime) -> Ask:  # noqa: PLR0915 — đọc 
     if day is None:
         day = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         notes.append("Bạn chưa nói ngày bắt đầu nên tôi bắt đầu từ ngày mai")
-    starts = datetime.combine(day.date(), _clock(text) or _DEFAULT_TIME, tzinfo=now.tzinfo)
+    usual = _clock(str(channel.get("schedule") or "").lower())
+    starts = datetime.combine(day.date(), _clock(text) or usual or _DEFAULT_TIME, tzinfo=now.tzinfo)
     if starts <= now:
         starts += timedelta(days=1)
         notes.append("Giờ bắt đầu đã qua nên tôi lùi sang ngày hôm sau")
     if re.search(r"đăng|publish|xuất bản", text):
         notes.append("Tự đăng lên mạng xã hội chưa có; tôi làm sẵn video và chú thích để bạn đăng")
-    return Ask("campaign", count, per_day, platforms, starts, notes, kind)
+    return Ask("campaign", count, per_day, platforms, starts, notes, formats)
 
 
 def slots(ask: Ask) -> list[datetime]:
@@ -188,5 +217,5 @@ def as_dict(ask: Ask) -> dict[str, Any]:
         "platforms": ask.platforms,
         "starts": ask.starts.isoformat() if ask.starts else None,
         "notes": ask.notes,
-        "kind": ask.kind,
+        "formats": ask.formats,
     }

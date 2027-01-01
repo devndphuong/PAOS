@@ -1,0 +1,18 @@
+id: animated-dialogue
+name: Hoạt hình hội thoại
+words: 'hoạt hình|nhân vật trò chuyện'
+purpose: Kể hoặc dạy bằng cảnh nhân vật nói chuyện
+audience: Người xem thích phim ngắn
+categories: ["hội thoại", "giải trí"]
+suits: [entertain, educate]
+structure: ["Mở cảnh", "Trao đổi", "Kết bất ngờ"]
+visual: Nhân vật 2D cử động
+audio: Mỗi nhân vật một giọng
+subtitles: Có
+seconds: [30, 90]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: toon}]
+general: false
+checks:
+  - "Ai nói câu nào đúng kịch bản"

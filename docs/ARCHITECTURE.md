@@ -34,6 +34,8 @@ flowchart TD
 | Research, Knowledge | `plugins/paos_research`, `apps/paosd/*memory*`, `*knowledge*` | Một phần |
 | Tổ chức, thương hiệu, phân quyền | `kernel/scope.py`, `apps/paosd/tenancy.py`, `records.py` | Có (ADR-0067) |
 | AI Manager | `apps/paosd/ai_manager.py`, `production.py`, `agents/strategist` | Có (ADR-0068) |
+| Kênh của chủ sở hữu | `apps/paosd/channels.py`, hồ sơ trong bảng `brands` | Có (ADR-0070) |
+| Định dạng, bộ dựng, tiêu chí | `formats/`, `production/`, `agents/strategist/library.py` | Có (ADR-0070) |
 | Bài học tiếng Nhật | `agents/lesson`, `providers/local_lesson` | Có (ADR-0069) |
 | Publishing, Analytics | — | Phase 6, 7 |
 

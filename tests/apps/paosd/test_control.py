@@ -20,6 +20,7 @@ from apps.paosd import autostart, checkup, housekeeping
 from apps.paosd.vault import Vault, VaultError
 from apps.paosd.wiring import Daemon, build_daemon
 from kernel import clock
+from kernel.registry.registry import Registry
 from kernel.workflow.spec import parse_workflow_spec
 from providers import jobs
 from sdk.provider import CallContext, Estimate, Health, ProviderManifest
@@ -79,22 +80,25 @@ def adapter() -> _Adapter:
     return _Adapter()
 
 
+@pytest.fixture(autouse=True)
+def _flow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Quy trình thử phải có TRƯỚC khi daemon bật: việc dở được chạy tiếp ngay lúc khởi động."""
+    spec, real = parse_workflow_spec(_FLOW), Registry.get_workflow
+
+    def _get(self: Registry, workflow_id: str, version: int) -> Any:
+        return spec if workflow_id == "t.approval" else real(self, workflow_id, version)
+
+    monkeypatch.setattr(Registry, "get_workflow", _get)
+
+
 async def _start(root: Path, adapter: _Adapter) -> Daemon:
-    daemon = await build_daemon(
+    return await build_daemon(
         root / ".paos" / "state.db",
         root,
         energy_policy_path=_NONE,
         time_policy_path=_NONE,
         adapter_overrides={"stub.deterministic": adapter},
     )
-    spec = parse_workflow_spec(_FLOW)
-    real = daemon.registry.get_workflow
-
-    def _get(workflow_id: str, version: int) -> Any:
-        return spec if workflow_id == "t.approval" else real(workflow_id, version)
-
-    daemon.registry.get_workflow = _get  # type: ignore[method-assign]
-    return daemon
 
 
 @pytest.fixture

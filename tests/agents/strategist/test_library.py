@@ -1,0 +1,77 @@
+"""Kênh, định dạng, khuôn hình, bộ dựng là bốn thứ tách rời (ADR-0070)."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+import pytest
+
+from agents.strategist import library
+from apps.paosd.ai_manager import AiManager
+
+_KEYS = {
+    "id", "name", "words", "purpose", "audience", "categories", "suits", "structure", "visual",
+    "audio", "subtitles", "seconds", "assets", "platforms", "production", "general", "checks",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("key", sorted(library.formats()))
+def test_every_format_is_fully_described(key: str) -> None:
+    item = library.formats()[key]
+    assert set(item) >= _KEYS
+    assert item["id"] == key
+    assert item["checks"]
+    assert set(item["suits"]) <= set(library.OBJECTIVES)
+    re.compile(item["words"])
+    for made in item["production"]:
+        engine = library.engines()[made["engine"]]
+        assert made.get("template", "") in ["", *engine.get("templates", [])]
+    if item["state"] == "auto" and key != library.LESSON:
+        assert len(item["write"]["points"]) == 3
+        assert item["write"]["angles"]
+
+
+def test_every_automatic_engine_can_take_an_order() -> None:
+    able = {k for k, e in library.engines().items() if e["auto"]}
+    assert able == set(AiManager._SPECS)
+
+
+def test_no_channel_name_lives_in_the_library() -> None:
+    text = repr([library.formats(), library.engines(), library.channel_kinds()]).lower()
+    assert not re.search(r"revall|revewall|jpn conversation", text)
+
+
+def test_formats_rotate_and_continue_from_history() -> None:
+    channel = {"formats": ["tips", "quiz", "myth"]}
+    assert Counter(library.choose(6, channel, [], [])) == {"tips": 2, "quiz": 2, "myth": 2}
+    assert library.choose(2, channel, [], ["tips", "tips", "quiz"]) == ["myth", "quiz"]
+
+
+def test_goal_narrows_the_choice_but_never_empties_it() -> None:
+    assert set(library.choose(9, {"objective": "sell"}, [], [])) == {"comparison"}
+    assert library.choose(1, {"objective": "sell", "formats": ["quiz"]}, [], []) == ["quiz"]
+    # lỗi thấy khi chạy thử thật: câu đố đã bật mà không bao giờ được chọn
+    own = {"objective": "educate", "formats": ["quiz", "tips"]}
+    assert library.choose(2, own, [], []) == ["tips", "quiz"]
+
+
+def test_experimental_and_narrow_formats_never_spread_by_themselves() -> None:
+    found = library.candidates({})
+    assert library.LESSON not in found
+    assert "language-memory" not in found
+    assert library.candidates({"formats": ["interview"]}) == []
+
+
+def test_channel_look_overrides_only_where_the_engine_allows() -> None:
+    tips, lesson = library.formats()["tips"], library.formats()[library.LESSON]
+    assert library.production(tips, {"template": "news"})["template"] == "news"
+    assert library.production(tips, {})["template"] == "edu"
+    assert library.production(lesson, {"template": "news"}) == {"engine": "lesson", "template": ""}
+
+
+def test_checks_come_from_channel_kind_format_and_the_channel_itself() -> None:
+    found = library.checks("comparison", {"kind": "review", "quality": "- Có giá mua\n\n"})
+    assert found[-1] == "Có giá mua"
+    assert "Nói rõ hạn chế" in found
+    assert found != library.checks("comparison", {"kind": "education"})

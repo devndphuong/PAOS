@@ -1,0 +1,18 @@
+id: entertainment-short
+name: Giải trí ngắn
+words: '(?:video|clip|phim) hài|hài hước|giải trí|tiểu phẩm'
+purpose: Làm người xem cười hoặc bất ngờ
+audience: Người lướt giải trí
+categories: ["giải trí"]
+suits: [entertain]
+structure: ["Tình huống", "Đẩy cao", "Bất ngờ"]
+visual: Nhân vật diễn
+audio: Lời đọc hoặc tiếng thật
+subtitles: Có
+seconds: [10, 45]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: []
+general: false
+checks:
+  - "Nguyên bản, không chép ý người khác"

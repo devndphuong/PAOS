@@ -414,3 +414,4 @@ a.card:hover { border-color: var(--accent); }
 .brand-pick { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--dim); }
 .brand-pick select { width: 100%; }
 details.where summary { cursor: pointer; padding: 6px 0; }
+fieldset { border: 1px solid var(--line); border-radius: 12px; margin: 14px 0; padding: 10px 16px; min-width: 0; }

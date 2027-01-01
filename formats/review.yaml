@@ -1,0 +1,21 @@
+id: review
+name: Đánh giá
+words: '\breview\b|đánh giá'
+purpose: Nhận xét một thứ dựa trên trải nghiệm hoặc nguồn có thật
+audience: Người sắp mua hoặc sắp đọc
+categories: ["sản phẩm", "sách", "dịch vụ"]
+suits: [educate, sell]
+structure: ["Nêu kết luận sớm", "Tiêu chí", "Điểm được", "Điểm chưa được", "Hợp với ai"]
+visual: Ảnh thật của thứ được đánh giá
+audio: Lời đọc
+subtitles: Có
+seconds: [30, 90]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: review}]
+general: false
+checks:
+  - "Dữ kiện đúng, có nguồn"
+  - "Nói rõ tiêu chí đánh giá"
+  - "Nói cả hạn chế"
+  - "Tách sự thật khỏi ý kiến"

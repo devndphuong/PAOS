@@ -1,0 +1,19 @@
+id: product-demo
+name: Giới thiệu sản phẩm
+words: 'giới thiệu sản phẩm|demo sản phẩm|quảng cáo'
+purpose: Cho thấy sản phẩm dùng thế nào
+audience: Khách đang cân nhắc
+categories: ["sản phẩm"]
+suits: [sell]
+structure: ["Vấn đề", "Sản phẩm trong tay", "Cách dùng", "Kêu gọi"]
+visual: Ảnh, clip sản phẩm thật
+audio: Lời đọc, nhạc
+subtitles: Có
+seconds: [30, 90]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: promo}]
+general: false
+checks:
+  - "Không hứa điều sản phẩm không có"
+  - "Giá và ưu đãi đúng"

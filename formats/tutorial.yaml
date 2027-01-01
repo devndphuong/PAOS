@@ -1,0 +1,24 @@
+id: tutorial
+name: Hướng dẫn từng bước
+words: 'hướng dẫn|từng bước|tutorial|cách làm'
+purpose: Giúp người xem tự làm được một việc từ đầu tới cuối
+audience: Người mới, cần thứ tự rõ ràng
+categories: ["kỹ năng", "cách làm"]
+suits: [educate]
+structure: ["Cho thấy kết quả", "Các bước theo đúng thứ tự", "Lỗi cần tránh hoặc lời nhắc"]
+visual: Chữ lớn trên nền chuyển động, kèm ảnh của bạn nếu có chọn
+audio: Lời đọc tiếng Việt, nhạc nền nhẹ
+subtitles: Phụ đề theo từng từ
+seconds: [25, 60]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: [{engine: studio, template: edu}]
+general: true
+checks:
+  - "Các bước đúng thứ tự và đủ để làm theo"
+  - "Không thiếu cảnh báo an toàn cần thiết"
+write:
+  steps: true
+  strict: true
+  angles: ["ba bước cho người mới", "làm lại từ đầu khi bị hỏng"]
+  points: ["bước 1", "bước 2", "bước 3"]

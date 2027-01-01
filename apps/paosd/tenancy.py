@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Awaitable, Callable
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
@@ -14,6 +15,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Send
 from starlette.types import Scope as HttpScope
 
+from apps.paosd.channels import clean_profile
 from kernel import clock, ids, scope
 from kernel.events.bus import EventEnvelope
 from kernel.permission.guard import insert_audit
@@ -22,17 +24,7 @@ from kernel.state.db import StateStore
 
 COOKIE = "paos_brand"
 HEADER = "x-paos-brand"
-# Hồ sơ thương hiệu: khóa -> nhãn. AI Manager đưa vào ngữ cảnh khi viết nội dung.
-PROFILE: dict[str, str] = {
-    "about": "Giới thiệu",
-    "audience": "Khách hàng mục tiêu",
-    "tone": "Giọng điệu",
-    "language": "Ngôn ngữ",
-    "rules": "Quy tắc nội dung",
-    "avoid": "Từ ngữ, chủ đề cần tránh",
-    "visual": "Phong cách hình ảnh",
-    "cta": "Lời kêu gọi quen dùng",
-}
+_UNNAMED = {scope.DEFAULT_BRAND}  # tên "Mặc định" là từ thường gặp, không coi là gọi tên kênh
 
 
 class BrandMissing(LookupError):
@@ -174,6 +166,21 @@ class Directory:
         row = await self._store.read(_select)
         return {"name": row[0], **json.loads(row[1])}
 
+    async def other_channel(self, text: str) -> str:
+        """Tên một kênh KHÁC của chủ sở hữu được nhắc trong câu, khi đang ở một kênh của họ."""
+        here = scope.current()
+        mine = next(o for o in await self.tree() if o["org_id"] == here.org_id)
+        said = f" {' '.join(re.findall(r'\w+', text.lower()))} "
+
+        def called(name: str) -> bool:
+            return f" {' '.join(re.findall(r'\w+', name.lower()))} " in said
+
+        brands = [b for b in mine["brands"] if b["state"] == "ACTIVE"]
+        if any(b["brand_id"] == here.brand_id and called(b["name"]) for b in brands):
+            return ""
+        others = (b["name"] for b in brands if b["brand_id"] not in _UNNAMED | {here.brand_id})
+        return next((name for name in others if called(name)), "")
+
     async def add_org(self, name: str, kind: str, note: str = "") -> str:
         org_id, now = ids.new_id("org"), clock.now().isoformat()
 
@@ -192,7 +199,7 @@ class Directory:
         await self._write(_insert)
         return org_id
 
-    async def add_brand(self, org_id: str, name: str, profile: dict[str, str]) -> str:
+    async def add_brand(self, org_id: str, name: str, profile: dict[str, Any]) -> str:
         brand_id, now = ids.new_id("brand"), clock.now().isoformat()
 
         async def _insert(conn: aiosqlite.Connection) -> None:
@@ -240,11 +247,11 @@ class Directory:
         self._cache.clear()
 
 
-def _profile(values: dict[str, str]) -> str:
-    unknown = set(values) - set(PROFILE)
-    if unknown:
-        raise DirectoryError(f"Mục hồ sơ không hợp lệ: {', '.join(sorted(unknown))}")
-    return json.dumps({k: str(v).strip() for k, v in values.items()}, ensure_ascii=False)
+def _profile(values: dict[str, Any]) -> str:
+    try:
+        return json.dumps(clean_profile(values), ensure_ascii=False)
+    except ValueError as exc:
+        raise DirectoryError(str(exc)) from exc
 
 
 def _wanted(headers: Headers) -> str:

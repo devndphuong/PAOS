@@ -1,0 +1,20 @@
+# Tiêu chí chất lượng theo LOẠI kênh (ADR-0070). Cộng với tiêu chí của định dạng và của riêng kênh.
+# Đây là điều người duyệt phải tự xác nhận; phép đo bằng máy nằm ở từng bộ dựng.
+education:
+  name: Giáo dục
+  checks: [Kiến thức đúng, Từ vựng và ngữ pháp đúng, Người xem học được một điều cụ thể]
+review:
+  name: Đánh giá
+  checks: [Dữ kiện đúng, Nói rõ hạn chế, Tách sự thật khỏi ý kiến]
+entertainment:
+  name: Giải trí
+  checks: [Nhịp kể không chùng, Nguyên bản]
+sales:
+  name: Bán hàng
+  checks: [Không hứa quá sự thật, Giá và ưu đãi đúng]
+news:
+  name: Tin tức
+  checks: [Có nguồn, Ghi rõ thời điểm]
+other:
+  name: Khác
+  checks: [Nội dung đúng với kênh]

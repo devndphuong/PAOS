@@ -23,6 +23,7 @@ class Action(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["approve", "retry", "drop"]
+    checked: list[str] = Field(default_factory=list, max_length=60)
 
 
 class CampaignState(BaseModel):
@@ -50,7 +51,7 @@ def register_manager_routes(app: FastAPI, manager: AiManager) -> None:
     @app.post("/v1/contents/{content_id}/decide")
     async def decide(content_id: str, body: Action) -> dict[str, Any]:
         try:
-            return await manager.decide(content_id, body.action)
+            return await manager.decide(content_id, body.action, body.checked)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 

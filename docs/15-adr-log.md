@@ -1292,3 +1292,29 @@ Nhân vật vẽ sẵn (ADR-0056) thì xấu vì chỉ cắt lấy cái đầu, 
 Khoảng 3 đến 4 phút mỗi video.
 
 **Đã loại.** Nhân vật 3D VRM (không phải nhân vật của người dùng), vẽ lại bằng Stable Diffusion (mất nét và mặt gốc), Live2D (giấy phép thương mại, phải tách lớp bằng tay).
+
+---
+
+## ADR-0070 — Nhiều kênh của một chủ: kênh, định dạng, khuôn hình, bộ dựng là bốn thứ tách rời (2027-01-01)
+
+**Bối cảnh.** Chủ sở hữu điều hành nhiều kênh khác ngành, khác khán giả. AI Manager chỉ có hai kiểu video ghi cứng trong mã, mọi kênh dùng chung một
+mạch kể và một khuôn. Hồ sơ thương hiệu có tám ô chữ, không đủ để biết kênh nói với ai và bằng cách nào.
+
+**Quyết định.**
+1. **Kênh** là thương hiệu thuộc tổ chức `own`; khách hàng là tổ chức `client`. Kênh thừa hưởng trọn việc tách dữ liệu của ADR-0067, không thêm bảng.
+   Hồ sơ có 23 mục, kiểm kiểu và lựa chọn (`apps/paosd/channels.py`). Hai màn riêng: "Kênh của tôi" và "Khách hàng".
+2. **Định dạng** (`formats/*.yaml`) là điều người xem trải qua: mạch kể, khán giả, tiêu chí. Thêm định dạng là thêm một tệp. Mỗi định dạng nói thật mình
+   ở mức nào: AI Manager làm được, phải làm ở màn riêng, chưa có cách dựng, hay đang thử nghiệm.
+3. **Bộ dựng** (`production/engines.yaml`) là cách làm ra. Một bộ dựng phục vụ nhiều định dạng. **Khuôn hình** là tham số của bộ dựng; kênh đặt khuôn riêng được.
+4. **Chọn định dạng** (`agents/strategist/library.py`, hàm thuần): tên gọi trong yêu cầu thắng; không thì lấy trong các định dạng kênh đã bật, hợp mục tiêu
+   trước, rồi luân phiên theo lịch sử. Định dạng thử nghiệm không bao giờ tự được chọn.
+5. **Chưa đủ ngữ cảnh thì không viết**: thiếu lĩnh vực hoặc khán giả, hay yêu cầu nhắc tên kênh khác, AI Manager dừng lại và nói vì sao.
+   Kế hoạch gửi duyệt mở đầu bằng kênh, khán giả, mục tiêu, định dạng, cách dựng, nền tảng.
+6. **Chất lượng** là danh sách phải xác nhận, ghép từ loại kênh, định dạng và riêng kênh. Máy chủ từ chối duyệt khi chưa xác nhận đủ. Không có điểm chung.
+
+**Giới hạn.** Chín định dạng tự động cùng dùng bộ dựng chữ động: mạch kể và lời khác nhau, hình vẫn cùng một họ và còn khung trống lúc chuyển cảnh.
+Phong cách hình, nhân vật, giọng đọc của kênh mới được lưu, bộ dựng chưa đọc. Chưa phân tích đối thủ, nhu cầu, phản hồi: cần nguồn dữ liệu (Phase 7–8).
+Mô hình trên máy viết kiến thức chưa đáng tin, nên bước duyệt là bắt buộc.
+
+**Đã loại.** Bảng `channels` riêng (trùng `brands`, phải viết lại việc tách dữ liệu); để mô hình chọn định dạng (không giải thích được, khó kiểm);
+lấy video mẹo mẫu làm khuôn chung (một mẫu tốt chưa chứng minh hợp mọi kênh).

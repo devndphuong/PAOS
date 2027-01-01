@@ -1,0 +1,19 @@
+id: interview
+name: Phỏng vấn
+words: '(?:video|clip|bài|buổi) phỏng vấn|phỏng vấn (?:người|khách|chuyên gia)|interview'
+purpose: Nghe người trong cuộc nói
+audience: Người tìm góc nhìn thật
+categories: ["con người", "nghề nghiệp"]
+suits: [educate, engage]
+structure: ["Giới thiệu khách", "Câu hỏi chính", "Câu trả lời đáng nhớ"]
+visual: Hình quay người thật
+audio: Lời đọc hoặc tiếng thật
+subtitles: Có
+seconds: [60, 1800]
+assets: []
+platforms: [tiktok, facebook, youtube]
+production: []
+general: false
+checks:
+  - "Người được phỏng vấn đồng ý"
+  - "Cắt ghép không làm sai ý"
