@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 
-from agents.lesson import bank
+from agents.lesson import bank, phrases
 from sdk.agent import (
     AgentContext,
     AgentError,
@@ -33,6 +34,30 @@ VOICES = {
 _STYLE = "anime background art, {place}, no people, vibrant colors, clean lines"
 _SPEAKERS = {"wrong": "you", "right": "you", "swap": "you", "turn": "you", "huh": "other",
              "reply": "other"}  # fmt: skip
+
+
+Spoken = dict[str, tuple[str, str]]  # khóa câu -> (ai nói, câu Nhật)
+
+
+def _dialogue(lesson: dict[str, Any]) -> tuple[Spoken, dict[str, list[str]]]:
+    told = {
+        "why": bank.sentences(lesson["why"]), "fix": [lesson["fix"]["say"]],
+        "swap_say": bank.sentences(lesson["swap"]["say"]),
+        "turn_say": bank.sentences(lesson["turn"]["say"]),
+        "next": bank.sentences(lesson["next"]["say"]),
+    }  # fmt: skip
+    return {k: (who, lesson[k]["ja"]) for k, who in _SPEAKERS.items()}, told
+
+
+def _phrases(lesson: dict[str, Any]) -> tuple[Spoken, dict[str, list[str]]]:
+    """Người Nhật nói câu, giọng dẫn đọc nghĩa, người học đáp lại hoặc nói theo."""
+    spoken: Spoken = {}
+    told = {"say": [lesson["say"]], "ask": bank.sentences(lesson["ask"])}
+    for n, phrase in enumerate(lesson["phrases"]):
+        spoken[f"ja{n}"] = ("other", phrase["ja"])
+        spoken[f"back{n}"] = ("you", (phrase.get("reply") or phrase)["ja"])
+        told[f"vi{n}"] = [re.sub(r"\s*\(.*?\)", "", phrase["vi"]).strip() + "."]
+    return spoken, told
 
 
 class LessonAgent:
@@ -65,7 +90,14 @@ class LessonAgent:
         lesson: dict[str, Any] = plan.context["lesson"]
         await self._ctx.progress(5.0, "Đang thu giọng và vẽ bối cảnh")
         aspects = plan.context["aspects"]
-        voices, drawn = await asyncio.gather(self._read(lesson), self._draw(lesson, aspects))
+        voices, drawn = await asyncio.gather(
+            self._read(lesson), self._draw(lesson, aspects), return_exceptions=True
+        )
+        if isinstance(voices, BaseException):
+            raise voices
+        if isinstance(drawn, BaseException):
+            # Giọng đọc và bộ vẽ cùng nạp một lúc dễ thiếu bộ nhớ: đọc xong thì vẽ lại một mình.
+            drawn = await self._draw_again(lesson, aspects)
         minutes = "4 đến 6" if len(aspects) > 1 else "2 đến 3"
         await self._ctx.progress(35.0, f"Đang dựng nhân vật, khoảng {minutes} phút")
         out = await self._ctx.call("video.lesson@1", {
@@ -98,16 +130,10 @@ class LessonAgent:
 
     async def _read(self, lesson: dict[str, Any]) -> dict[str, dict[str, Any]]:
         """Mỗi giọng đọc một lượt. Trả tệp tiếng và mốc từng từ theo khóa câu."""
-        jobs: dict[tuple[str, str], dict[str, list[str]]] = {}
-        for key, who in _SPEAKERS.items():
-            voice = VOICES[lesson["cast"][who]]
-            jobs.setdefault((voice, "ja"), {})[key] = [lesson[key]["ja"]]
-        jobs[(_NARRATOR, "vi")] = {
-            "why": bank.sentences(lesson["why"]), "fix": [lesson["fix"]["say"]],
-            "swap_say": bank.sentences(lesson["swap"]["say"]),
-            "turn_say": bank.sentences(lesson["turn"]["say"]),
-            "next": bank.sentences(lesson["next"]["say"]),
-        }  # fmt: skip
+        spoken, told = _phrases(lesson) if lesson.get("kind") == phrases.KIND else _dialogue(lesson)
+        jobs: dict[tuple[str, str], dict[str, list[str]]] = {(_NARRATOR, "vi"): told}
+        for key, (who, text) in spoken.items():
+            jobs.setdefault((VOICES[lesson["cast"][who]], "ja"), {})[key] = [text]
         out: dict[str, dict[str, Any]] = {}
         for (voice, language), texts in jobs.items():
             scenes = [
@@ -129,8 +155,19 @@ class LessonAgent:
                 }  # fmt: skip
         return out
 
+    async def _draw_again(
+        self, lesson: dict[str, Any], aspects: list[str]
+    ) -> dict[str, dict[str, str]]:
+        try:
+            return await self._draw(lesson, aspects)
+        except Exception as exc:
+            if lesson.get("kind") == phrases.KIND:  # bối cảnh từng câu là một phần của bài
+                raise
+            self._notes.append(f"Dùng nền màu vì chưa vẽ được tranh: {exc}")
+            return {}
+
     async def _draw(self, lesson: dict[str, Any], aspects: list[str]) -> dict[str, dict[str, str]]:
-        """Hai bối cảnh. Không vẽ được thì dùng nền màu, và nói rõ trong kết quả."""
+        """Tranh nền cho từng khung: khung hình -> tên bối cảnh -> tệp."""
         shots = [
             {"id": f"{aspect} {who}", "prompt": _STYLE.format(place=place), "seed": 21,
              "width": 896 if aspect == "16:9" else 512,
@@ -140,13 +177,9 @@ class LessonAgent:
         ]  # fmt: skip
         if not shots:
             return {}
-        try:
-            out = await self._ctx.call(
-                "image.illustrate@1", {"checkpoint": "dreamshaper", "fast": True, "shots": shots}
-            )
-        except Exception as exc:
-            self._notes.append(f"Dùng nền màu vì chưa vẽ được tranh: {exc}")
-            return {}
+        out = await self._ctx.call(
+            "image.illustrate@1", {"checkpoint": "dreamshaper", "fast": True, "shots": shots}
+        )
         drawn: dict[str, dict[str, str]] = {}
         for image in out["images"]:
             aspect, _, who = str(image["id"]).partition(" ")

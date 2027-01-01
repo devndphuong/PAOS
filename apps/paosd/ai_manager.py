@@ -59,9 +59,9 @@ STATE_NAMES = {
     "CANCELLED": "đã bỏ",
 }
 _HELP = (
-    "Tôi chưa rõ bạn muốn gì. Tôi làm được hai việc: lập và dựng chiến dịch video (ví dụ "
-    "“Làm 5 video TikTok về cà phê phin, từ ngày mai lúc 9 giờ”), và báo cáo (ví dụ “tình hình "
-    "tới đâu rồi”)."
+    "Tôi chưa rõ bạn muốn làm video về gì. Bạn có thể gõ một chủ đề (ví dụ “3 câu chào hỏi người "
+    "Nhật dùng hằng ngày”), một câu giao việc (“Làm 5 video TikTok về cà phê phin, từ ngày mai”), "
+    "dán nguyên một đề bài có CHỦ ĐỀ và NỘI DUNG, hoặc hỏi “tình hình tới đâu rồi”."
 )
 _BODY = ("punch", "hook", "points", "keys", "pictures", "proof", "cta", "tags", "lesson",
          "format", "engine", "kinds", "labels", "category", "checks")  # fmt: skip
@@ -137,7 +137,7 @@ class AiManager:
         elif action == "unclear":
             reply = wanted.refusal or _HELP
         elif (name := library.lacks_sources(wanted.formats)) and not (
-            sources.strip() or channel.get("facts")
+            sources.strip() or channel.get("facts") or any(b.get("content") for b in wanted.briefs)
         ):
             action = "unclear"
             reply = (
@@ -167,7 +167,7 @@ class AiManager:
                     "media": photos or [],
                     "photos": photos or [],
                 },
-                name="Kế hoạch: " + request[:60],
+                name="Kế hoạch: " + " ".join(request.split())[:60],
                 workflow_ref=PLAN_REF,
                 priority=7,
             )

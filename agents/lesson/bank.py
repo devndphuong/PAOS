@@ -10,6 +10,8 @@ from typing import Any
 
 import yaml
 
+from agents.lesson import phrases
+
 _PATH = Path(__file__).parent / "bank.yaml"
 SPOKEN = ("ask", "wrong", "huh", "right", "reply", "swap", "turn")
 _JAPANESE = re.compile(r"[぀-ヿ一-鿿]")
@@ -54,6 +56,8 @@ def sentences(text: str) -> list[str]:
 
 def problems(lesson: dict[str, Any]) -> list[str]:
     """Vì sao bài này chưa dựng được. Rỗng nghĩa là đủ và đúng khuôn."""
+    if lesson.get("kind") == phrases.KIND:
+        return phrases.problems(lesson)
     out = [f"thiếu {k}" for k in (*SPOKEN, "verdict", "why", "fix", "next") if not lesson.get(k)]
     if out:
         return out
@@ -100,6 +104,9 @@ def blank(lesson_id: str) -> dict[str, Any]:
 def outline(lesson: dict[str, Any]) -> dict[str, Any]:
     """Tóm tắt cho người duyệt và chú thích khi đăng. `also` chỉ người duyệt thấy, để mọi câu tiếng
     Nhật được nói trong video đều đã được xem."""
+
+    if lesson.get("kind") == phrases.KIND:
+        return phrases.outline(lesson)
 
     def pair(key: str) -> str:
         return f"{lesson[key]['ja']} ({lesson[key]['vi']})"

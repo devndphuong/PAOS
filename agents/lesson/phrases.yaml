@@ -1,0 +1,156 @@
+# Kho mẫu câu theo chủ đề (ADR-0077). Câu Nhật do Claude soạn ngày 2027-01-02, người dùng xem từng câu
+# ở bước duyệt kế hoạch. Mô hình trên máy KHÔNG được viết hay sửa câu Nhật ở đây.
+#
+# [câu Nhật, cách đọc, nghĩa, nhãn bối cảnh, nơi chốn] và nếu có: [câu đáp, cách đọc, nghĩa].
+# Từ có nhiều cách đọc thì viết bằng kana, để chữ hiện và tiếng đọc không lệch nhau.
+places:
+  morning: japanese residential street at sunrise, warm golden morning light, blue sky, cherry trees
+  noon: sunny japanese town street with green trees at midday, wide bright blue sky, white clouds
+  evening: quiet japanese street at night, warm paper lanterns, dark blue sky, full moon, stars
+  bedroom: cozy japanese bedroom at night, soft lamp light, window with stars
+  home: bright japanese house entrance, wooden door, sunny morning
+  cafe: cozy japanese cafe interior, wooden counter, large window, green plants
+  restaurant: warm japanese restaurant interior, wooden tables, paper lanterns
+  shop: bright japanese clothing store interior, shelves and hangers, clean floor
+  station: modern japanese train station platform, sunny day, clean
+  street: quiet japanese town street corner, traffic light, sunny day
+  office: modern japanese office interior, desks, large windows, daylight
+  school: japanese classroom, wooden desks, sunny windows
+  clinic: clean japanese clinic waiting room, soft daylight
+  park: japanese park with cherry blossoms, pond, sunny day
+topics:
+  - id: chao-hoi
+    name: chào hỏi
+    words: chào hỏi|câu chào|lời chào|cách chào|chào nhau|xin chào
+    ask: Nếu gặp người Nhật vào buổi tối, bạn sẽ nói gì?
+    answer: こんばんは。
+    phrases:
+      - [おはようございます。, Ohayou gozaimasu, Chào buổi sáng, buổi sáng, morning]
+      - [こんにちは。, Konnichiwa, Xin chào (ban ngày), ban ngày, noon]
+      - [こんばんは。, Konbanwa, Chào buổi tối, buổi tối, evening]
+      - [おひさしぶりです。, Ohisashiburi desu, Lâu rồi không gặp, gặp lại nhau, park]
+      - [お元気ですか。, Ogenki desu ka, "Bạn có khỏe không?", hỏi thăm, street, [はい、元気です。, "Hai, genki desu", "Vâng, tôi khỏe"]]
+      - [おやすみなさい。, Oyasuminasai, Chúc ngủ ngon, trước khi ngủ, bedroom]
+  - id: tam-biet
+    name: tạm biệt
+    words: tạm biệt|chia tay|ra về|chào về
+    ask: Hết giờ làm, bạn nói câu nào với đồng nghiệp?
+    answer: おさきにしつれいします。
+    phrases:
+      - [またあした。, Mata ashita, Hẹn mai gặp, mai gặp lại, street]
+      - [またね。, Mata ne, Gặp lại sau nhé, với bạn bè, park]
+      - [おさきにしつれいします。, Osaki ni shitsurei shimasu, Tôi xin phép về trước, tan làm, office, [おつかれさまでした。, Otsukaresama deshita, Bạn đã vất vả rồi]]
+      - [いってきます。, Itte kimasu, Tôi đi đây, ra khỏi nhà, home, [いってらっしゃい。, Itterasshai, Bạn đi nhé]]
+      - [気をつけてください。, Ki o tsukete kudasai, Bạn đi cẩn thận nhé, tiễn khách, station]
+      - [さようなら。, Sayounara, Tạm biệt, chia tay lâu, station]
+  - id: cam-on
+    name: cảm ơn
+    words: cảm ơn|cám ơn|biết ơn
+    ask: Được người lạ giúp đỡ, bạn nói câu nào?
+    answer: ありがとうございます。
+    phrases:
+      - [ありがとうございます。, Arigatou gozaimasu, Cảm ơn ạ, lịch sự, cafe, [どういたしまして。, Dou itashimashite, Không có gì]]
+      - [ありがとう。, Arigatou, Cảm ơn nhé, với bạn bè, park]
+      - [どうもありがとうございました。, Doumo arigatou gozaimashita, Cảm ơn bạn rất nhiều, được giúp xong, station]
+      - [いつもありがとうございます。, Itsumo arigatou gozaimasu, Cảm ơn bạn vì mọi lần, nơi làm việc, office]
+      - [たすかりました。, Tasukarimashita, "May quá, nhờ bạn mà ổn rồi", được giúp đỡ, street]
+  - id: xin-loi
+    name: xin lỗi
+    words: xin lỗi|tạ lỗi
+    ask: Lỡ đến muộn, bạn nói câu nào?
+    answer: おそくなってすみません。
+    phrases:
+      - [すみません。, Sumimasen, "Xin lỗi, cho tôi hỏi", người lạ, street]
+      - [ごめんなさい。, Gomen nasai, Tôi xin lỗi, với bạn bè, park, [だいじょうぶです。, Daijoubu desu, Không sao đâu]]
+      - [おそくなってすみません。, Osoku natte sumimasen, Xin lỗi vì tôi đến muộn, đến muộn, station]
+      - [おまたせしました。, Omatase shimashita, Để bạn phải chờ rồi, để người khác chờ, cafe]
+      - [もうしわけございません。, Moushiwake gozaimasen, Tôi thành thật xin lỗi, nơi làm việc, office]
+  - id: lam-quen
+    name: làm quen
+    words: làm quen|giới thiệu bản thân|tự giới thiệu|lần đầu gặp
+    ask: Lần đầu gặp người Nhật, bạn mở lời bằng câu nào?
+    answer: はじめまして。
+    phrases:
+      - [はじめまして。, Hajimemashite, Rất vui được gặp bạn, lần đầu gặp, park]
+      - [おなまえはなんですか。, Onamae wa nan desu ka, "Bạn tên là gì?", hỏi tên, cafe]
+      - [ベトナムからきました。, Betonamu kara kimashita, Tôi đến từ Việt Nam, nói quê quán, school]
+      - [よろしくおねがいします。, Yoroshiku onegai shimasu, Mong được bạn giúp đỡ, kết lời, office, [こちらこそ。, Kochira koso, Tôi cũng vậy]]
+      - [にほんごをべんきょうしています。, Nihongo o benkyou shite imasu, Tôi đang học tiếng Nhật, nói về mình, school]
+  - id: an-uong
+    name: ăn uống
+    words: ăn uống|nhà hàng|quán ăn|gọi món|bữa ăn|bàn ăn|quán cà phê
+    ask: Ăn xong một bữa ngon, bạn nói câu nào?
+    answer: ごちそうさまでした。
+    phrases:
+      - [いただきます。, Itadakimasu, Mời cả nhà dùng bữa, trước khi ăn, restaurant]
+      - [メニューをください。, Menyuu o kudasai, Cho tôi xin thực đơn, vào quán, restaurant]
+      - [これをください。, Kore o kudasai, Cho tôi món này, gọi món, cafe]
+      - [おすすめはなんですか。, Osusume wa nan desu ka, "Quán có món nào ngon?", hỏi món ngon, restaurant]
+      - [おかいけいをおねがいします。, Okaikei o onegai shimasu, Cho tôi tính tiền, tính tiền, cafe]
+      - [ごちそうさまでした。, Gochisousama deshita, Cảm ơn vì bữa ăn, ăn xong, restaurant]
+  - id: mua-sam
+    name: mua sắm
+    words: mua sắm|mua đồ|mua hàng|cửa hàng|siêu thị|hỏi giá
+    ask: Muốn hỏi giá, bạn nói câu nào?
+    answer: いくらですか。
+    phrases:
+      - [いくらですか。, Ikura desu ka, "Bao nhiêu tiền?", hỏi giá, shop]
+      - [みているだけです。, Miteiru dake desu, Tôi chỉ xem thôi, xem hàng, shop]
+      - [しちゃくしてもいいですか。, Shichaku shite mo ii desu ka, "Tôi mặc thử được không?", thử đồ, shop]
+      - [カードはつかえますか。, Kaado wa tsukaemasu ka, "Ở đây dùng thẻ được không?", thanh toán, shop]
+      - [ふくろをおねがいします。, Fukuro o onegai shimasu, Cho tôi xin túi, lấy túi, shop]
+  - id: hoi-duong
+    name: hỏi đường
+    words: hỏi đường|đi lại|đi tàu|nhà ga|lạc đường|di chuyển
+    ask: Bị lạc đường, bạn nói câu nào?
+    answer: みちにまよいました。
+    phrases:
+      - [駅はどこですか。, Eki wa doko desu ka, "Nhà ga ở đâu?", tìm nhà ga, street]
+      - [トイレはどこですか。, Toire wa doko desu ka, "Nhà vệ sinh ở đâu?", tìm nhà vệ sinh, station]
+      - [ここからちかいですか。, Koko kara chikai desu ka, "Từ đây có gần không?", hỏi khoảng cách, street]
+      - [みちにまよいました。, Michi ni mayoimashita, Tôi bị lạc đường, lạc đường, street]
+      - [まっすぐいってください。, Massugu itte kudasai, Bạn đi thẳng nhé, chỉ đường, street]
+  - id: nho-giup
+    name: nhờ giúp đỡ
+    words: nhờ giúp|giúp đỡ|nhờ vả|nghe không kịp|không hiểu
+    ask: Nghe không kịp, bạn nói câu nào?
+    answer: ゆっくりはなしてください。
+    phrases:
+      - [もういちどおねがいします。, Mou ichido onegai shimasu, Bạn nói lại giúp tôi, nghe chưa rõ, cafe]
+      - [ゆっくりはなしてください。, Yukkuri hanashite kudasai, Bạn nói chậm giúp tôi, nghe không kịp, office]
+      - [てつだってください。, Tetsudatte kudasai, Giúp tôi một tay với, cần người giúp, office]
+      - [写真をとってください。, Shashin o totte kudasai, Chụp giúp tôi tấm ảnh, đi du lịch, park]
+      - [たすけてください！, Tasukete kudasai, "Cứu tôi với!", khẩn cấp, street]
+  - id: khen
+    name: khen ngợi
+    words: khen|lời khen|khen ngợi
+    ask: Muốn khen món ăn, bạn nói câu nào?
+    answer: おいしいです！
+    phrases:
+      - [すごいですね！, Sugoi desu ne, "Giỏi quá!", khen chung, park]
+      - [おいしいです！, Oishii desu, "Ngon quá!", khen món ăn, restaurant]
+      - [きれいですね。, Kirei desu ne, Đẹp quá nhỉ, khen cảnh đẹp, park]
+      - [おじょうずですね。, Ojouzu desu ne, Bạn làm giỏi thật đấy, khen tài năng, school, [いえいえ。, Ie ie, Đâu có đâu]]
+      - [にあっていますね。, Niatte imasu ne, Hợp với bạn lắm, khen quần áo, shop]
+  - id: cong-viec
+    name: nơi làm việc
+    words: công ty|công việc|nơi làm việc|công sở|đồng nghiệp|văn phòng|đi làm
+    ask: Nhận việc từ sếp, bạn trả lời câu nào?
+    answer: しょうちしました。
+    phrases:
+      - [おつかれさまです。, Otsukaresama desu, Bạn vất vả rồi, gặp đồng nghiệp, office]
+      - [しょうちしました。, Shouchi shimashita, Tôi đã rõ ạ, nhận việc, office]
+      - [かくにんします。, Kakunin shimasu, Để tôi kiểm tra, kiểm tra lại, office]
+      - [少々お待ちください。, Shoushou omachi kudasai, Xin chờ một chút, để khách chờ, office]
+      - [おさきにしつれいします。, Osaki ni shitsurei shimasu, Tôi xin phép về trước, tan làm, office]
+  - id: suc-khoe
+    name: khám bệnh
+    words: khám bệnh|bệnh viện|bị ốm|bị bệnh|sức khỏe|đi khám
+    ask: Bị đau đầu, bạn nói câu nào?
+    answer: あたまがいたいです。
+    phrases:
+      - [ぐあいがわるいです。, Guai ga warui desu, Tôi thấy không khỏe, không khỏe, clinic]
+      - [あたまがいたいです。, Atama ga itai desu, Tôi bị đau đầu, đau đầu, clinic]
+      - [ねつがあります。, Netsu ga arimasu, Tôi bị sốt, bị sốt, clinic]
+      - [くすりをください。, Kusuri o kudasai, Cho tôi xin thuốc, lấy thuốc, clinic]
+      - [びょういんはどこですか。, Byouin wa doko desu ka, "Bệnh viện ở đâu?", tìm bệnh viện, street]

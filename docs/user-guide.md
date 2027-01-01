@@ -187,6 +187,25 @@ flowchart LR
 - **TikTok:** PAOS gửi bản nháp vào Hộp thư. Bạn mở TikTok, dán chú thích rồi bấm đăng.
 - **"Đã lên"** nghĩa là PAOS đã đọc lại được bài. *Cần bạn mở xem* nghĩa là quá 24 giờ chưa thấy.
 
+### Ba cách giao việc cho AI Manager (ADR-0077)
+
+1. **Gõ một chủ đề**: `3 câu chào hỏi người Nhật dùng hằng ngày`. PAOS hiểu là làm một video.
+2. **Một câu giao việc**: `Làm 3 video, mỗi video 3 câu xin lỗi, từ ngày mai lúc 20 giờ`.
+3. **Dán nguyên đề bài** có các mục CHỦ ĐỀ, NỘI DUNG, KẾT THÚC… Dán nhiều đề bài một lúc cũng được, mỗi đề bài bắt đầu bằng
+   `Video số 1`, `Video số 2`.
+
+Câu tiếng Nhật bạn viết được giữ nguyên từng chữ. Mỗi câu cần có cách đọc và nghĩa:
+
+```text
+1. こんにちは。
+   Cách đọc: Konnichiwa
+   Nghĩa: Xin chào (ban ngày)
+```
+
+Viết gọn `こんにちは (Konnichiwa) – Xin chào` cũng hiểu. Chỉ đưa chủ đề thì PAOS lấy câu trong kho: chào hỏi, tạm biệt, cảm ơn,
+xin lỗi, làm quen, ăn uống, mua sắm, hỏi đường, nhờ giúp đỡ, khen ngợi, nơi làm việc, khám bệnh. Chủ đề khác: tích *Viết ý bằng
+ChatGPT* hoặc dán sẵn câu.
+
 ### Theo dõi việc đã giao và thông báo (ADR-0076)
 
 Màn **AI Manager**, khung *Việc đã giao*: mỗi việc cho thấy đang ở bước nào và trạng thái hiện tại. *Xem chi tiết* mở kế hoạch,

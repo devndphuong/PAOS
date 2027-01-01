@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agents.lesson import bank
+from agents.lesson import bank, phrases
 from agents.lesson.agent import LessonAgent
 from sdk.agent import AgentError
 
@@ -144,3 +144,33 @@ async def test_both_shapes_come_from_one_reading(tmp_path: Path) -> None:
     [job] = [p for ref, p in ctx.calls if ref == "video.lesson@1"]
     assert job["wide_places"] == {"other": "16:9 other.png", "you": "16:9 you.png"}
     assert {"bai-hoc.mp4", "bai-hoc-ngang.mp4"} <= set(ctx.files)
+
+
+async def test_a_phrase_lesson_has_a_scene_for_each_phrase_and_a_reply(tmp_path: Path) -> None:
+    ctx = _Ctx(tmp_path)
+    topic = phrases.topic_of("cảm ơn")
+    assert topic is not None
+    await _run(ctx, phrases.build("2 câu cảm ơn", topic["phrases"][:2], "kind_woman"))
+    [job] = [p for ref, p in ctx.calls if ref == "video.lesson@1"]
+    said = {k: v["text"] for k, v in job["voices"].items()}
+    assert said["ja0"] == "ありがとうございます。"
+    assert said["back0"] == "どういたしまして。"  # có câu đáp thì đáp đúng câu đó
+    assert said["back1"] == said["ja1"]  # không có thì nói theo, không bịa thêm
+    assert said["vi1"] == "Cảm ơn nhé."
+    assert set(job["lesson"]["places"]) == {"s0", "s1"}
+
+
+async def test_a_phrase_lesson_never_settles_for_a_plain_background(tmp_path: Path) -> None:
+    lesson = phrases.build("2 câu", phrases.topics()[0]["phrases"][:2])
+    with pytest.raises(RuntimeError, match="card bận"):
+        await _run(_Ctx(tmp_path, draws=False), lesson)
+
+    class _Once(_Ctx):
+        async def call(self, ref: str, payload: dict[str, Any]) -> dict[str, Any]:
+            self.draws = ref != "image.illustrate@1" or any(r == ref for r, _ in self.calls)
+            return await super().call(ref, payload)
+
+    ctx = _Once(tmp_path)  # lần đầu thiếu bộ nhớ, lần hai được
+    await _run(ctx, lesson)
+    [job] = [p for ref, p in ctx.calls if ref == "video.lesson@1"]
+    assert set(job["lesson"]["places"]) == {"s0", "s1"}

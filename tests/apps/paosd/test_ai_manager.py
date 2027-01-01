@@ -581,3 +581,17 @@ async def test_reminders_arriving_together_start_one_job(world: _World) -> None:
 )  # fmt: skip
 def test_text_on_screen_is_short_and_never_cut_with_dots(sentence: str, shown: str) -> None:
     assert headline(sentence) == shown
+
+
+async def test_a_pasted_brief_becomes_a_phrase_video(world: _World) -> None:
+    from tests.agents.strategist.test_brief import REAL  # noqa: PLC0415
+
+    await world.channel(scope.DEFAULT_BRAND, niche="Tiếng Nhật", formats=["language-dialogue"])
+    async with world.web() as web:
+        ask = await _planned(web, REAL)
+        assert "こんばんは。 Konbanwa: Chào buổi tối" in ask["detail"]["Kế hoạch"]
+        await _decide(web, ask)
+        [content] = await _poll(lambda: web.get("/v1/contents"), lambda c: c and c[0]["variants"])
+        assert content["body"]["lesson"]["kind"] == "phrases"
+        assert content["title"] == "3 câu chào hỏi người Nhật sử dụng hàng ngày"
+        assert "こんにちは" in content["variants"][0]["caption"]

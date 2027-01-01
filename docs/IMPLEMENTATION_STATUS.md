@@ -79,6 +79,7 @@ bài giảng dài, mẹo nhớ từ) và bốn định dạng làm ở màn riê
 - [x] YouTube: chọn Shorts, video ngang hoặc cả hai (ADR-0074)
 - [x] Đăng thẳng video có sẵn, không qua AI Manager (ADR-0075)
 - [x] Xóa thật mọi dữ liệu tự tạo, theo dõi việc đã giao, thông báo (ADR-0076)
+- [x] AI Manager đọc đề bài viết sẵn, chủ đề gõ trống, nhiều đề bài một lần; bài mẫu câu tiếng Nhật (ADR-0077)
 - [ ] Facebook: đăng video khung ngang
 
 ## Phase 7 và 8

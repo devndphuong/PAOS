@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
 
-from agents.strategist import library
+from agents.lesson import phrases
+from agents.strategist import brief, library
 
 MAX_ITEMS = 30
 _DEFAULT_TIME = time(9, 0)
@@ -41,7 +42,17 @@ _OTHER_LANGUAGE = re.compile(
     rf"(?:{_LEARN})[^.;]*tiếng (anh|hàn|trung|hoa|pháp|đức|thái)"
     rf"|tiếng (anh|hàn|trung|hoa|pháp|đức|thái)[^.;]*(?:{_LEARN})"
 )
-_MAKE = re.compile(rf"chiến dịch|kế hoạch|tạo|làm|viết|sản xuất|lên lịch|{_THING}")
+_JAPAN = re.compile(
+    r"\bnhật\b(?! (?:ký|ki|báo|thực|trình))|日本"
+)  # "người Nhật", "câu Nhật", "ở Nhật"
+_SAYINGS = re.compile(
+    rf"\b{_NUM}\s+(?:mẫu |kiểu )?(?:câu|cụm từ|cách nói|cách chào|lời chào)\b"
+    r"(?! (?:hỏi(?! (?:đường|giá|thăm|tên))|đố|chuyện|thơ|nói hay))"
+)
+_ABOUT_ME = re.compile(r"\s*bạn (?:là|có|làm|biết)\b")  # hỏi về chính AI Manager
+_TO_ME = re.compile(r"\bbạn (?:là|có|làm|biết)\b|^(?:xin chào|chào|hello|hi|alo|ok|cảm ơn)\b")
+_TOPIC_WORDS = 5  # chỉ đưa chủ đề, không nói "làm video": từ chừng này chữ mới dám hiểu thay
+MAKE = re.compile(rf"chiến dịch|kế hoạch|tạo|làm|viết|sản xuất|lên lịch|{_THING}")
 
 
 @dataclass(frozen=True)
@@ -54,6 +65,7 @@ class Ask:
     notes: list[str] = field(default_factory=list)
     formats: list[str] = field(default_factory=list)  # định dạng được gọi tên; rỗng: kênh quyết
     youtube: str = ""  # both | shorts | video; rỗng: theo kênh
+    briefs: list[brief.Brief] = field(default_factory=list)  # đề bài viết sẵn, mỗi video một cái
     refusal: str = ""  # lý do không nhận, khi hiểu yêu cầu nhưng chưa làm được
 
 
@@ -112,6 +124,29 @@ _NO_LANGUAGE = (
 )
 
 
+def is_japanese(text: str, channel: dict[str, Any]) -> bool:
+    """Câu này nói về tiếng Nhật, hoặc kênh vốn dạy tiếng Nhật."""
+    about = f"{channel.get('niche') or ''} {channel.get('name') or ''}".lower()
+    japanese = _JAPAN.search(text) or phrases.JAPANESE.search(text) or _JAPANESE.search(about)
+    return bool(japanese and not _ABOUT_JAPAN_ONLY.search(text))
+
+
+def wants_phrases(text: str, content: str, channel: dict[str, Any]) -> bool:
+    """Bài mẫu câu: đề bài viết sẵn câu Nhật, hoặc xin "3 câu chào hỏi" ở kênh tiếng Nhật."""
+    if phrases.given(content):
+        return True
+    if not is_japanese(text, channel) or _OTHER_LANGUAGE.search(text):
+        return False
+    asked = _SAYINGS.search(text)
+    return bool(asked or (phrases.topic_of(text) and not _SPEAKING.search(text)))
+
+
+def how_many(text: str) -> int:
+    """Số câu trong mỗi video; không nói thì theo cỡ thường."""
+    found = _SAYINGS.search(text.lower())
+    return min(phrases.MOST, max(1, _n(found[1]))) if found else phrases.USUAL
+
+
 def wanted_formats(text: str) -> tuple[list[str], str]:
     """(định dạng được gọi tên, lý do từ chối). Tên gọi thắng chủ đề: "mẹo học tiếng Nhật" là mẹo,
     còn "hội thoại tiếng Nhật" là bài học có nhân vật."""
@@ -133,22 +168,29 @@ def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
     request: str, now: datetime, channel: dict[str, Any] | None = None
 ) -> Ask:
     channel = channel or {}
-    text = unicodedata.normalize("NFC", request).lower()
-    making = _MAKE.search(text) is not None
+    request = unicodedata.normalize("NFC", request)
+    briefs = brief.read(request)
+    content = "\n".join(b.get("content") for b in briefs) if briefs else request
+    text = ("\n".join(dict.fromkeys(b.orders for b in briefs)) if briefs else request).lower()
+    sayings = wants_phrases(text, content, channel)
+    topical = len(text.split()) >= _TOPIC_WORDS and not _TO_ME.search(text)
+    making = bool(briefs or sayings or topical or MAKE.search(text))
     counted = re.search(rf"\b{_NUM}\s+{_THING}", text)
-    if _REPORT.search(text) and not counted and "chiến dịch mới" not in text:
+    if _REPORT.search(text) and not counted and not briefs and "chiến dịch mới" not in text:
         return Ask("report")
-    if not making:
+    if not making or (_ABOUT_ME.match(text) and not briefs and not counted):
         return Ask("unclear")
-    formats, refusal = wanted_formats(text)
+    formats, refusal = ([library.PHRASES], "") if sayings else wanted_formats(text)
     if refusal:
         return Ask("unclear", refusal=refusal)
 
     notes = [
         f"Chưa tự dựng được định dạng “{library.formats()[k]['name']}” nên không có trong kế hoạch"
         for k in library.named(text)
-        if formats != [library.LESSON] and k not in formats
+        if formats not in ([library.LESSON], [library.PHRASES]) and k not in formats
     ]
+    if not briefs and not MAKE.search(text):
+        notes.append("Bạn chỉ đưa chủ đề nên tôi hiểu là làm một video")
     days = re.search(rf"\b{_NUM}[\s-]*ngày(?!\s*(?:{_NUM}|tháng))", text)
     weeks = re.search(rf"\b{_NUM}\s*tuần(?! (?:sau|tới))", text)
     months = re.search(rf"\b{_NUM}\s*tháng(?! (?:sau|tới|\d))", text)
@@ -172,6 +214,8 @@ def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
         count = _n(counted[1])
     else:
         count = span or 1
+    if len(briefs) > 1:
+        count = len(briefs)
     if span and count > span * per_day:
         per_day = -(-count // span)
     if count > MAX_ITEMS:
@@ -201,7 +245,7 @@ def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
         if channel.get("autopost") in (None, "", "ask"):
             notes.append("Tôi không tự đăng. Video xong, bạn duyệt rồi bấm Đăng hoặc hẹn giờ")
     shape = _youtube(text) if "youtube" in platforms else ""
-    return Ask("campaign", count, per_day, platforms, starts, notes, formats, shape)
+    return Ask("campaign", count, per_day, platforms, starts, notes, formats, shape, briefs)
 
 
 def _youtube(text: str) -> str:

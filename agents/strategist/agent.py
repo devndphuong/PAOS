@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from agents.lesson import bank
+from agents.lesson import bank, phrases
+from agents.lesson.agent import VOICES
 from agents.strategist import ideas, library
-from agents.strategist.understand import Ask, as_dict, slots, understand
+from agents.strategist.brief import Brief
+from agents.strategist.understand import MAKE, Ask, as_dict, how_many, slots, understand
 from sdk.agent import (
     AgentContext,
     AgentError,
@@ -31,6 +34,9 @@ _POSTING = {
     "plan": "DUYỆT KẾ HOẠCH NÀY LÀ DỰNG VÀ ĐĂNG CÔNG KHAI LUÔN, không hỏi lại",
 }
 _TRIES = 3  # số lượt viết lại tối đa cho mỗi nhóm ý
+
+
+_MORE = "Tích “Viết ý bằng ChatGPT” rồi giao lại, hoặc dán sẵn câu Nhật kèm nghĩa."
 
 
 class StrategistAgent:
@@ -61,7 +67,7 @@ class StrategistAgent:
         notes = list(ask.notes)
         channel: dict[str, Any] = self._inputs.get("brand") or {}
         used = [str(x) for x in self._inputs.get("used_formats") or []]
-        self._sources = self._gather(channel)
+        self._sources = self._gather(channel, ask)
         weights = {str(k): float(v) for k, v in (self._inputs.get("format_weights") or {}).items()}
         chosen = library.choose(ask.count, channel, ask.formats, used, bool(self._sources), weights)
         if not chosen:
@@ -119,9 +125,10 @@ class StrategistAgent:
             data={"plan": made_plan, "question": question, "summary": summary(made_plan)}
         )
 
-    def _gather(self, channel: dict[str, Any]) -> str:
-        """Tư liệu của lần giao này trước, rồi tới tư liệu nền của kênh."""
-        parts = [self._inputs.get("sources"), channel.get("facts")]
+    def _gather(self, channel: dict[str, Any], ask: Ask) -> str:
+        """Tư liệu của lần giao này trước (kể cả mục NỘI DUNG của đề bài), rồi tới nền của kênh."""
+        written = [b.get("content") for b in ask.briefs]
+        parts = [self._inputs.get("sources"), *written, channel.get("facts")]
         return "\n\n".join(str(p).strip() for p in parts if str(p or "").strip())
 
     async def _fill(
@@ -129,10 +136,15 @@ class StrategistAgent:
     ) -> list[dict[str, Any]]:
         """Nội dung cho từng chỗ, đúng thứ tự định dạng đã chọn."""
         prepared = [n for n, k in enumerate(chosen) if k == library.LESSON]
-        written = [n for n, k in enumerate(chosen) if k != library.LESSON]
+        sayings = [n for n, k in enumerate(chosen) if k == library.PHRASES]
+        written = [n for n in range(len(chosen)) if n not in {*prepared, *sayings}]
         found: dict[int, dict[str, Any]] = {}
         if prepared:
             found |= zip(prepared, self._lessons(len(prepared), ask, notes), strict=False)
+        if sayings:
+            found |= zip(
+                sayings, await self._sayings(len(sayings), ask, channel, notes), strict=False
+            )
         if written:
             themes = library.pillars(channel)
             jobs = {}
@@ -178,6 +190,85 @@ class StrategistAgent:
         if len(chosen) < count:
             notes.append(f"Chỉ còn {len(chosen)} bài soạn sẵn chưa dùng, bạn cần {count}")
         return [bank.outline(x) for x in chosen]
+
+    async def _sayings(
+        self, count: int, ask: Ask, channel: dict[str, Any], notes: list[str]
+    ) -> list[dict[str, Any]]:
+        """Câu người dùng dán sẵn thì giữ nguyên từng chữ; chỉ có chủ đề thì lấy trong kho."""
+        host = str(channel.get("host") or "")
+        host = host if host in VOICES else ""
+        request = str(self._inputs["request"])
+        jobs = list(ask.briefs) or [Brief("", {"topic": "", "content": request})] * count
+        made: list[dict[str, Any]] = []
+        said: list[str] = []
+        taken: set[str] = set()
+        for job in jobs[:count]:
+            about = job.topic or (request if not ask.briefs else job.orders)
+            own = phrases.given(job.get("content"))
+            if own:
+                groups, title = [own[: phrases.MOST]], job.topic or _title(own, about)
+                if len(own) > phrases.MOST:
+                    said.append(f"Mỗi video tối đa {phrases.MOST} câu, tôi lấy các câu đầu")
+            else:
+                groups, title = [await self._pick(about, how_many(about), taken, said)], job.topic
+            for group in groups:
+                taken |= {p["ja"] for p in group}
+                topic = phrases.topic_of(about)
+                name = (
+                    title or _named(request, count) or f"{len(group)} câu {_kind(topic)}tiếng Nhật"
+                )
+                again = sum(i["title"].startswith(name[:1].upper() + name[1:]) for i in made)
+                name += f", phần {again + 1}" if again else ""
+                lesson = phrases.build(name, group, host, _question(job) or _asked(topic, group))
+                wrong = phrases.problems(lesson)
+                if wrong:
+                    raise AgentError(
+                        ErrorCode.INVALID_INPUT, f"“{name}”: {'; '.join(wrong)}",
+                        hint="Thêm dòng “Cách đọc: …” và “Nghĩa: …” dưới câu đó rồi giao lại",
+                    )  # fmt: skip
+                made.append(phrases.outline(lesson))
+        if any(phrases.given(j.get("content")) for j in jobs):
+            notes.append(
+                "Câu tiếng Nhật, cách đọc và nghĩa lấy nguyên từ đề bài, không thêm câu nào"
+            )
+        notes += dict.fromkeys(said)
+        notes.append(
+            "Mạch video: hai nhân vật gặp nhau, mỗi câu một bối cảnh riêng (nghe nhanh, nghe chậm, "
+            "nhân vật kia đáp lại), rồi câu hỏi cuối"
+        )
+        return made
+
+    async def _pick(
+        self, about: str, many: int, taken: set[str], notes: list[str]
+    ) -> list[dict[str, Any]]:
+        """Câu theo chủ đề: kho soạn sẵn trước, kho không có thì ChatGPT nếu người dùng đã chọn."""
+        topic = phrases.topic_of(about)
+        left = [p for p in topic["phrases"] if p["ja"] not in taken] if topic else []
+        if topic and left:
+            if len(left) < many:
+                notes.append(f"Kho chỉ còn {len(left)} câu {topic['name']}, bạn cần {many}")
+            notes.append("Câu tiếng Nhật do AI soạn sẵn: bạn đọc kỹ từng câu trước khi duyệt")
+            return left[:many]
+        if self._inputs.get("engine") == "chatgpt":
+            notes.append("Câu tiếng Nhật do ChatGPT viết: bạn kiểm kỹ từng câu trước khi duyệt")
+            return await self._outside(about, many, taken)
+        known = ", ".join(t["name"] for t in phrases.topics())
+        raise AgentError(
+            ErrorCode.INVALID_INPUT,
+            ("Kho câu soạn sẵn chưa có chủ đề này" if not topic
+             else f"Đã lấy hết câu {topic['name']} trong kho") + f". {_MORE} Kho đang có: {known}",
+            hint=_MORE,
+        )  # fmt: skip
+
+    async def _outside(self, about: str, many: int, taken: set[str]) -> list[dict[str, Any]]:
+        out = await self._ctx.call("text.assist@1", phrases.order(about, many, sorted(taken)))
+        found = phrases.accept(out.get("text") or "", many)
+        if len(found) < many:
+            raise AgentError(
+                ErrorCode.QUALITY_BELOW_THRESHOLD, "ChatGPT chưa viết đủ câu đúng khuôn",
+                hint="Giao lại, hoặc dán sẵn câu Nhật kèm nghĩa",
+            )  # fmt: skip
+        return found
 
     async def _write_ideas(
         self, request: str, channel: dict[str, Any], jobs: dict[int, ideas.Job]
@@ -297,6 +388,34 @@ class StrategistAgent:
             "StrategistAgent không hỗ trợ resume()",
             hint="Chạy lại từ đầu; các đoạn đã viết lấy lại từ cache",
         )
+
+
+def _title(own: list[dict[str, Any]], about: str) -> str:
+    topic = phrases.topic_of(about)
+    return f"{len(own)} câu {_kind(topic)}tiếng Nhật"
+
+
+def _kind(topic: dict[str, Any] | None) -> str:
+    return f"{topic['name']} " if topic else ""
+
+
+def _named(request: str, count: int) -> str:
+    """Người dùng chỉ gõ chủ đề thì chủ đề đó là tên video."""
+    line = " ".join(request.split()).strip(" .")
+    plain = count == 1 and len(line) <= 70 and not MAKE.search(line.lower())  # noqa: PLR2004
+    return line if plain else ""
+
+
+def _question(job: Brief) -> str:
+    """Câu hỏi cuối bài ghi ở mục KẾT THÚC, bỏ lời dặn "Đặt câu hỏi:" đứng trước."""
+    text = " ".join(job.get("ending").split())
+    found = re.search(r"([^:.!]*\?)", text)
+    return found[1].strip(' "“”') if found else ""
+
+
+def _asked(topic: dict[str, Any] | None, group: list[dict[str, Any]]) -> str:
+    """Câu hỏi sẵn của chủ đề, chỉ dùng khi câu trả lời có trong video."""
+    return str(topic["ask"]) if topic and topic.get("answer") in [p["ja"] for p in group] else ""
 
 
 def _shape(channel: dict[str, Any], ask: Ask) -> str:

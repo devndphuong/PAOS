@@ -14,7 +14,7 @@ from kernel.errors import PaosError
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    request: str = Field(min_length=2, max_length=2000)
+    request: str = Field(min_length=2, max_length=20000)
     engine: Literal["", "chatgpt"] = ""
     photos: list[str] = Field(default_factory=list, max_length=30)
     sources: str = Field(default="", max_length=40000)

@@ -1450,3 +1450,18 @@ dựng được khung dọc. Chủ sở hữu muốn tự chọn một hoặc c�
 **Giới hạn.** Bản sao lưu cơ sở dữ liệu còn chữ của thứ đã xóa cho tới khi hết hạn (14 bản). `audit_log` không xóa được theo thiết kế: từ nay chỉ ghi mã, nhưng các dòng cũ có thể còn tiêu đề.
 
 **Đã loại.** Thông báo của Windows: cần thêm quyền và trùng với chuông trong ứng dụng.
+
+## ADR-0077 — AI Manager đọc đề bài viết sẵn; bài mẫu câu tiếng Nhật (2027-01-02)
+
+**Bối cảnh.** Chủ kênh dán một đề bài đầy đủ (CHỦ ĐỀ, NỘI DUNG, HÌNH ẢNH…) và bị từ chối: bộ đọc dò từ khóa trên toàn văn, thấy "nhân vật hoạt hình" ở mục HÌNH ẢNH nên tưởng là định dạng "Hoạt hình hội thoại". Gõ "3 câu chào hỏi…" cũng bị từ chối vì thiếu chữ "làm video". Bộ dựng bài học thì chỉ có một mạch "nói sai, sửa đúng".
+
+**Quyết định.**
+1. `agents/strategist/brief.py` tách đề bài theo mục. Số lượng, ngày giờ, tên định dạng chỉ đọc ở mục nói về việc đó; mục tả hình và kịch bản không đổi được định dạng. Dán nhiều đề bài ("Video 1…", "Video 2…") thì mỗi đề bài một video.
+2. Câu chỉ nêu chủ đề được hiểu là làm một video và nói rõ điều đó trong kế hoạch. Vẫn phải qua bước bạn duyệt, nên hiểu rộng không gây hại.
+3. Định dạng mới `language-phrases`: hai nhân vật gặp nhau, mỗi câu một bối cảnh vẽ riêng, nghe nhanh, nghe chậm, nhân vật kia đáp lại, rồi câu hỏi cuối. Khung dọc và ngang.
+4. Câu Nhật, cách đọc, nghĩa trong đề bài được giữ nguyên từng chữ. Chỉ có chủ đề thì lấy ở kho `agents/lesson/phrases.yaml` (12 chủ đề). Ngoài kho thì ChatGPT viết, và chỉ khi người dùng tích chọn. Thiếu nghĩa hay cách đọc thì nói đúng câu nào thiếu.
+5. Đề bài tiếng Việt: mục NỘI DUNG thành tư liệu, mỗi câu viết ra phải dựa vào đó.
+
+**Giới hạn.** Mục KỊCH BẢN và HÌNH ẢNH chưa điều khiển từng cảnh: mạch video cố định và kế hoạch nói rõ mạch đó. Mẫu câu chỉ có tiếng Nhật. Mỗi video tối đa 6 câu.
+
+**Đã loại.** Để mô hình trên máy hiểu đề bài: chậm trên máy này và hay đọc sai số lượng, ngày giờ. Để nó viết câu Nhật: chưa đủ tin để đem dạy (ADR-0069).

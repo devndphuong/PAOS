@@ -30,7 +30,7 @@ def test_every_format_is_fully_described(key: str) -> None:
         assert engine["name"]
         assert set(made.get("scenes", [])) <= KINDS
         assert len(made.get("scenes", [])) == len(made.get("tags", [])) <= 3
-    if item["state"] == "auto" and key != library.LESSON:
+    if item["state"] == "auto" and key not in (library.LESSON, library.PHRASES):
         assert len(item["write"]["points"]) == 3
         assert item["write"]["angles"]
 

@@ -10,7 +10,7 @@ from typing import Any
 
 from providers import clips, keepwarm
 from providers import media_common as mc
-from providers.local_lesson import cast, props, sound, timeline
+from providers.local_lesson import cast, phrases, props, sound, timeline
 from providers.local_studio import audio
 from providers.local_toon.produce import _note, _srt, score_line
 
@@ -20,6 +20,8 @@ _SHAPES = {
     "9:16": ((1080, 1920), "providers.local_lesson.film:Film", ""),
     "16:9": ((1920, 1080), "providers.local_lesson.wide:Wide", "-ngang"),
 }
+_PHRASES = {"9:16": "providers.local_lesson.phrases:Phrases",
+            "16:9": "providers.local_lesson.phrases:Wide"}  # fmt: skip
 _SHOTS = 9
 
 
@@ -27,6 +29,10 @@ def check_lesson(lesson: dict[str, Any]) -> None:
     for who in ("you", "other"):
         if lesson["cast"].get(who) not in cast.SPEC:
             raise ValueError(f"không có nhân vật {lesson['cast'].get(who)!r}")
+    if lesson.get("kind") == phrases.KIND:
+        if not lesson["phrases"]:
+            raise ValueError("bài chưa có câu nào")
+        return
     unknown = [x for x in lesson["things"] if x not in props.names()]
     if unknown or len(lesson["things"]) != 3:
         raise ValueError(f"cần đúng 3 món đồ có trong kho, không vẽ được: {unknown}")
@@ -43,7 +49,7 @@ def _voice(ffmpeg: str, source: Path, speed: float, out: Path) -> Any:
 
 
 def plan_for(
-    ffmpeg: str, voices: dict[str, dict[str, Any]], work: Path
+    ffmpeg: str, voices: dict[str, dict[str, Any]], work: Path, lesson: dict[str, Any]
 ) -> tuple[dict[str, Any], list[tuple[float, Any]]]:
     spoken: list[tuple[float, Any]] = []
 
@@ -62,6 +68,8 @@ def plan_for(
         spoken.append((start, samples))
         return line
 
+    if lesson.get("kind") == phrases.KIND:
+        return phrases.build(say, lesson), spoken
     return timeline.build(say), spoken
 
 
@@ -78,12 +86,14 @@ def produce(payload: dict[str, Any], process: str = "") -> dict[str, Any]:
     lesson = payload["lesson"]
     check_lesson(lesson)
     work = mc.new_work_dir()
-    plan, spoken = plan_for(ffmpeg, payload["voices"], work)
+    plan, spoken = plan_for(ffmpeg, payload["voices"], work, lesson)
     keepwarm.ARTIST.stop()  # trả bộ nhớ cho ba tiến trình dựng
     total = round(plan["seconds"] * FPS)
     marks = [round(total * i / _SHOTS) for i in range(_SHOTS + 1)]
     mix = work / "mix.wav"
-    audio.write_wav(mix, sound.track(plan, spoken, int(lesson.get("seed") or 4)))
+    sayings = lesson.get("kind") == phrases.KIND
+    score = phrases.track if sayings else sound.track
+    audio.write_wav(mix, score(plan, spoken, int(lesson.get("seed") or 4)))
 
     def note(done: int, total: int, new: int, seconds: float) -> None:
         _note(process, done=done, total=total, new=new, seconds=seconds)
@@ -92,6 +102,7 @@ def produce(payload: dict[str, Any], process: str = "") -> dict[str, Any]:
     made = []
     for aspect in aspects:
         size, painter, tail = _SHAPES[aspect]
+        painter = _PHRASES[aspect] if sayings else painter
         places = payload.get("wide_places") if aspect == "16:9" else None
         job = {"lesson": {**lesson, "places": places or lesson.get("places") or {}}, "plan": plan}
         shots = [clips.Clip(painter, job, size, a, b) for a, b in pairwise(marks)]

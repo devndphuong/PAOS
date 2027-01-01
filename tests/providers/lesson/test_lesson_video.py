@@ -11,8 +11,9 @@ import numpy as np
 import pytest
 
 from agents.lesson import bank
+from agents.lesson import phrases as sayings
 from providers import media_common as mc
-from providers.local_lesson import cast, look, props, sound, timeline
+from providers.local_lesson import cast, look, phrases, props, sound, timeline
 from providers.local_lesson.acting import RATE, REST, perform
 from providers.local_lesson.film import Film, differing
 from providers.local_lesson.produce import check_lesson
@@ -134,3 +135,20 @@ def test_wide_shape_has_its_own_layout_for_every_scene() -> None:
     assert {f"_{k}" for k in own} | {"_practice", "_your_turn"} <= set(vars(Wide))
     assert (Wide.W, Wide.H) == (1920, 1080)
     assert Wide.MIDDLE + Wide.ROOM / 2 < Wide.W
+
+
+def test_phrase_lesson_times_and_seats() -> None:
+    topic = sayings.topics()[0]
+    lesson = sayings.build("3 câu chào hỏi", topic["phrases"][:3], "kind_woman", topic["ask"])
+
+    def say(_key: str, start: float, who: str, speed: float) -> dict[str, Any]:
+        return {"who": who, "start": start, "end": start + 1.2 / speed}
+
+    plan = phrases.build(say, lesson)
+    assert [k for k, _ in timeline.segments(plan)] == ["hook", "p0", "p1", "p2", "ask"]
+    lines = sorted(plan["lines"].values(), key=lambda x: x["start"])
+    assert all(a["end"] < b["start"] for a, b in pairwise(lines))  # không ai nói đè ai
+    assert plan["seconds"] - lines[-1]["end"] > 3  # đủ lâu để đọc câu hỏi và nghĩ
+    check_lesson(lesson)
+    with pytest.raises(ValueError, match="nhân vật"):
+        check_lesson({**lesson, "cast": {"you": "ai-do", "other": "kind_woman"}})

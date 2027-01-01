@@ -18,7 +18,7 @@ let formats = {}; // mã định dạng -> tên
 
 function composer(canUseGpt) {
   if (box) return box;
-  const text = h("textarea", { rows: "3", maxlength: "2000", placeholder: "Bạn muốn làm gì? Nói chủ đề, số lượng, nền tảng, ngày bắt đầu…", "aria-label": "Yêu cầu cho AI Manager" });
+  const text = h("textarea", { rows: "5", maxlength: "20000", placeholder: "Bạn muốn làm gì? Gõ một chủ đề (3 câu chào hỏi), một câu giao việc, hoặc dán nguyên đề bài có CHỦ ĐỀ, NỘI DUNG… Dán nhiều đề bài một lúc cũng được.", "aria-label": "Yêu cầu cho AI Manager" });
   const gpt = h("input", { type: "checkbox", id: "manager-gpt" });
   const send = h("button", { class: "btn primary" }, "Giao việc");
   const sources = h("textarea", { rows: "5", maxlength: "40000", placeholder: "Mỗi dòng một dữ kiện. Với video đánh giá, ghi rõ: Được: … / Chưa được: … / Hợp với: …", "aria-label": "Tư liệu để AI dựa vào" });

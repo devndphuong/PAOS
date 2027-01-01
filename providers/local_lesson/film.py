@@ -71,6 +71,11 @@ class Film:
         context = surface._gr if surface.gpu else None
         self.key = self.lesson["cast"]
         self.puppets = {who: Puppet(self.key[who], context) for who in ("you", "other")}
+        self._photos: dict[tuple[str, float], Any] = {}
+        self._prepare()
+
+    def _prepare(self) -> None:
+        """Diễn xuất của từng người, tính sẵn một lần."""
         at, lines = self.at, self.lines
         moods = timeline.beats(self.plan)
         greet = [(at["reply"], at["swap"]), (at["why"], at["fix"]), (at["turn"], at["reveal"])]
@@ -84,7 +89,9 @@ class Film:
             for who, seed in (("you", 3), ("other", 8))
         }  # fmt: skip
         self.mask = differing(self.lesson["turn"]["ja"], self.lesson["right"]["ja"])
-        self._photos: dict[tuple[str, float], Any] = {}
+
+    def _scene(self, name: str) -> Any:
+        return self._practice if name in ("swap", "turn") else getattr(self, f"_{name}")
 
     # --- nét cơ bản -------------------------------------------------------------------------
     def font(self, size: float, language: str = "vi", weight: str = "ExtraBold") -> Any:
@@ -562,8 +569,7 @@ class Film:
         )
         canvas.scale(kick, kick)
         canvas.translate(-self.W / 2, -self.H / 2)
-        scene = self._practice if name in ("swap", "turn") else getattr(self, f"_{name}")
-        scene(t, u)
+        self._scene(name)(t, u)
         canvas.restore()
         bar = skia.Rect.MakeXYWH(0, self.H - 14, self.W * t / self.seconds, 14)
         canvas.drawRect(bar, fill(CORAL))

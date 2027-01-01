@@ -15,7 +15,7 @@ from typing import Any
 import yaml
 
 _ROOT = Path(__file__).resolve().parents[2]
-LESSON = "language-dialogue"
+LESSON, PHRASES = "language-dialogue", "language-phrases"
 # YouTube nhận cả hai khung: dọc thành Shorts, ngang thành video thường (ADR-0074).
 YOUTUBE = {
     "both": "Cả Shorts và video ngang",
