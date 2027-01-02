@@ -38,9 +38,11 @@ def set_scene(script: dict[str, Any], scene: str, described: str = "") -> None:
     tiếng Anh; lời tả nhắc tới người thì lấy nơi có sẵn trong kho, kẻo tranh nền vẽ ra người."""
     if not scene or not script.get("places"):
         return
-    known = phrases.place_named(scene)
+    bank, known = phrases._bank()["places"], phrases.spot(scene)
     if not described or (known and _PEOPLE_IN.search(scene)):
-        described = phrases._bank()["places"][known or phrases.place_for(scene)]
+        described = bank[phrases.place_for(scene)]
+    elif known:  # lời tả soạn sẵn đứng trước: "Japanese language class" một mình thì vẽ ra con phố
+        described = f"{bank[known]}, {described[:1].lower()}{described[1:]}"
     script["places"][0] |= {"name": scene[:60], "scene_en": described}
 
 

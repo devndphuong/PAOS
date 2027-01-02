@@ -59,6 +59,10 @@
     },
     "wide_places": {
       "type": "object"
+    },
+    "captions": {
+      "type": "object",
+      "description": "Khung hình -> cách hiện chữ. look = full: hình một phần, toàn bộ lời thoại một phần (chỉ kiểu hội thoại)."
     }
   }
 }

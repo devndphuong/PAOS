@@ -441,3 +441,32 @@ async def test_the_traditional_cast_is_filmed_as_a_conversation() -> None:
     assert out["outputs"] == ["9:16"]  # khung hỏng không kéo theo khung đã xong
     assert any("khung vuông" in x for x in out["notes"])
     assert any("16:9" in x for x in out["notes"])
+
+
+async def test_the_whole_script_can_be_shown_beside_the_traditional_cast() -> None:
+    ctx = _Ctx()
+    films: list[dict[str, Any]] = []
+    drawn: list[tuple[int, int]] = []
+    call = ctx.call
+
+    async def film(capability: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if capability == "video.lesson@1":
+            films.append(payload)
+            return {"video": {"videos": [{"path": "v.mp4"}], "duration_sec": 9.0}}
+        if capability == "image.illustrate@1":
+            drawn.extend((s["width"], s["height"]) for s in payload["shots"])
+        return await call(capability, payload)
+
+    ctx.call = film  # type: ignore[method-assign]
+    outputs = [
+        {"aspect": "9:16", "subtitles": "both", "captions": {"look": "full", "size": "large"}},
+        {"aspect": "16:9", "subtitles": "none", "captions": {}},
+    ]
+    await _run(ctx, style="puppet", outputs=outputs)
+    tall, wide = films
+    assert tall["captions"]["9:16"]["look"] == "full"
+    assert tall["captions"]["9:16"]["size"] == "large"
+    assert tall["lesson"]["places"] == wide["wide_places"]  # phần hình nằm ngang: dùng chung tranh
+    assert all(w > h for w, h in drawn)
+    assert len(drawn) == 3
+    assert (tall["lesson"]["bare"], wide["lesson"]["bare"]) == (False, True)

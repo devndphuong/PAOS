@@ -6,7 +6,7 @@ import { NAMES, actsTab, castTab, labelled, listCast, lookEditor, modelPicker, n
 const ICONS = { conversation: "💬", story: "📖", education: "🎓", concept: "💡", analysis: "🔍", comparison: "⚖️", debate: "🗣", documentary: "🎥", news: "📰", product: "🛍" };
 const LENGTH_NAMES = { 30: "Khoảng 30 giây", 60: "Khoảng 1 phút", 120: "Khoảng 2 phút", 180: "Khoảng 3 phút" };
 const SUBS = [["yes", "Chỉ ngôn ngữ của video"], ["both", "Thêm dòng tiếng Việt"]];
-const DISPLAY = [["over", "Phụ đề trên hình"], ["full", "Hiện tất cả nội dung"], ["none", "Không phụ đề"]];
+const DISPLAY = [["over", "Phụ đề trên hình"], ["full", "Hiện cả đoạn hội thoại"], ["none", "Không phụ đề"]];
 const LOOKS = [["karaoke", "Chữ sáng theo tiếng"], ["pop", "Từ đang nói nảy lên"], ["box", "Có khung nền"], ["outline", "Chữ trắng viền đen"]];
 const SIZES = [["small", "Nhỏ"], ["medium", "Vừa"], ["large", "Lớn"]];
 const PLACES = [["bottom", "Dưới cùng"], ["lower", "Cao hơn một chút"], ["top", "Trên cùng"]];
@@ -627,18 +627,19 @@ function frameCard(aspect) {
     captions: { ...c, look: v === "full" ? "full" : c.look === "full" ? "karaoke" : c.look },
   });
   const full = c.look === "full";
+  const card = puppetStyle() && !full; // chữ nằm trong thẻ lời thoại vẽ sẵn: cỡ, chỗ, kiểu đã định
   return h("div", { class: frame.on ? "tn-frame on" : "tn-frame" },
     h("label", { class: "tn-pick" }, box, h("span", { class: `tn-ratio r${aspect.replace(":", "x")}` }), h("strong", {}, FRAME_NAMES[aspect])),
     !frame.on ? "" : h("div", {},
       labelled("Phụ đề", select(DISPLAY, frame.subtitles === "none" ? "none" : full ? "full" : "over", show)),
-      frame.subtitles === "none" ? "" : h("div", { class: "row wrap" },
+      frame.subtitles === "none" || card ? "" : h("div", { class: "row wrap" },
         full ? "" : labelled("Nội dung", select(project.script.translated ? SUBS : SUBS.slice(0, 1), frame.subtitles, (v) => set({ subtitles: v }))),
         full ? "" : labelled("Kiểu", select(LOOKS, c.look, (v) => setLook("look", v))),
         labelled("Cỡ chữ", select(SIZES, c.size, (v) => setLook("size", v))),
         full ? "" : labelled("Vị trí", select(PLACES, c.place, (v) => setLook("place", v))),
         ["ja", "zh", "ko"].includes(code) ? labelled(code === "ja" ? "Furigana, romaji" : "Cách đọc", select([["yes", "Hiện"], ["no", "Ẩn"]], c.reading === false ? "no" : "yes", (v) => setLook("reading", v === "yes"))) : "",
         ["vi", "en"].includes(code) ? labelled("Font", select(FONTS, c.font, (v) => setLook("font", v))) : ""),
-      captionDemo(aspect)));
+      card && frame.subtitles !== "none" ? h("p", { class: "hint" }, "Mỗi lời hiện trong một thẻ chữ, theo người đang nói.") : captionDemo(aspect)));
 }
 
 function lookStep() {
@@ -659,20 +660,12 @@ function lookStep() {
       formOf().picture && s.picture ? h("button", { class: "btn", onclick: () => setSetting("picture", "") }, `Bỏ ảnh ${s.picture.slice(-24)}`) : ""));
 }
 
-/** Khung hình của phong cách tranh gốc: phụ đề đã thiết kế sẵn trong thẻ lời thoại. */
-function puppetFrame(aspect) {
-  const frame = frames()[aspect];
-  const box = h("input", { type: "checkbox", onchange: () => { frame.on = box.checked; saveSoon(); draw(); } });
-  box.checked = frame.on;
-  return h("div", { class: frame.on ? "tn-frame on" : "tn-frame" }, h("label", { class: "tn-pick" }, box, h("span", { class: `tn-ratio r${aspect.replace(":", "x")}` }), h("strong", {}, FRAME_NAMES[aspect])));
-}
-
 function makeStep() {
   const ok = confirmed();
   const count = written() ? chosen().filter((a) => !puppetStyle() || a !== "1:1").length : 0;
   return step(7, "Khung hình, tạo video", ok,
     written() ? h("div", {}, h("p", { class: "hint" }, "Chọn một hay nhiều khung hình. Mỗi khung có phụ đề riêng; giọng đọc chỉ thu một lần, và khung nào xong sẽ hiện ngay ở bước 8."),
-      puppetStyle() ? h("div", { class: "tn-frames" }, ...FRAMES.slice(0, 2).map(puppetFrame)) : h("div", { class: "tn-frames" }, ...FRAMES.map(frameCard))) : "",
+      h("div", { class: "tn-frames" }, ...FRAMES.slice(0, puppetStyle() ? 2 : 3).map(frameCard))) : "",
     h("div", { class: "row wrap" },
       h("button", { class: "btn primary cv-go", "data-make": "1", disabled: Boolean(running) || !ok || !count, onclick: () => launch("make") }, count > 1 ? `🎬 Tạo ${count} video` : "🎬 Tạo video"),
       h("button", { class: "btn", "data-make": "1", disabled: Boolean(running) || !ok || !count, onclick: () => launch("draft") }, "Xem nháp trước"),

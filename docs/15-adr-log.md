@@ -1510,6 +1510,8 @@ dựng được khung dọc. Chủ sở hữu muốn tự chọn một hoặc c�
 
 **Đã loại.** Để mô hình ngôn ngữ trên máy chia vai: chậm và hay gán nhầm người nói, trong khi đề bài đã ghi rõ tên.
 
+**Bổ sung (2027-01-02).** Bản đầu làm mất lựa chọn *Hiện cả đoạn hội thoại* và *Không phụ đề* khi dùng nhân vật truyền thống. Đã đưa lại: bố cục `Panel`, `SidePanel` vẽ phần hình luôn có cả hai người, máy tiến về phía người đang nói; bảng lời thoại dùng chung `transcript.py` với mọi phong cách, nghĩa Việt và Anh mỗi thứ một dòng.
+
 ## ADR-0081 — Cài lên máy Mac trắng bằng một lệnh (2027-01-02)
 
 **Bối cảnh.** Chủ máy muốn chạy PAOS trên một MacBook chưa có gì. Trước đây PAOS chỉ được cài tay trên Windows.

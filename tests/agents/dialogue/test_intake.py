@@ -108,7 +108,11 @@ def test_the_place_you_describe_is_the_place_drawn() -> None:
     puppets.set_scene(script, got["scene"])
     assert "kitchen" in script["places"][0]["scene_en"]
     puppets.set_scene(script, got["scene"], "a cozy kitchen in the afternoon")
-    assert script["places"][0]["scene_en"] == "a cozy kitchen in the afternoon"
+    assert script["places"][0]["scene_en"].endswith("a cozy kitchen in the afternoon")
+    puppets.set_scene(script, "lớp học tiếng Nhật", "Japanese language class")
+    assert script["places"][0]["scene_en"].startswith("japanese classroom, wooden desks")
+    puppets.set_scene(script, "buổi tối trên sân thượng", "A rooftop in the evening")
+    assert script["places"][0]["scene_en"] == "A rooftop in the evening"  # không lấy nhầm con phố
     puppets.set_scene(script, "Hai người gặp nhau tại lớp học", "two people meet in a class")
     assert "people" not in script["places"][0]["scene_en"]  # nền không được vẽ ra người
 

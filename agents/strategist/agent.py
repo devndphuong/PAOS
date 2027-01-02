@@ -290,7 +290,7 @@ class StrategistAgent:
 
     async def _set_scene(self, lesson: dict[str, Any], scene: str) -> None:
         """Nơi kho chưa có lời tả thì dịch đúng lời người dùng, không lấy đại một nơi khác."""
-        if scene and not phrases.place_named(scene):
+        if scene and not phrases.spot(scene):
             told = await self._translated(scene, "en", source="vi")
             lesson["places"] = talk.views(scene, told)
 

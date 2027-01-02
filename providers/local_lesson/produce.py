@@ -11,7 +11,8 @@ from typing import Any
 from providers import clips, keepwarm
 from providers import media_common as mc
 from providers.local_lesson import cast, phrases, props, sound, talk, timeline
-from providers.local_studio import audio
+from providers.local_studio import audio, qc
+from providers.local_toon import transcript
 from providers.local_toon.produce import _note, _srt, score_line
 
 FPS = timeline.FPS
@@ -27,6 +28,11 @@ _KINDS: dict[str, tuple[Any, dict[str, str]]] = {
     talk.KIND: (talk, {"9:16": "providers.local_lesson.talk:Talk",
                        "16:9": "providers.local_lesson.talk:Wide"}),
 }  # fmt: skip
+# "Hiện tất cả nội dung": hình chiếm một phần khung, phần còn lại là bảng lời thoại cuộn theo tiếng
+_PANELS = {
+    "9:16": "providers.local_lesson.talk:Panel",
+    "16:9": "providers.local_lesson.talk:SidePanel",
+}
 _SHOTS = 9
 
 
@@ -85,6 +91,30 @@ def _cover(ffmpeg: str, video: Path, out: Path) -> str:
     return str(out) if code == 0 and out.is_file() else ""
 
 
+def _with_script(
+    ffmpeg: str, lesson: dict[str, Any], plan: dict[str, Any], captions: dict[str, Any],
+    scene: Path, final: tuple[Path, tuple[int, int]],
+) -> None:  # fmt: skip
+    """Ghép bảng toàn bộ lời thoại vào hình đã dựng (cùng bảng với các kiểu hoạt hình khác)."""
+    out, size = final
+    lines = [
+        {**plan["lines"][f"t{n}"], "original": turn.get("vi") or "", "english": turn.get("en")}
+        for n, turn in enumerate(lesson["turns"])
+    ]
+    job = {"captions": captions, "language": lesson.get("language") or "vi"}
+    listing, joined = scene.with_suffix(".list.txt"), scene.with_suffix(".ghep.mp4")
+    listing.write_text(f"file '{scene.as_posix()}'\n", encoding="utf-8")
+    transcript.render(ffmpeg, job, lines, listing, joined, size, plan["seconds"], FPS)
+    cmd = [ffmpeg, "-y", "-v", "error", "-i", str(joined), "-i", str(scene), "-map", "0:v"]
+    cmd += ["-map", "1:a", "-c", "copy", "-movflags", "+faststart", str(out)]
+    code, err = mc.run(cmd)
+    if code != 0:
+        raise RuntimeError(f"ghép bảng lời thoại lỗi: {err}")
+    report = qc.check(ffmpeg, out, width=size[0], height=size[1], duration=plan["seconds"])
+    if report["errors"]:
+        raise RuntimeError("; ".join(report["errors"]))
+
+
 def produce(payload: dict[str, Any], process: str = "") -> dict[str, Any]:
     ffmpeg = mc.find_tool("ffmpeg")
     if ffmpeg is None:
@@ -109,11 +139,19 @@ def produce(payload: dict[str, Any], process: str = "") -> dict[str, Any]:
     for aspect in aspects:
         size, painter, tail = _SHAPES[aspect]
         painter = painters.get(aspect, painter)
+        captions = (payload.get("captions") or {}).get(aspect) or {}
+        listed = lesson.get("kind") == talk.KIND and captions.get("look") == "full"
+        if listed:
+            painter = _PANELS[aspect]
         places = payload.get("wide_places") if aspect == "16:9" else None
         job = {"lesson": {**lesson, "places": places or lesson.get("places") or {}}, "plan": plan}
-        shots = [clips.Clip(painter, job, size, a, b) for a, b in pairwise(marks)]
+        drawn = transcript.windows(*size)[0] if listed else size
+        shots = [clips.Clip(painter, job, drawn, a, b) for a, b in pairwise(marks)]
         final = work / f"bai-hoc{tail}.mp4"
-        report = clips.finish(ffmpeg, shots, mix, final, work, note)
+        scene = work / f"hinh{tail}.mp4" if listed else final
+        report = clips.finish(ffmpeg, shots, mix, scene, work, note)
+        if listed:
+            _with_script(ffmpeg, lesson, plan, captions, scene, (final, size))
         made.append({
             "aspect": aspect, "path": str(final), "qc": report,
             "cover_path": _cover(ffmpeg, final, work / f"bia{tail}.jpg"),

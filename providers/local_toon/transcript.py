@@ -14,7 +14,7 @@ import skia
 from providers.local_studio.gfx import ease_in_out
 from providers.local_toon.captions import Captions, _wide, lay_out
 
-_BACK, _INK, _VI = 0xFF0B0D13, 0xFFECEFF5, 0xFFEBCB6A
+_BACK, _INK, _VI, _EN = 0xFF0B0D13, 0xFFECEFF5, 0xFFEBCB6A, 0xFF9DB7DA
 _SAID, _NOW = 0x4D3E6DB4, 0xD93D78D8
 _SCROLL = 0.45  # giây để cuộn tới lời kế tiếp
 
@@ -64,20 +64,23 @@ class Transcript:
             top = y
             first = y + above + self.size * 1.05
             y = first + (len(rows) - 1) * step + under + self.size * 0.42
+            under_it = [str(line.get("original") or "")] if self.both else []
+            if self.english:
+                under_it.append(str(line.get("english") or ""))
             meaning: list[str] = []
-            if self.both and line.get("original"):
-                also = str(line.get("english") or "") if self.english else ""
-                native = [
-                    {"w": w} for w in f"{line['original']}{f' · {also}' if also else ''}".split()
-                ]
-                meaning = [
-                    " ".join(w["w"] for w, _x in row) for row in lay_out(native, self.soft, room)
-                ]
+            count = []  # mỗi thứ tiếng chiếm mấy dòng, để tô màu riêng
+            for text in under_it:
+                native = [{"w": w} for w in text.split()]
+                rows_of = lay_out(native, self.soft, room) if native else []
+                meaning += [" ".join(w["w"] for w, _x in row) for row in rows_of]
+                count.append(len(rows_of))
+            native_rows = count[0] if self.both else 0
             lower = y + self.size * 0.62
             y += len(meaning) * self.size * 1.0
             out.append(
                 {"line": line, "rows": rows, "top": top, "first": first, "step": step,
-                 "under": under, "meaning": meaning, "lower": lower, "bottom": y + self.size * 0.3}
+                 "under": under, "meaning": meaning, "native": native_rows,
+                 "lower": lower, "bottom": y + self.size * 0.3}
             )  # fmt: skip
             y += self.size * 0.62
         return out
@@ -161,7 +164,8 @@ class Transcript:
                     self.reader._sounds(c, word, spot, y, font, True)
         for i, text in enumerate(block["meaning"]):
             y = block["lower"] + i * size * 1.0
-            c.drawString(text, self.margin, y, self.soft, skia.Paint(Color=_VI, AntiAlias=True))
+            tone = _VI if i < block["native"] else _EN
+            c.drawString(text, self.margin, y, self.soft, skia.Paint(Color=tone, AntiAlias=True))
 
 
 def _left(

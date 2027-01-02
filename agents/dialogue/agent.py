@@ -211,7 +211,7 @@ class DialogueAgent:
         lines = script["lines"]
         outputs = self._outputs()[: 1 if only else None]
         if style == PUPPET:
-            return await self._make_puppets(script, [o["aspect"] for o in outputs])
+            return await self._make_puppets(script, outputs)
         # nền dùng GPU, giọng dùng CPU: làm cùng lúc
         await asyncio.gather(
             self._draw_places(script, style, outputs[0]["aspect"]), self._read_lines(script)
@@ -243,10 +243,17 @@ class DialogueAgent:
         }
         return await self._film(script, job, outputs)
 
-    async def _make_puppets(self, script: dict[str, Any], aspects: list[str]) -> dict[str, Any]:
+    async def _make_puppets(
+        self, script: dict[str, Any], outputs: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         """Nhân vật tranh gốc: dựng bằng bộ hội thoại cắt cảnh, cùng bộ với Giao việc (ADR-0080)."""
-        wanted = [a for a in aspects if a in puppets.ASPECTS]
-        if len(wanted) < len(aspects):
+        shown = {o["aspect"]: o for o in outputs if o["aspect"] in puppets.ASPECTS}
+        wanted = list(shown)
+        hidden = {a for a, o in shown.items() if o.get("subtitles") in (False, "none")}
+        captions = {a: self._captions(script, o) for a, o in shown.items() if a not in hidden}
+        # bảng lời thoại chiếm phần dưới nên phần hình của khung dọc cũng nằm ngang
+        shape = {a: "16:9" if captions.get(a, {}).get("look") == "full" else a for a in wanted}
+        if len(wanted) < len(outputs):
             self._notes.append("Phong cách này chưa có khung vuông, tôi bỏ qua khung đó")
         if not wanted:
             raise AgentError(
@@ -256,7 +263,8 @@ class DialogueAgent:
         if script.get("cards"):
             self._notes.append("Phong cách này chưa hiện bảng minh họa, chỉ có nhân vật nói")
         places, _ = await asyncio.gather(
-            self._puppet_places(script, wanted), self._read_lines(script)
+            self._puppet_places(script, list(dict.fromkeys(shape.values()))),
+            self._read_lines(script),
         )
         title = str(script.get("title_translated") or script.get("title") or "")
         lesson, voices = puppets.lesson(script, title, self._english())
@@ -267,7 +275,11 @@ class DialogueAgent:
                 55.0 + 44.0 * i / len(wanted), f"Đang dựng khung {aspect} ({i + 1}/{len(wanted)})"
             )
             ask = {
-                "lesson": {**lesson, "places": places["9:16"] if aspect == "9:16" else {}},
+                "lesson": {
+                    **lesson, "bare": aspect in hidden,
+                    "places": places[shape[aspect]] if aspect == "9:16" else {},
+                },
+                "captions": {aspect: captions.get(aspect, {})},
                 "voices": voices, "aspects": [aspect],
                 "wide_places": places["16:9"] if aspect == "16:9" else {},
             }  # fmt: skip

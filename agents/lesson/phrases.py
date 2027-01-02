@@ -140,6 +140,12 @@ def place_named(text: str) -> str:
     return next((p for words, p in _SCENES if re.search(words, text.lower())), "")
 
 
+def spot(text: str) -> str:
+    """Nơi chốn thật sự; "buổi tối trên sân thượng" chỉ khớp giờ giấc thì coi như chưa biết nơi."""
+    found = place_named(text)
+    return "" if found in ("morning", "noon", "evening") else found
+
+
 def place_for(text: str, n: int = 0) -> str:
     """Như `place_named`, không tả gì thì luân phiên."""
     return place_named(text) or _ROTATE[n % len(_ROTATE)]

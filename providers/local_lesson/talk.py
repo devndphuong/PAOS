@@ -357,6 +357,8 @@ class Talk(Film):
         return size, rows
 
     def _caption(self, turn: dict[str, Any], line: dict[str, Any], t: float, who: str) -> None:
+        if self.lesson.get("bare"):  # người dùng chọn không phụ đề
+            return
         left, width, bottom = self.CAPTION
         room = width - 70
         size, rows = self._rows(line, float(self.SIZE), room)
@@ -496,6 +498,51 @@ class Wide(Talk):
                 self.CAPTION = kept  # type: ignore[misc]
             return
         super()._caption(turn, line, t, who)
+
+
+class Panel(Wide):
+    """Nửa hình của kiểu "hiện tất cả nội dung": chữ đã nằm ở bảng bên cạnh nên hình không có chữ.
+
+    Luôn thấy cả hai người; ai nói thì máy tiến về phía người đó, không để trống nửa khung."""
+
+    W, H = 1789, 1080  # đúng tỉ lệ phần hình của khung dọc, `transcript.windows`
+    SCALE = 652 / 1080
+    MIDDLE, ROOM, REACH = 894, 1400, 1400
+    PAIR: ClassVar = ((470, 540, 0.84, "left"), (1320, 540, 0.84, "right"))
+
+    def draw(self, canvas: Any, t: float) -> None:
+        canvas.save()
+        canvas.scale(self.SCALE, self.SCALE)
+        super().draw(canvas, t)
+        canvas.restore()
+
+    def _turn(self, n: int, t: float, u: float) -> None:
+        turn = self.lesson["turns"][n]
+        who, place = turn["who"], turn.get("place") or ""
+        left = not who or self._side(who) == "left"
+        if self.shots[n] == "wide" or not who:
+            self._two(t, u, who, place, n)
+        else:
+            near = 1.15 + 0.04 * ease_in_out(clamp(u / 4.0))
+            x, y, _size, _at = self.PAIR[0 if left else 1]
+            self.c.save()
+            self.c.translate(x, y)
+            self.c.scale(near, near)
+            self.c.translate(-x, -y)
+            self._two(t, u, who, place, n)
+            self.c.restore()
+        if who:
+            self._name(who, self.W * (0.14 if left else 0.86), self.H - 110, u + 1, 62)
+
+
+class SidePanel(Panel):
+    """Khung ngang: hình gần vuông bên trái, bảng chữ bên phải."""
+
+    W, H = 1076, 1080
+    SCALE = 1.0
+    MIDDLE, ROOM, REACH = 538, 940, 980
+    PAIR: ClassVar = ((280, 560, 0.7, "left"), (796, 560, 0.7, "right"))
+    DROP = 190
 
 
 def track(plan: dict[str, Any], voices: list[tuple[float, Any]], seed: int) -> Any:

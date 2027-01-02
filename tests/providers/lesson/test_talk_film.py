@@ -12,6 +12,7 @@ import skia
 from agents.lesson import talk as script
 from providers.local_lesson import cast, look
 from providers.local_lesson import talk as film
+from providers.local_toon import transcript
 
 _MOVING = 6  # số khung nhỏ mỗi giây khi đo chuyển động
 
@@ -75,3 +76,45 @@ def test_the_recap_never_freezes(shape: type[film.Talk], rows: int) -> None:
         seen.append(small.makeImageSnapshot().toarray()[..., :3].mean(2))
     motion = [float(np.abs(b - a).mean()) for a, b in pairwise(seen)]
     assert float(np.median(motion)) > look.STILL
+
+
+@pytest.mark.parametrize(
+    ("panel", "whole"), [(film.Panel, (1080, 1920)), (film.SidePanel, (1920, 1080))]
+)
+def test_the_picture_half_fills_its_place_beside_the_script(
+    panel: type[film.Panel], whole: tuple[int, int]
+) -> None:
+    wide, tall = transcript.windows(*whole)[0]
+    assert abs(panel.W * panel.SCALE - wide) < 1
+    assert abs(panel.H * panel.SCALE - tall) < 1
+
+
+def test_the_script_board_shows_every_line_with_both_meanings() -> None:
+    line = {"start": 0.0, "end": 1.4, "chunks": [[{"w": "元気です。", "start": 0.0, "end": 1.0}]]}
+    how = {"english": True, "size": "medium"}
+    ja = transcript.Transcript(
+        {"captions": how, "language": "ja"},
+        [{**line, "original": "Khỏe.", "english": "Fine."},
+         {**line, "original": "", "english": ""}],
+        1080, 1268,
+    )  # fmt: skip
+    assert [(b["meaning"], b["native"]) for b in ja.blocks] == [(["Khỏe.", "Fine."], 1), ([], 0)]
+    vi = transcript.Transcript(
+        {"captions": how, "language": "vi"},
+        [{**line, "original": "x", "english": "Hi."}],
+        1080,
+        1268,
+    )
+    assert (vi.blocks[0]["meaning"], vi.blocks[0]["native"]) == (["Hi."], 0)
+
+
+@pytest.mark.skipif(not cast.ready(), reason="cần bảng nhân vật trên máy")
+def test_no_subtitles_means_no_words_on_the_picture() -> None:
+    lesson = {**_lesson(recap=0), "bare": True}
+
+    class Surface:
+        gpu = False
+
+    movie = film.Talk({"lesson": lesson, "plan": film.build(_say, lesson)}, Surface())
+    movie.card = lambda *_a, **_k: pytest.fail("vẫn vẽ thẻ chữ")  # type: ignore[method-assign]
+    movie.draw(skia.Surface(1080, 1920).getCanvas(), movie.lines["t2"]["start"] + 0.5)
