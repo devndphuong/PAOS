@@ -26,15 +26,22 @@ jobs:
       run:
         shell: bash  # bash có pipefail: lệnh hỏng trước dấu | cũng làm bước này đỏ
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - name: Cài như máy vừa bóc hộp
         run: |
           mkdir -p "$RUNNER_TEMP/nha" "$RUNNER_TEMP/out"; df -h /; sysctl hw.memsize machdep.cpu.brand_string
           # chưa có gói tranh thì vẫn phải cài xong và nói rõ thiếu gì
-          cat install-mac.sh | env -i HOME="$RUNNER_TEMP/nha" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-            TERM=dumb USER="$USER" PAOS_SRC="$PWD" PAOS_NO_OPEN=1 bash 2>&1 | tee "$RUNNER_TEMP/out/cai.txt" | tail -c 20000
+          # bản chính: đúng dòng lệnh trong tài liệu, tải từ GitHub; nhánh khác: mã của nhánh đó
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            sleep 330  # GitHub giữ bản cũ của tệp này khoảng 5 phút
+            src=(); script() { curl -fsSL https://raw.githubusercontent.com/devndphuong/PAOS/main/install-mac.sh; }
+          else
+            src=(PAOS_SRC="$PWD"); script() { cat install-mac.sh; }
+          fi
+          script | env -i HOME="$RUNNER_TEMP/nha" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            TERM=dumb USER="$USER" PAOS_NO_OPEN=1 ${src[@]+"${src[@]}"} bash 2>&1 | tee "$RUNNER_TEMP/out/cai.txt" | tail -c 20000
       - name: Cài lại lần nữa phải nhanh và không hỏng
         if: always()
         run: |
@@ -57,10 +64,3 @@ jobs:
           { $E "$H/.paos/bin/paos" autostart on; plutil -lint "$H/Library/LaunchAgents/local.paos.start.plist"
             $E "$H/.paos/bin/paos" autostart off; $E "$H/.paos/bin/paos" killall
             sleep 3; ! pgrep -fl "apps.paosd|ollama serve|llama-server"; } 2>&1 | tee "$RUNNER_TEMP/out/tat.txt"
-      - name: Cất kết quả để xem
-        if: always() && github.ref != 'refs/heads/main'
-        run: |
-          cd "$RUNNER_TEMP/out"; rm -f ./*.mp4; for f in ./*.txt; do tail -c 60000 "$f" > t && mv t "$f"; done
-          git init -q -b mac-ket-qua; git config user.name ci; git config user.email ci@localhost
-          git add -A; git commit -qm "ket qua ${GITHUB_RUN_ID}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}" mac-ket-qua
