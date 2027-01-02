@@ -24,7 +24,7 @@ function keys(platform, refresh) {
   const id = h("input", { "aria-label": "Mã ứng dụng", placeholder: platform === "tiktok" ? "Client key" : platform === "facebook" ? "App ID" : "Client ID", autocomplete: "off" });
   const secret = h("input", { type: "password", "aria-label": "Khóa ứng dụng", placeholder: "Secret", autocomplete: "off" });
   const store = async (app_id, key) => {
-    try { await postJson(`/v1/social/${platform}/app`, { app_id: app_id.trim(), secret: key.trim() }); secret.value = ""; typing = false; toast("Đã cất vào kho mật khẩu của Windows"); refresh(); } catch (e) { toast(e.message, "err"); }
+    try { await postJson(`/v1/social/${platform}/app`, { app_id: app_id.trim(), secret: key.trim() }); secret.value = ""; typing = false; toast("Đã cất vào kho mật khẩu của máy"); refresh(); } catch (e) { toast(e.message, "err"); }
   };
   const file = h("input", { type: "file", accept: ".json,application/json", "aria-label": "Tệp JSON tải từ Google" });
   file.addEventListener("change", async () => {

@@ -19,6 +19,7 @@ import numpy as np
 import skia
 from PIL import Image, ImageOps
 
+from providers.fonts import family
 from providers.local_studio.cutout import cut_out
 from providers.local_studio.style import Style, style_of
 
@@ -65,7 +66,7 @@ class Fonts:
             path = _FONT_DIR / f"BeVietnamPro-{weight}.ttf"
             source = str(path) if path.is_file() else _FALLBACK_FONT
             face = skia.Typeface.MakeFromFile(source) if Path(source).is_file() else None
-            self._faces[weight] = face or skia.Typeface("Segoe UI", skia.FontStyle.Bold())
+            self._faces[weight] = face or skia.Typeface(family("Segoe UI"), skia.FontStyle.Bold())
         return skia.Font(self._faces[weight], size)
 
 

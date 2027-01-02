@@ -13,6 +13,8 @@ from typing import Any
 
 import skia
 
+from providers.fonts import family as family_of
+
 _INK = 0xFF221B1B
 _GLYPH = {
     "book": "📕", "bag": "👜", "backpack": "🎒", "pen": "🖊", "pencil": "✏", "ruler": "📏", "scissors": "✂",
@@ -65,7 +67,7 @@ def _write(c: Any, text: str, x: float, y: float, size: float, room: float, colo
         family = "Malgun Gothic"
     elif text.isascii() or any("À" <= ch <= "ỹ" for ch in text):
         family = "Segoe UI"
-    font = skia.Font(skia.Typeface(family, skia.FontStyle.Bold()), 100)
+    font = skia.Font(skia.Typeface(family_of(family), skia.FontStyle.Bold()), 100)
     scale = min(size, room / max(1.0, font.measureText(text)) * 100) / 100
     c.save()
     c.translate(x - font.measureText(text) * scale / 2, y)
@@ -167,7 +169,7 @@ KEYS = frozenset({*_GLYPH, *_OWN})
 
 @functools.lru_cache(maxsize=4)
 def _font(size: int) -> Any:
-    return skia.Font(skia.Typeface("Segoe UI Emoji"), size)
+    return skia.Font(skia.Typeface(family_of("Segoe UI Emoji")), size)
 
 
 @functools.lru_cache(maxsize=96)

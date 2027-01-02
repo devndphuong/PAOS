@@ -101,7 +101,7 @@ export async function autostartPanel(refresh) {
   const turn = async () => {
     try { await api("/v1/autostart", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: !good }) }); refresh(); } catch (e) { toast(e.message, "err"); }
   };
-  return h("div", { class: "panel" }, h("h3", {}, "Tự bật cùng Windows ", good ? pill("đang bật", "ok") : pill(s.stale ? "trỏ sai chỗ" : "đang tắt", "warn")),
-    h("p", { class: "hint" }, "Lịch chạy và sao lưu chỉ làm việc khi PAOS đang bật. Bật mục này thì PAOS tự chạy ngầm mỗi khi bạn đăng nhập Windows."),
+  return h("div", { class: "panel" }, h("h3", {}, "Tự bật cùng máy ", good ? pill("đang bật", "ok") : pill(s.stale ? "trỏ sai chỗ" : "đang tắt", "warn")),
+    h("p", { class: "hint" }, "Lịch chạy và sao lưu chỉ làm việc khi PAOS đang bật. Bật mục này thì PAOS tự chạy ngầm mỗi khi bạn đăng nhập máy."),
     h("button", { class: "btn", onclick: turn }, good ? "Tắt" : "Bật"));
 }

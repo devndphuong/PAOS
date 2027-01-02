@@ -7,6 +7,7 @@ from typing import Any
 
 import skia
 
+from providers.fonts import family as family_of
 from providers.local_studio.gfx import Fonts, ease_back
 
 _FAMILY = {"BeVietnamPro": "", "Rounded": "Bahnschrift", "Serif": "Cambria"}
@@ -37,7 +38,7 @@ class Type:
         key = f"latin-{weight}"
         if key not in self._faces:
             bold = skia.FontStyle.Bold() if weight == "Bold" else skia.FontStyle.Normal()
-            self._faces[key] = skia.Typeface("Segoe UI", bold)
+            self._faces[key] = skia.Typeface(family_of("Segoe UI"), bold)
         return skia.Font(self._faces[key], size)
 
     def get(self, size: float, language: str = "vi", font: str = "", weight: str = "Bold") -> Any:
@@ -56,7 +57,7 @@ class Type:
                 _WEIGHT.get(weight, 700), skia.FontStyle.kNormal_Width,
                 skia.FontStyle.kUpright_Slant,
             )  # fmt: skip
-            self._faces[key] = skia.Typeface(family, style)
+            self._faces[key] = skia.Typeface(family_of(family), style)
         return skia.Font(self._faces[key], size)
 
 

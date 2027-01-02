@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import webbrowser
+import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -251,6 +252,8 @@ def media_status() -> None:
 )
 def media_setup(model: str) -> None:
     """Cài những gì còn thiếu (winget/pip/ollama). Tải vài trăm MB tới vài GB — cần mạng một lần."""
+    if sys.platform == "darwin":  # bộ cài của Mac lo hết, chạy lại chỉ cài phần thiếu (ADR-0081)
+        raise click.ClickException("Trên Mac hãy chạy: paos update")
     from providers import media_common as mc  # noqa: PLC0415
 
     steps: list[tuple[str, list[str]]] = []
@@ -356,6 +359,8 @@ def ai_setup() -> None:
     """Tải và cài (khoảng 8,5 GB, cần GPU NVIDIA hoặc nhiều RAM). Chạy lại được, tải tiếp."""
     from providers.local_tryon import install  # noqa: PLC0415
 
+    if sys.platform != "win32":
+        raise click.ClickException("Bộ mặc thử cần máy Windows có card NVIDIA")
     root = _ai_dir()
     if not (root / "weights" / ".ok").is_file():
         root = Path.home() / ".paos" / "ai" if not root.is_dir() else root
@@ -363,6 +368,40 @@ def ai_setup() -> None:
         install.install(root, click.echo)
     except (RuntimeError, OSError) as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+@cli.group("art")
+def art_group() -> None:
+    """Tranh nhân vật của bạn: gói lại để mang sang máy khác, nhận gói ở máy mới (ADR-0081)."""
+
+
+@art_group.command("pack")
+@click.argument("out", type=click.Path(path_type=Path), required=False)
+def art_pack(out: Path | None) -> None:
+    """Gói tranh nhân vật thành một tệp zip, mặc định để ở màn hình nền."""
+    from providers.local_toon import artpack  # noqa: PLC0415
+
+    _ai_dir()
+    target = out or Path.home() / "Desktop" / f"{artpack.NAME}.zip"
+    try:
+        count = artpack.pack(target)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"✓ Đã gói {count} tệp vào {target}")
+
+
+@art_group.command("add")
+@click.argument("source", type=click.Path(exists=True, path_type=Path))
+def art_add(source: Path) -> None:
+    """Nhận tranh nhân vật từ tệp zip, thư mục, hoặc một bảng tranh PNG."""
+    from providers.local_toon import artpack  # noqa: PLC0415
+
+    _ai_dir()
+    try:
+        count = artpack.add(source)
+    except (ValueError, OSError, zipfile.BadZipFile) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"✓ Đã nhận {count} tệp tranh nhân vật")
 
 
 @cli.command("stop")
@@ -459,12 +498,15 @@ def config_reset(key: str) -> None:
     click.echo(f"✓ '{key}' đã về mặc định.")
 
 
+_START_TRIES = 120  # nửa giây một lần; lần đầu trên máy mới, nạp thư viện rất lâu
 _APP_URL_DEFAULT = "http://127.0.0.1:8787"
 _BROWSER_CANDIDATES = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 )
 
 
@@ -519,8 +561,9 @@ def _spawn_daemon(url: str) -> bool:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         close_fds=True,
+        start_new_session=sys.platform != "win32",  # đóng Terminal không kéo PAOS tắt theo
     )
-    for _ in range(40):
+    for _ in range(_START_TRIES):
         time.sleep(0.5)
         if _daemon_alive(url):
             return True
@@ -538,12 +581,12 @@ def start_in_background() -> None:
 @cli.command("autostart")
 @click.argument("mode", type=click.Choice(["on", "off", "status"]))
 def autostart_command(mode: str) -> None:
-    """Tự bật PAOS khi đăng nhập Windows."""
+    """Tự bật PAOS khi đăng nhập máy."""
     from apps.paosd import autostart  # noqa: PLC0415
 
     now = autostart.status() if mode == "status" else autostart.turn(mode == "on")
     text = "đang bật" if now["on"] else "đang tắt"
-    click.echo(f"Tự bật cùng Windows: {text}" + (" (trỏ sai chỗ, bật lại)" if now["stale"] else ""))
+    click.echo(f"Tự bật cùng máy: {text}" + (" (trỏ sai chỗ, bật lại)" if now["stale"] else ""))
 
 
 @cli.group()
@@ -588,11 +631,16 @@ def open_app(ctx: click.Context, browser: bool) -> None:
     if not _daemon_alive(url):
         click.echo("paosd chưa chạy — đang khởi động…")
         if not _spawn_daemon(url):
-            click.echo("✗ paosd không lên được sau 20s — chạy `python -m apps.paosd` để xem lỗi.")
+            click.echo("✗ paosd không lên được sau 60s — chạy `python -m apps.paosd` để xem lỗi.")
             raise SystemExit(1)
     exe = next((c for c in _BROWSER_CANDIDATES if Path(c).is_file()), None)
     if exe and not browser:
-        subprocess.Popen([exe, f"--app={url}"])  # noqa: S603
+        subprocess.Popen(  # noqa: S603
+            [exe, f"--app={url}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=sys.platform != "win32",
+        )
         click.echo(f"✓ Đã mở cửa sổ PAOS ({url})")
     else:
         webbrowser.open(url)

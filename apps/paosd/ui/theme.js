@@ -1,7 +1,7 @@
-// Sáng, tối hoặc theo Windows (ADR-0079). Nạp trong <head> trước khi vẽ, để trang không nháy màu.
+// Sáng, tối hoặc theo máy (ADR-0079). Nạp trong <head> trước khi vẽ, để trang không nháy màu.
 (() => {
   const KEY = "paos_theme", NEXT = { auto: "light", light: "dark", dark: "auto" };
-  const NAME = { auto: "◐ Theo Windows", light: "☀ Sáng", dark: "☾ Tối" };
+  const NAME = { auto: "◐ Theo máy", light: "☀ Sáng", dark: "☾ Tối" };
   const system = matchMedia("(prefers-color-scheme: dark)");
   const saved = () => { try { return NAME[localStorage.getItem(KEY)] ? localStorage.getItem(KEY) : "auto"; } catch { return "auto"; } };
   const apply = () => { const pick = saved(); document.documentElement.dataset.theme = pick === "auto" ? (system.matches ? "dark" : "light") : pick; };

@@ -21,6 +21,7 @@ _PAOSD_HOSTS = ("python", "paosd")
 _OLLAMA_HOSTS = ("ollama", "llama-server")
 _EXIT_CHECKS = 10
 _PS_COLUMNS = 4  # pid, ppid, tên, dòng lệnh
+_UNIX_COLUMNS = 3  # pid, ppid, dòng lệnh
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _DETACHED = (0x00000008 | 0x00000200) if sys.platform == "win32" else 0  # DETACHED | NEW_GROUP
 
@@ -31,6 +32,16 @@ class Proc:
     ppid: int
     name: str
     cmdline: str
+
+
+def named(line: str) -> list[str]:
+    """Một dòng của `ps`. macOS in tên kèm cả đường dẫn (có thể có dấu cách), nên tên lấy từ chương
+    trình đứng đầu dòng lệnh."""
+    parts = line.split(None, _UNIX_COLUMNS - 1)
+    if len(parts) < _UNIX_COLUMNS:
+        return []
+    pid, ppid, args = parts
+    return [pid, ppid, args.split()[0].rpartition("/")[2], args]
 
 
 def list_processes() -> list[Proc]:
@@ -52,12 +63,12 @@ def list_processes() -> list[Proc]:
         rows = list(csv.reader(io.StringIO(out)))[1:]
     else:
         out = subprocess.run(
-            ["ps", "-eo", "pid=,ppid=,comm=,args="],  # noqa: S607
+            ["ps", "-axww", "-o", "pid=,ppid=,args="],  # noqa: S607
             capture_output=True,
             timeout=60,
             check=True,
         ).stdout.decode("utf-8", errors="replace")
-        rows = [line.split(None, 3) for line in out.splitlines()]
+        rows = [named(line) for line in out.splitlines()]
     return [Proc(int(r[0]), int(r[1]), r[2], r[3]) for r in rows if len(r) == _PS_COLUMNS]
 
 
@@ -123,6 +134,7 @@ def spawn_killall() -> None:
             stderr=log,
             creationflags=_DETACHED | _NO_WINDOW,
             close_fds=True,
+            start_new_session=sys.platform != "win32",
         )
 
 
@@ -165,5 +177,6 @@ def start_ollama() -> bool:
         stderr=subprocess.DEVNULL,
         creationflags=(0x00000200 | _NO_WINDOW) if sys.platform == "win32" else 0,
         close_fds=True,
+        start_new_session=sys.platform != "win32",
     )
     return True

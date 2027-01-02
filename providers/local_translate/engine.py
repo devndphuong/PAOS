@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -53,15 +54,16 @@ LIGHT = Weights(
 
 
 def folder() -> Path | None:
-    """Nơi Ollama để llama-server."""
+    """Nơi có llama-server: bản đi kèm Ollama, không thì bản cài riêng trong PATH (ADR-0081)."""
     exe = program.binary()
+    alone = shutil.which("llama-server")
     if exe is None:
-        return None
+        return Path(alone).parent if alone else None
     root = Path(exe).resolve().parent
     for place in (root / "lib" / "ollama", root.parent / "lib" / "ollama"):
         if (place / _EXE).is_file():
             return place
-    return None
+    return Path(alone).parent if alone else None
 
 
 def installed(quick: bool = False) -> Weights | None:
@@ -129,7 +131,7 @@ class Server:
             return
         home = folder()
         if home is None:
-            raise RuntimeError("Chưa cài Ollama")
+            raise RuntimeError("Chưa cài bộ chạy máy dịch (Ollama hoặc llama-server)")
         cores = os.cpu_count() or 4
         self._proc = subprocess.Popen(  # noqa: S603 — chương trình đi kèm Ollama đã cài
             [

@@ -60,6 +60,7 @@ def main() -> None:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             close_fds=True,
+            start_new_session=sys.platform != "win32",  # đóng Terminal không kéo PAOS tắt theo
         )
 
 

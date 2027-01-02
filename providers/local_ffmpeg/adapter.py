@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from providers import media_common as mc
+from providers.fonts import family
 from sdk.provider import (
     CallContext,
     ErrorCode,
@@ -27,7 +28,7 @@ _MANIFEST_PATH = Path(__file__).parent / "provider.yaml"
 _W, _H, _FPS = 1280, 720, 25
 _TS = re.compile(r"(\d+):(\d+):(\d+),(\d+)")
 _STYLE = (
-    "FontName=Segoe UI,FontSize=20,PrimaryColour=&H00FFFFFF&,"
+    f"FontName={family('Segoe UI')},FontSize=20,PrimaryColour=&H00FFFFFF&,"
     "OutlineColour=&H00000000&,Outline=2,Shadow=0,MarginV=36"
 )
 

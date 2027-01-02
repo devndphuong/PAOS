@@ -1,0 +1,59 @@
+# Cài thật trên máy Mac trắng mỗi khi bộ cài đổi, và mỗi tháng một lần để biết sớm khi một nguồn tải
+# ngừng hoạt động (ADR-0081).
+name: Cài trên Mac
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - install-mac.sh
+      - scripts/mac/**
+      - .github/workflows/mac.yml
+  schedule:
+    - cron: "17 3 2 * *"
+  workflow_dispatch:
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Máy trắng, một lệnh
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cài như máy vừa bóc hộp
+        run: |
+          mkdir -p "$RUNNER_TEMP/nha" "$RUNNER_TEMP/out"; df -h /; sysctl hw.memsize machdep.cpu.brand_string
+          cat install-mac.sh | env -i HOME="$RUNNER_TEMP/nha" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            TERM=dumb USER="$USER" PAOS_SRC="$PWD" PAOS_NO_OPEN=1 bash 2>&1 | tee "$RUNNER_TEMP/out/cai.txt" | tail -c 20000
+      - name: Cài lại lần nữa phải nhanh và không hỏng
+        if: always()
+        run: |
+          time env -i HOME="$RUNNER_TEMP/nha" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb USER="$USER" \
+            PAOS_SRC="$PWD" PAOS_NO_OPEN=1 bash install-mac.sh > "$RUNNER_TEMP/out/cai-lai.txt" 2>&1
+      - name: Mở PAOS và làm video thật
+        if: always()
+        run: |
+          cd /; P="$RUNNER_TEMP/nha/.paos"
+          env -i HOME="$RUNNER_TEMP/nha" PATH=/usr/bin:/bin:/usr/sbin:/sbin USER="$USER" TERM=dumb "$P/bin/paos" start
+          env -i HOME="$RUNNER_TEMP/nha" PATH="$P/venv/bin:$P/tools/bin:$P/ollama:/usr/bin:/bin:/usr/sbin:/sbin" USER="$USER" PYTHONUTF8=1 \
+            "$P/venv/bin/python" "$P/app/scripts/mac/smoke.py" "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/out/thu.txt"
+      - name: Tắt, tự bật, gỡ tự bật
+        if: always()
+        run: |
+          H="$RUNNER_TEMP/nha"; E="env -i HOME=$H PATH=/usr/bin:/bin USER=$USER"
+          { $E "$H/.paos/bin/paos" autostart on; plutil -lint "$H/Library/LaunchAgents/local.paos.start.plist"
+            $E "$H/.paos/bin/paos" autostart off; $E "$H/.paos/bin/paos" killall
+            sleep 3; ! pgrep -fl "apps.paosd|ollama serve|llama-server"; } 2>&1 | tee "$RUNNER_TEMP/out/tat.txt"
+      - name: Cất kết quả để xem
+        if: always() && github.ref != 'refs/heads/main'
+        run: |
+          cd "$RUNNER_TEMP/out"; rm -f ./*.mp4; for f in ./*.txt; do tail -c 60000 "$f" > t && mv t "$f"; done
+          git init -q -b mac-ket-qua; git config user.name ci; git config user.email ci@localhost
+          git add -A; git commit -qm "ket qua ${GITHUB_RUN_ID}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}" mac-ket-qua

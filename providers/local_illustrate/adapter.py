@@ -14,7 +14,7 @@ from typing import Any
 
 from providers import keepwarm
 from providers import media_common as mc
-from providers.local_illustrate.install import FAST, weights
+from providers.local_illustrate.install import FAST, ready, weights
 from providers.local_tryon import install
 from sdk.provider import (
     CallContext,
@@ -91,7 +91,7 @@ class LocalIllustrateAdapter:
     async def health(self) -> Health:
         if mc.stub_only():
             return Health(healthy=False, detail="PAOS_STUB_ONLY")
-        if not install.installed(mc.ai_dir()):
+        if not ready(mc.ai_dir()):
             return Health(healthy=False, detail="Chưa cài: chạy `paosctl ai setup`")
         return Health(healthy=True)
 
