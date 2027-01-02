@@ -18,6 +18,7 @@ class Request(BaseModel):
     engine: Literal["", "chatgpt"] = ""
     photos: list[str] = Field(default_factory=list, max_length=30)
     sources: str = Field(default="", max_length=40000)
+    english: bool = False  # thêm nghĩa tiếng Anh dưới nghĩa tiếng Việt
 
 
 class Action(BaseModel):
@@ -64,7 +65,11 @@ def register_manager_routes(app: FastAPI, manager: AiManager) -> None:
     async def ask(body: Request) -> dict[str, Any]:
         try:
             return await manager.ask(
-                body.request.strip(), engine=body.engine, photos=body.photos, sources=body.sources
+                body.request.strip(),
+                engine=body.engine,
+                photos=body.photos,
+                sources=body.sources,
+                english=body.english,
             )
         except PaosError as exc:
             raise HTTPException(status_code=400, detail=exc.message) from exc

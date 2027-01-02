@@ -17,6 +17,11 @@ places:
   office: modern japanese office interior, desks, large windows, daylight
   school: japanese classroom, wooden desks, sunny windows
   clinic: clean japanese clinic waiting room, soft daylight
+  kitchen: cozy home kitchen interior, wooden counter, stove with pots, warm light from window
+  living: cozy living room interior, sofa, low table, large window, daylight
+  library: quiet library interior, tall bookshelves, wooden tables, daylight
+  airport: modern airport departure hall, large windows, airplane outside, daylight
+  beach: sunny beach, turquoise sea, white sand, blue sky, white clouds
   park: japanese park with cherry blossoms, pond, sunny day
 topics:
   - id: chao-hoi

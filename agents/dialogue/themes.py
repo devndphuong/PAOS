@@ -79,7 +79,9 @@ THEMES: dict[str, Theme] = {
 DEFAULT_THEME = "daily"
 
 # phong cách -> cách tả tranh nền cho khớp với nét vẽ nhân vật
+PUPPET = "puppet"  # tranh gốc của người dùng, dựng bằng bộ hội thoại của Giao việc
 STYLES: dict[str, str] = {
+    PUPPET: "anime background art, vibrant colors, clean lines",
     "anime3d": "anime background art, detailed, soft shading, depth",
     "drawn": "clean anime background art, soft daylight, gentle colors, crisp outlines",
     "classic": "traditional hand-drawn cel animation background, 1980s tv cartoon, ink outlines, "

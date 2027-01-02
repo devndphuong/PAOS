@@ -188,6 +188,7 @@ class Tracker:
             **found,
             "log": [{"at": r[0], "state": r[1], "reason": r[2] or ""} for r in log],
             "sources": str(spec.get("sources") or ""),
+            "english": bool(spec.get("english")),
             "photos": [str(x) for x in spec.get("photos") or []],
             "plan": "\n".join(str(v) for v in json.loads(plan[0]).values()) if plan else "",
             "expires_at": plan[1] if plan and found["state"] == "WAITING" else None,

@@ -3,7 +3,7 @@ version: 1
 needs: [toon]
 produces: [script]
 capabilities:
-  [text.assist@1, text.generate@1, text.translate@1, image.illustrate@1, audio.narrate@1, video.toon@1]
+  [text.assist@1, text.generate@1, text.translate@1, image.illustrate@1, audio.narrate@1, video.toon@1, video.lesson@1]
 emits: []
 checkpointable: false
 timeout_sec: 21600

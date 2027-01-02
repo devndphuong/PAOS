@@ -18,6 +18,7 @@ function composer(canUseGpt) {
   if (box) return box;
   const text = h("textarea", { rows: "5", maxlength: "20000", placeholder: "Bạn muốn làm gì? Gõ một chủ đề (3 câu chào hỏi), một câu giao việc, hoặc dán nguyên đề bài có CHỦ ĐỀ, NỘI DUNG… Dán nhiều đề bài một lúc cũng được.", "aria-label": "Yêu cầu cho AI Manager" });
   const gpt = h("input", { type: "checkbox", id: "manager-gpt" });
+  const english = h("input", { type: "checkbox", id: "manager-english" });
   const send = h("button", { class: "btn primary" }, "Giao việc");
   const sources = h("textarea", { rows: "5", maxlength: "40000", placeholder: "Mỗi dòng một dữ kiện. Với video đánh giá, ghi rõ: Được: … / Chưa được: … / Hợp với: …", "aria-label": "Tư liệu để AI dựa vào" });
   const note = h("div");
@@ -28,14 +29,14 @@ function composer(canUseGpt) {
   };
   fill = async (m) => {
     const old = await api(`/v1/manager/work/${m.message_id}`).catch(() => m);
-    text.value = old.request; sources.value = old.sources ?? ""; setPickedMedia(old.photos ?? []); settle(old);
+    text.value = old.request; sources.value = old.sources ?? ""; setPickedMedia(old.photos ?? []); english.checked = Boolean(old.english); settle(old);
     box.scrollIntoView({ behavior: "smooth", block: "center" }); text.focus();
   };
   const go = async () => {
     if (!text.value.trim()) { text.focus(); return; }
     send.disabled = true;
     try {
-      await postJson("/v1/manager", { request: text.value.trim(), engine: gpt.checked ? "chatgpt" : "", photos: pickedMedia(), sources: sources.value.trim() });
+      await postJson("/v1/manager", { request: text.value.trim(), engine: gpt.checked ? "chatgpt" : "", photos: pickedMedia(), sources: sources.value.trim(), english: english.checked });
       if (replaces) await api(`/v1/manager/${replaces}`, { method: "DELETE" }).catch((e) => toast(`Đã giao việc mới nhưng chưa xóa được việc cũ: ${e.message}`, "err"));
       text.value = ""; sources.value = ""; setPickedMedia([]); settle(null);
       if (location.hash.includes("/")) location.hash = "manager"; else refresh();
@@ -47,6 +48,7 @@ function composer(canUseGpt) {
   box = h("div", { class: "panel" }, note, text,
     h("div", { class: "row wrap", style: "margin:8px 0" }, send, ...EXAMPLES.map((x) => h("button", { class: "btn", onclick: () => { text.value = x; text.focus(); } }, x))),
     canUseGpt ? h("label", { class: "row", for: "manager-gpt" }, gpt, h("span", {}, "Viết ý bằng ChatGPT (hay hơn, nhưng nội dung được gửi tới OpenAI)")) : "",
+    h("label", { class: "row", for: "manager-english" }, english, h("span", {}, "Thêm nghĩa tiếng Anh bên dưới nghĩa tiếng Việt (cho bài tiếng Nhật, để người nước ngoài cũng xem được)")),
     h("details", {}, h("summary", {}, "Tư liệu để AI dựa vào (nên có, để không viết sai kiến thức)"), sources),
     h("details", {}, h("summary", {}, "Dùng ảnh của tôi trong video (tùy chọn)"), mediaPicker()));
   return box;

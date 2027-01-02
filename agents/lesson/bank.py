@@ -10,9 +10,10 @@ from typing import Any
 
 import yaml
 
-from agents.lesson import phrases
+from agents.lesson import phrases, talk
 
 _PATH = Path(__file__).parent / "bank.yaml"
+_OTHERS: dict[str, Any] = {phrases.KIND: phrases, talk.KIND: talk}
 SPOKEN = ("ask", "wrong", "huh", "right", "reply", "swap", "turn")
 _JAPANESE = re.compile(r"[぀-ヿ一-鿿]")
 # Chữ có nhiều cách đọc: máy có thể hiện một đằng, đọc một nẻo. Phải viết bằng kana.
@@ -56,8 +57,8 @@ def sentences(text: str) -> list[str]:
 
 def problems(lesson: dict[str, Any]) -> list[str]:
     """Vì sao bài này chưa dựng được. Rỗng nghĩa là đủ và đúng khuôn."""
-    if lesson.get("kind") == phrases.KIND:
-        return phrases.problems(lesson)
+    if lesson.get("kind") in _OTHERS:
+        return _OTHERS[lesson["kind"]].problems(lesson)
     out = [f"thiếu {k}" for k in (*SPOKEN, "verdict", "why", "fix", "next") if not lesson.get(k)]
     if out:
         return out
@@ -105,8 +106,8 @@ def outline(lesson: dict[str, Any]) -> dict[str, Any]:
     """Tóm tắt cho người duyệt và chú thích khi đăng. `also` chỉ người duyệt thấy, để mọi câu tiếng
     Nhật được nói trong video đều đã được xem."""
 
-    if lesson.get("kind") == phrases.KIND:
-        return phrases.outline(lesson)
+    if lesson.get("kind") in _OTHERS:
+        return _OTHERS[lesson["kind"]].outline(lesson)
 
     def pair(key: str) -> str:
         return f"{lesson[key]['ja']} ({lesson[key]['vi']})"

@@ -409,3 +409,35 @@ def test_an_old_confirmation_still_counts_and_a_new_picture_needs_a_new_one() ->
     shown = {"lines": [{**line, "thing": {"key": "book", "place": "near"}}]}
     assert fingerprint(old) == fingerprint({"lines": [{**line, "thing": None}]})
     assert fingerprint(old) != fingerprint(shown)
+
+
+async def test_the_traditional_cast_is_filmed_as_a_conversation() -> None:
+    ctx = _Ctx()
+    films: list[dict[str, Any]] = []
+    call = ctx.call
+
+    async def film(capability: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if capability == "text.translate@1":
+            return {"text": f"{payload['target']}: {payload['text']}"}
+        if capability == "video.lesson@1":
+            films.append(payload)
+            if payload["aspects"] == ["16:9"]:
+                raise RuntimeError("hết chỗ")
+            return {"video": {"videos": [{"path": "v.mp4"}], "srt_path": "v.srt",
+                              "duration_sec": 9.0}}  # fmt: skip
+        return await call(capability, payload)
+
+    ctx.call = film  # type: ignore[method-assign]
+    outputs = [{"aspect": a, "subtitles": "yes", "captions": {}} for a in ("9:16", "16:9", "1:1")]
+    brief = {"title": "Tin vui", "scene": "gian bếp", "people": {"Lan": "bright_woman"}}
+    out = await _run(ctx, style="puppet", english=True, outputs=outputs, brief=brief)
+    lesson = films[0]["lesson"]
+    assert lesson["title"] == "Tin vui"
+    assert lesson["cast"]["c0"] == "bright_woman"
+    assert len({t["who"] for t in lesson["turns"]}) == 2
+    assert all(t["en"].startswith("en: ") for t in lesson["turns"])
+    assert set(films[0]["voices"]) == {f"t{n}" for n in range(len(lesson["turns"]))}
+    assert len(lesson["places"]) == 3  # một nơi, ba góc máy
+    assert out["outputs"] == ["9:16"]  # khung hỏng không kéo theo khung đã xong
+    assert any("khung vuông" in x for x in out["notes"])
+    assert any("16:9" in x for x in out["notes"])

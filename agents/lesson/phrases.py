@@ -14,24 +14,26 @@ from typing import Any
 
 import yaml
 
-from agents.lesson import reader
+from agents.lesson import reader, troupe
 from agents.lesson.reader import JAPANESE
 
 KIND = "phrases"
 MOST, USUAL = 6, 3
 _PATH = Path(__file__).parent / "phrases.yaml"
 # Lời tiếng Việt nói về lúc nào, ở đâu -> tranh nền. Xét từ trên xuống.
-_SCENES = (
-    (r"ngủ", "bedroom"), (r"sáng", "morning"), (r"tối|đêm", "evening"),
-    (r"trưa|ban ngày|chiều", "noon"), (r"cà phê|quán nước", "cafe"),
-    (r"ăn|món|nhà hàng|thực đơn", "restaurant"), (r"mua|giá|tiền|cửa hàng|siêu thị", "shop"),
-    (r"ga\b|tàu|xe buýt", "station"), (r"công ty|sếp|đồng nghiệp|làm việc", "office"),
-    (r"lớp|trường|học", "school"), (r"bệnh|đau|thuốc|sốt", "clinic"), (r"nhà\b", "home"),
-    (r"đường|ở đâu", "street"),
+_SCENES = (  # nơi chốn trước, giờ giấc sau: "quán cà phê buổi sáng" là quán cà phê
+    (r"\bngủ", "bedroom"), (r"bếp|nấu (?:ăn|cơm)", "kitchen"), (r"phòng khách", "living"),
+    (r"cà phê|quán nước", "cafe"), (r"văn phòng|công ty|\bsếp|đồng nghiệp|làm việc", "office"),
+    (r"thư viện", "library"), (r"sân bay", "airport"), (r"biển", "beach"),
+    (r"\băn\b|\bmón|nhà hàng|thực đơn", "restaurant"),
+    (r"\bmua|\bgiá\b|\btiền|cửa hàng|siêu thị|\bchợ", "shop"),
+    (r"\bga\b|\btàu|xe buýt", "station"), (r"\blớp|\btrường|\bhọc", "school"),
+    (r"bệnh|\bđau|thuốc|\bsốt", "clinic"), (r"công viên|vườn", "park"),
+    (r"\bsáng", "morning"), (r"\btối|\bđêm", "evening"), (r"trưa|ban ngày|chiều", "noon"),
+    (r"\bnhà\b", "home"), (r"\bđường|ở đâu", "street"),
 )  # fmt: skip
 _ROTATE = ("street", "cafe", "park", "station", "home", "restaurant")
 _OPENERS = ("NGƯỜI", "TIẾNG", "CHO", "TRONG", "BẰNG", "CỦA", "ĐỂ", "Ở", "VỚI", "DÙNG", "SỬ", "KHI")
-_MEN = ("office_man", "blond_man", "glasses_man", "grandfather")
 _LONG = 26
 _COMPOUNDS = (
     "người nhật|người việt|tiếng nhật|tiếng việt|nhật bản|việt nam|giới thiệu|bản thân|đơn giản|"
@@ -133,15 +135,22 @@ def teach(
             "drill": paper.drill}  # fmt: skip
 
 
+def place_named(text: str) -> str:
+    """Nơi chốn trong kho hợp với lời tả tiếng Việt; rỗng nếu kho không có nơi đó."""
+    return next((p for words, p in _SCENES if re.search(words, text.lower())), "")
+
+
+def place_for(text: str, n: int = 0) -> str:
+    """Như `place_named`, không tả gì thì luân phiên."""
+    return place_named(text) or _ROTATE[n % len(_ROTATE)]
+
+
 def _complete(phrase: dict[str, Any], n: int) -> dict[str, Any]:
     """Điền bối cảnh, và chỉ điền cách đọc hay nghĩa khi đúng câu đó có trong kho."""
     known = _known().get(_plain(phrase["ja"]), {})
     out = {**{k: known[k] for k in ("read", "vi", "label", "place") if k in known}, **phrase}
     about = f"{out.get('label', '')} {out.get('vi', '')}".lower()
-    out.setdefault(
-        "place",
-        next((p for words, p in _SCENES if re.search(words, about)), _ROTATE[n % len(_ROTATE)]),
-    )
+    out.setdefault("place", place_for(about, n))
     out.setdefault("label", "")
     out["kana"] = reader.kana(out)
     out.pop("ruby", None)
@@ -187,21 +196,27 @@ def _lines(title: str) -> list[str]:
     return rows(min(combinations(range(1, len(words)), count - 1), key=cost))
 
 
-def build(
+def build(  # noqa: PLR0917 — mỗi mục của bài một tham số
     title: str,
     phrases: list[dict[str, Any]],
-    host: str = "",
+    people: list[str] | None = None,
     ask: str = "",
+    recent: list[dict[str, Any]] | None = None,
+    seed: int = 0,
     tags: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """`host` là nhân vật của kênh, đóng vai người Nhật; người học luôn là một người khác."""
-    other = host or "kind_woman"
+    """`people`: nhân vật người dùng chỉ định (người Nhật trước, rồi người học). Không chỉ định thì
+    đổi theo từng video, tránh người và giọng vừa dùng trong `recent`."""
+    asked = [*(people or []), "", ""][:2]
+    (other, you), (voice, mine) = troupe.cast([("", p) for p in asked], "ja", recent or [], seed)
     title = title.strip().rstrip(" .")
     places = _bank()["places"]
     return {
         "kind": KIND,
         "title": title[:1].upper() + title[1:],
-        "cast": {"you": "bright_woman" if other in _MEN else "office_man", "other": other},
+        "cast": {"you": you, "other": other},
+        "voices": {"you": mine, "other": voice},
+        "narrator": troupe.narrator(recent or [], seed),
         "hook": _lines(title),
         "say": f"{_spoken(title)}!",
         "phrases": phrases,
@@ -237,6 +252,7 @@ def outline(lesson: dict[str, Any]) -> dict[str, Any]:
         "hook": lesson["title"] + ".",
         "points": [line(p) for p in lesson["phrases"]],
         "also": [f"Câu đáp: {line(p['reply'])}" for p in lesson["phrases"] if p.get("reply")]
+        + [f"Nhân vật: {' và '.join(troupe.PEOPLE[p][2] for p in lesson['cast'].values())}"]
         + [f"Giải thích: {x}" for x in explained]
         + (["Thực hành: nhân vật nói liền cả đoạn"] if lesson.get("practice") else []),
         "cta": lesson["ask"],

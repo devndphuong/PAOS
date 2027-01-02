@@ -183,7 +183,20 @@ class Phrases(Film):
                 self.sentence(line, t, y + h * 0.5, 112)
             if t >= lines[f"vi{n}"]["start"] - 0.1:
                 mean = said["vi"]
-                self.text(mean, x + w / 2, y + h * 0.87, self.fitted(mean, 66, w - 80), INK)
+                more = (
+                    str(phrase.get("en") or "")
+                    if self.lesson.get("english") and not said.get("reply")
+                    else ""
+                )
+                self.text(
+                    mean,
+                    x + w / 2,
+                    y + h * (0.82 if more else 0.87),
+                    self.fitted(mean, 66 if not more else 56, w - 80),
+                    INK,
+                )
+                if more:
+                    self.text(more, x + w / 2, y + h * 0.94, self.fitted(more, 42, w - 80), GREY)
         label = str(phrase.get("label") or "").upper()
         self._pill(
             f"{n + 1}/{len(self.lesson['phrases'])}   {label}".strip(), y - 62, TEAL, u - 0.05

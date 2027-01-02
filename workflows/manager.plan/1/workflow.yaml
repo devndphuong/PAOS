@@ -11,6 +11,8 @@ inputs:
   sources: {type: string, required: false}
   format_weights: {type: object, required: false}
   own_lessons: {type: array, required: false}
+  used_casts: {type: array, required: false}
+  english: {type: boolean, required: false}
   now: {type: string, required: true}
   engine: {type: string, required: false}
   photos: {type: array, required: false}
@@ -27,6 +29,8 @@ steps:
       sources: "${inputs.sources}"
       format_weights: "${inputs.format_weights}"
       own_lessons: "${inputs.own_lessons}"
+      used_casts: "${inputs.used_casts}"
+      english: "${inputs.english}"
       now: "${inputs.now}"
       engine: "${inputs.engine}"
       photos: "${inputs.photos}"

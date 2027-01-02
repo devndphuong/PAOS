@@ -12,10 +12,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from agents.dialogue import casting, director, parse, things, writer
+from agents.dialogue import casting, director, intake, parse, puppets, things, writer
 from agents.dialogue.forms import DEFAULT_FORM, form_of
 from agents.dialogue.scribe import Scribe, settle_acts
-from agents.dialogue.themes import DEFAULT_STYLE, STYLES, theme_of
+from agents.dialogue.themes import DEFAULT_STYLE, PUPPET, STYLES, theme_of
 from sdk.agent import (
     AgentContext,
     AgentError,
@@ -96,12 +96,30 @@ class DialogueAgent:
             script = await scribe.retranslate(script)
         else:
             script = await scribe.write(str(self._project.get("text") or ""))
+            brief = self._settings.get("brief") or {}
+            script["title"] = str(brief.get("title") or script.get("title") or "")
+            if self._settings.get("style") == PUPPET:
+                puppets.dress(script, brief.get("people") or {}, str(self._project.get("id") or ""))
+                await self._set_scene(script, str(brief.get("scene") or ""))
+        await self._ctx.progress(92.0, "Đang thêm nghĩa cho từng lời")
+        await intake.gloss(script, self._english(), self._translate, self._notes)
         script |= {
             "notes": [*self._notes, *scribe.notes],
             "engine": "chatgpt" if self._outside else "local",
         }
         await self._save(script)
         return ExecResult(data=script)
+
+    async def _set_scene(self, script: dict[str, Any], scene: str) -> None:
+        try:
+            ask = {"text": scene, "source": "vi", "target": "en"}
+            described = (await self._translate(ask)).strip(" .") if scene else ""
+        except Exception:  # chưa cài bộ dịch: còn kho nơi chốn có sẵn
+            described = ""
+        puppets.set_scene(script, scene, described)
+
+    def _english(self) -> bool:
+        return bool(self._settings.get("english"))
 
     def _approved(self, script: dict[str, Any]) -> dict[str, Any]:
         """Không có đường nào dựng video từ kịch bản người dùng chưa xác nhận."""
@@ -182,6 +200,7 @@ class DialogueAgent:
             line["to"] = director.addressee(script["lines"], i)
         self._notes += settle_acts(script, style)  # phong cách có thể đã đổi sau khi viết
         self._show_things(script)
+        await intake.gloss(script, self._english(), self._translate, self._notes)
         only = settings.get("only")
         if only:  # xem nhanh đúng một lời; kịch bản đầy đủ đã được xác nhận ở trên
             script["lines"] = [x for x in script["lines"] if x["n"] == only] or script["lines"][:1]
@@ -191,6 +210,8 @@ class DialogueAgent:
             script["places"] = [{**(before or script["places"])[-1], "from_line": kept}]
         lines = script["lines"]
         outputs = self._outputs()[: 1 if only else None]
+        if style == PUPPET:
+            return await self._make_puppets(script, [o["aspect"] for o in outputs])
         # nền dùng GPU, giọng dùng CPU: làm cùng lúc
         await asyncio.gather(
             self._draw_places(script, style, outputs[0]["aspect"]), self._read_lines(script)
@@ -221,6 +242,69 @@ class DialogueAgent:
             "shots": shots,
         }
         return await self._film(script, job, outputs)
+
+    async def _make_puppets(self, script: dict[str, Any], aspects: list[str]) -> dict[str, Any]:
+        """Nhân vật tranh gốc: dựng bằng bộ hội thoại cắt cảnh, cùng bộ với Giao việc (ADR-0080)."""
+        wanted = [a for a in aspects if a in puppets.ASPECTS]
+        if len(wanted) < len(aspects):
+            self._notes.append("Phong cách này chưa có khung vuông, tôi bỏ qua khung đó")
+        if not wanted:
+            raise AgentError(
+                ErrorCode.INVALID_INPUT, "Phong cách này chỉ có khung dọc và khung ngang",
+                hint="Chọn khung 9:16 hoặc 16:9 ở bước 7",
+            )  # fmt: skip
+        if script.get("cards"):
+            self._notes.append("Phong cách này chưa hiện bảng minh họa, chỉ có nhân vật nói")
+        places, _ = await asyncio.gather(
+            self._puppet_places(script, wanted), self._read_lines(script)
+        )
+        title = str(script.get("title_translated") or script.get("title") or "")
+        lesson, voices = puppets.lesson(script, title, self._english())
+        made: dict[str, Any] = {}
+        failure: Exception | None = None
+        for i, aspect in enumerate(wanted):
+            await self._ctx.progress(
+                55.0 + 44.0 * i / len(wanted), f"Đang dựng khung {aspect} ({i + 1}/{len(wanted)})"
+            )
+            ask = {
+                "lesson": {**lesson, "places": places["9:16"] if aspect == "9:16" else {}},
+                "voices": voices, "aspects": [aspect],
+                "wide_places": places["16:9"] if aspect == "16:9" else {},
+            }  # fmt: skip
+            try:
+                video = (await self._ctx.call("video.lesson@1", ask))["video"]
+                film = {**video, "path": (video.get("videos") or [{}])[0].get("path")}
+                made[aspect] = await self._publish_video(film, len(script["lines"]), aspect)
+            except Exception as exc:  # một khung hỏng không kéo theo khung khác
+                failure = exc
+                reason = getattr(exc, "message", "") or str(exc)
+                self._notes.append(f"Khung {aspect} chưa dựng được: {reason}")
+        if not made and failure:
+            raise failure
+        first = next(iter(made.values()))
+        return {**first, "outputs": list(made), "notes": self._notes}
+
+    async def _puppet_places(
+        self, script: dict[str, Any], aspects: list[str]
+    ) -> dict[str, dict[str, str]]:
+        """Khung hình -> góc máy -> tranh. Tranh người dùng chọn từ thư viện thì giữ nguyên."""
+        shots, found = [], {a: {} for a in ("9:16", "16:9")}  # type: ignore[var-annotated]
+        for aspect in aspects:
+            for key, place, prompt in puppets.views(script["places"]):
+                own = self._files.get(str(place.get("picture") or ""), "")
+                if own:
+                    found[aspect][key] = own
+                    continue
+                width, height = director.IMAGE_SIZES[aspect]
+                shots.append({"id": f"{aspect} {key}", "prompt": prompt, "width": width,
+                              "height": height, "seed": int(place.get("seed") or 7)})  # fmt: skip
+        if shots:
+            await self._ctx.progress(16.0, f"Đang vẽ {len(shots)} bối cảnh")
+            ask = {"checkpoint": "dreamshaper", "fast": True, "shots": shots}
+            for image in (await self._ctx.call("image.illustrate@1", ask))["images"]:
+                aspect, _, key = str(image["id"]).partition(" ")
+                found[aspect][key] = str(image.get("path") or "")
+        return found
 
     def _outputs(self) -> list[dict[str, Any]]:
         """Các khung hình phải làm, mỗi khung một kiểu phụ đề riêng. Dự án cũ chỉ có một khung."""
@@ -293,7 +377,12 @@ class DialogueAgent:
         chosen = {k: asked[k] if asked.get(k) in v else v[0] for k, v in _CAPTIONS.items()}
         chosen["size"] = asked.get("size") if asked.get("size") in _CAPTIONS["size"] else "medium"
         both = output.get("subtitles") == "both" and bool(script.get("translated"))
-        return {**chosen, "second": both, "reading": asked.get("reading") is not False}
+        return {
+            **chosen,
+            "english": self._english(),
+            "second": both,
+            "reading": asked.get("reading") is not False,
+        }
 
     def _picture(self, script: dict[str, Any]) -> str:
         """Ảnh sản phẩm người dùng đưa, chỉ dùng ở hình thức có loại bảng `image`."""

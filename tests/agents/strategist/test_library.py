@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from datetime import UTC, datetime
 
 import pytest
 
 from agents.strategist import library
+from agents.strategist.understand import understand
 from apps.paosd.ai_manager import AiManager
 from providers.local_present.produce import KINDS
+from tests.agents.lesson.test_talk import REAL
 
 _KEYS = {
     "id", "name", "words", "purpose", "audience", "categories", "suits", "structure", "visual",
@@ -30,7 +33,7 @@ def test_every_format_is_fully_described(key: str) -> None:
         assert engine["name"]
         assert set(made.get("scenes", [])) <= KINDS
         assert len(made.get("scenes", [])) == len(made.get("tags", [])) <= 3
-    if item["state"] == "auto" and key not in (library.LESSON, library.PHRASES):
+    if item["state"] == "auto" and key not in (library.LESSON, library.PHRASES, library.TALK):
         assert len(item["write"]["points"]) == 3
         assert item["write"]["angles"]
 
@@ -85,3 +88,9 @@ def test_checks_come_from_channel_kind_format_and_the_channel_itself() -> None:
     assert found[-1] == "Có giá mua"
     assert "Nói rõ hạn chế" in found
     assert found != library.checks("comparison", {"kind": "education"})
+
+
+def test_a_talk_is_announced_as_a_talk() -> None:
+    now = datetime(2027, 1, 2, tzinfo=UTC)
+    assert understand(REAL, now, {}).formats == [library.TALK]
+    assert understand("Làm video: 1. 雨です。\nTrời mưa.", now, {}).formats == [library.PHRASES]

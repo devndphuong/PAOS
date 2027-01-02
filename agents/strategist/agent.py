@@ -8,8 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from agents.lesson import bank, phrases, reader
-from agents.lesson.agent import VOICES
+from agents.lesson import bank, phrases, reader, talk, troupe
 from agents.strategist import ideas, library
 from agents.strategist.brief import Brief
 from agents.strategist.understand import MAKE, Ask, as_dict, how_many, slots, understand
@@ -33,6 +32,9 @@ _POSTING = {
     "approved": "bạn duyệt video xong là tự lên lịch",
     "plan": "DUYỆT KẾ HOẠCH NÀY LÀ DỰNG VÀ ĐĂNG CÔNG KHAI LUÔN, không hỏi lại",
 }
+# Đề bài có sẵn câu Nhật: làm đúng dạng của đề, không xét danh sách định dạng của kênh.
+_BY_BRIEF = (library.PHRASES, library.TALK)
+_GUESSED = re.compile(r"^(?:anh|chị|cô|ông|em|cậu)(?= (?:là|có|đã|đang|muốn|thích|ở|đi)\b)", re.I)
 _TRIES = 3  # số lượt viết lại tối đa cho mỗi nhóm ý
 
 
@@ -99,7 +101,10 @@ class StrategistAgent:
                 if weights.get(k, 1.0) > 1.2  # noqa: PLR2004 — chênh ít thì không đáng nói
             ]
         approved = channel.get("formats") or []
-        outside = [k for k in dict.fromkeys(chosen) if approved and k not in approved]
+        outside = [
+            k for k in dict.fromkeys(chosen)
+            if approved and k not in approved and k not in _BY_BRIEF  # do chính đề bài quyết
+        ]  # fmt: skip
         notes += [
             f"“{library.formats()[k]['name']}” nằm ngoài danh sách định dạng của kênh, tôi làm "
             "theo lời bạn"
@@ -136,7 +141,7 @@ class StrategistAgent:
     ) -> list[dict[str, Any]]:
         """Nội dung cho từng chỗ, đúng thứ tự định dạng đã chọn."""
         prepared = [n for n, k in enumerate(chosen) if k == library.LESSON]
-        sayings = [n for n, k in enumerate(chosen) if k == library.PHRASES]
+        sayings = [n for n, k in enumerate(chosen) if k in _BY_BRIEF]
         written = [n for n in range(len(chosen)) if n not in {*prepared, *sayings}]
         found: dict[int, dict[str, Any]] = {}
         if prepared:
@@ -167,6 +172,9 @@ class StrategistAgent:
             found |= made
         for n, item in found.items():
             key = chosen[n]
+            kind = (item.get("lesson") or {}).get("kind")
+            if key in _BY_BRIEF:
+                key = library.TALK if kind == talk.KIND else library.PHRASES
             item |= {
                 "format": key,
                 **library.production(library.formats()[key]),
@@ -195,8 +203,6 @@ class StrategistAgent:
         self, count: int, ask: Ask, channel: dict[str, Any], notes: list[str]
     ) -> list[dict[str, Any]]:
         """Câu người dùng dán sẵn thì giữ nguyên từng chữ; chỉ có chủ đề thì lấy trong kho."""
-        host = str(channel.get("host") or "")
-        host = host if host in VOICES else ""
         request = str(self._inputs["request"])
         jobs = list(ask.briefs) or [Brief("", {"topic": "", "content": request})] * count
         made: list[dict[str, Any]] = []
@@ -206,6 +212,9 @@ class StrategistAgent:
         for job in jobs[:count]:
             about = job.topic or (request if not ask.briefs else job.orders)
             paper = reader.read(job.whole if ask.briefs else request, sources)
+            if paper.talk:
+                made.append(talk.outline(await self._talk(paper, job.topic, made, said)))
+                continue
             own = phrases.complete(paper.phrases)
             if own:
                 group = await self._meanings(own[: phrases.MOST], said)
@@ -221,7 +230,11 @@ class StrategistAgent:
             again = sum(i["title"].startswith(name[:1].upper() + name[1:]) for i in made)
             name += f", phần {again + 1}" if again else ""
             question = paper.ask or _question(job) or _asked(topic, group)
-            lesson = phrases.build(name, group, host, question)
+            lesson = phrases.build(
+                name, group, troupe.wanted(request), question, self._recent(made), self._seed()
+            )
+            if self._inputs.get("english"):
+                lesson = {**lesson, "english": True}
             wrong = phrases.problems(lesson)
             if wrong:
                 raise AgentError(
@@ -243,15 +256,103 @@ class StrategistAgent:
             if phrase.get("vi"):
                 out.append(phrase)
                 continue
-            try:
-                ask = {"text": phrase["ja"], "source": "ja", "target": "vi"}
-                text = str((await self._ctx.call("text.translate@1", ask))["text"]).strip(" .\n")
-            except Exception:  # máy chưa cài bộ dịch: để bước kiểm bài nói đúng câu nào thiếu
-                text = ""
+            text = await self._translated(phrase["ja"], "vi")
             if text:
                 said.append(f"Nghĩa của “{phrase['ja']}” do máy dịch: {text}. Bạn kiểm lại")
-            out.append({**phrase, "vi": text[:1].upper() + text[1:]})
+            out.append({**phrase, "vi": text})
+        if self._inputs.get("english"):
+            out = [{**p, "en": p.get("en") or await self._translated(p["ja"], "en")} for p in out]
+            said.append("Nghĩa tiếng Anh do máy dịch, bạn kiểm lại")
         return out
+
+    async def _translated(
+        self, text: str, target: str, names: dict[str, str] | None = None, source: str = "ja"
+    ) -> str:
+        """Dịch trên máy. Máy chưa cài bộ dịch thì rỗng, để bước kiểm bài nói đúng câu nào thiếu."""
+        ask: dict[str, Any] = {"text": text, "source": source, "target": target}
+        if names:
+            ask["terms"] = [{"from": k, "to": v} for k, v in names.items()]
+        try:
+            text = str((await self._ctx.call("text.translate@1", ask))["text"]).strip(" .\n")
+        except Exception:
+            return ""
+        if target == "vi":  # tiếng Nhật bỏ chủ ngữ: máy đoán bừa "Anh", "Cô", có khi trái giới
+            text = _GUESSED.sub("Bạn", text)
+        return text[:1].upper() + text[1:]
+
+    def _recent(self, made: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Ai đã đóng những video gần đây, mới nhất trước, kể cả các video cùng kế hoạch này."""
+        fresh = [lineup(i["lesson"]) for i in reversed(made) if i.get("lesson")]
+        return [*fresh, *(self._inputs.get("used_casts") or [])]
+
+    def _seed(self) -> int:
+        return len(self._inputs.get("used_titles") or [])
+
+    async def _set_scene(self, lesson: dict[str, Any], scene: str) -> None:
+        """Nơi kho chưa có lời tả thì dịch đúng lời người dùng, không lấy đại một nơi khác."""
+        if scene and not phrases.place_named(scene):
+            told = await self._translated(scene, "en", source="vi")
+            lesson["places"] = talk.views(scene, told)
+
+    async def _talk(
+        self, paper: reader.Paper, topic: str, made: list[dict[str, Any]], said: list[str]
+    ) -> dict[str, Any]:
+        """Hội thoại: giữ đủ mọi lượt lời theo thứ tự, mỗi người nói đúng lời của mình."""
+        english = bool(self._inputs.get("english"))
+        rows = [p for p in paper.phrases if p.get("speaker")]
+        if len(rows) > talk.MOST:
+            said.append(f"Mỗi video tối đa {talk.MOST} lượt lời, tôi lấy các lượt đầu")
+        speakers = list(dict.fromkeys(p["speaker"] for p in rows))
+        names = talk.katakana_names([p["ja"] for p in rows], speakers)
+        known: dict[str, tuple[str, str]] = {}
+        machine: list[str] = []
+        english_by_machine: list[str] = []
+
+        async def meant(row: dict[str, Any]) -> dict[str, Any]:
+            ja = row["ja"]
+            if ja not in known:
+                vi, en = talk.meaning(ja, speakers, paper.vocab)
+                vi = str(row.get("vi") or vi)
+                if not vi:
+                    vi = await self._translated(ja, "vi", names)
+                    machine.append(ja)
+                if english and not en:
+                    en = await self._translated(ja, "en", names)
+                    english_by_machine.append(ja)
+                known[ja] = (vi, en if english else "")
+            vi, en = known[ja]
+            return {"text": ja, "kana": reader.kana(row), "read": row.get("read") or "",
+                    "vi": vi, "en": en, "note": row.get("note") or "",
+                    "speaker": row.get("speaker") or ""}  # fmt: skip
+
+        turns = [await meant(p) for p in rows[: talk.MOST]]
+        recap = [await meant(p) for p in paper.recap[:4]]
+        hints = {p["speaker"]: troupe.gender_of(p["speaker"], p.get("note") or "") for p in rows}
+        asked = troupe.wanted(f"{self._inputs['request']}\n{self._inputs.get('sources') or ''}")
+        for name, person in zip(speakers, asked, strict=False):
+            hints[name] = person
+        lesson = talk.build(
+            topic or talk.title_of(paper, speakers), turns, scene=paper.scene, ask=paper.ask,
+            recap=recap, recap_title=paper.recap_title, people=hints, recent=self._recent(made),
+            seed=self._seed(), english=english,
+        )  # fmt: skip
+        await self._set_scene(lesson, paper.scene)
+        wrong = talk.problems(lesson)
+        if wrong:
+            raise AgentError(
+                ErrorCode.INVALID_INPUT, f"“{lesson['title']}”: {'; '.join(wrong)}",
+                hint="Thêm nghĩa tiếng Việt ngay dưới lời đó rồi giao lại",
+            )  # fmt: skip
+        if machine:
+            said.append(f"Nghĩa của {len(machine)} lời do máy dịch, bạn kiểm: {' '.join(machine)}")
+        if english_by_machine:
+            said.append("Nghĩa tiếng Anh một phần do máy dịch, bạn kiểm lại")
+        said += [f"Chưa làm được lời dặn này: “{x}”" for x in paper.unclear]
+        said.append(
+            "Mạch video: từng người nói đúng lời của mình, mỗi lời một lần, máy quay đổi theo "
+            "người nói" + ("; cuối video nhắc lại các câu bạn dặn" if recap else "")
+        )
+        return lesson
 
     async def _explain(
         self, group: list[dict[str, Any]], paper: reader.Paper, said: list[str]
@@ -440,6 +541,15 @@ def _named(request: str, count: int) -> str:
     line = " ".join(request.split()).strip(" .")
     plain = count == 1 and len(line) <= 70 and not MAKE.search(line.lower())  # noqa: PLR2004
     return line if plain else ""
+
+
+def lineup(lesson: dict[str, Any]) -> dict[str, Any]:
+    """Ai đóng và giọng nào trong một bài, để video sau chọn người khác."""
+    return {
+        "people": list((lesson.get("cast") or {}).values()),
+        "voices": list((lesson.get("voices") or {}).values()),
+        "narrator": lesson.get("narrator") or "",
+    }
 
 
 def _course(lesson: dict[str, Any]) -> str:

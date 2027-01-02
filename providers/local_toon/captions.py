@@ -129,6 +129,8 @@ class Captions:
         chunk, above, under = self._readings(chunk, font)
         rows = lay_out(chunk, font, self.w * (0.8 if wide else 0.86), loose)
         below = self._second(line, t, size * 0.62) if self.how["second"] else []
+        if self.how.get("english") and line.get("english"):
+            below += self._second(line, t, size * 0.62, "english")
         step, small = size * 1.3 + above + under, size * 0.62 * 1.35
         base = self.h * _PLACE[self.how["place"]][0 if wide else 1]
         if low and not wide:  # bảng minh họa ở trên, mặt người ở giữa: chữ xuống thấp hơn
@@ -207,10 +209,12 @@ class Captions:
         shade = self.hush[1] if self.hush else 0xFFFFFFFF if on else 0xFFC9D2E3
         self._ink(c, word["low"], left, y + size * 0.52, low, shade, size * 0.1 * self.edge)
 
-    def _second(self, line: dict[str, Any], t: float, size: float) -> list[str]:
+    def _second(
+        self, line: dict[str, Any], t: float, size: float, key: str = "original"
+    ) -> list[str]:
         """Dòng tiếng gốc: cả câu nếu vừa hai dòng, dài hơn thì chia đều theo thời gian nói."""
         font = self.type.get(size, "vi", weight=self.weight)
-        words = [{"w": w} for w in str(line["original"]).split()]
+        words = [{"w": w} for w in str(line[key]).split()]
         if not words:
             return []
         rows = [" ".join(w["w"] for w, _x in row) for row in lay_out(words, font, self.w * 0.8)]

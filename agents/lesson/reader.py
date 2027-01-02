@@ -36,9 +36,16 @@ _PATTERNS = re.compile(
 _TEACH = re.compile(r"\b(?:câu|cụm từ|cách nói)\b[^:：]*[:：]\s*$", re.I)  # "hướng dẫn 4 mẫu câu:"
 _BLANKS = re.compile(r"(?<![A-Za-z])[A-ZＡ-Ｚ](?![a-z])|[～〜]")  # chỗ trống trong "A は B です"
 _END = re.compile(
-    r"^\W*(?:phần )?(?:kết thúc|kết bài|cuối (?:video|bài)|bài tập(?: về nhà)?|thử thách|câu hỏi cuối)"
+    r"^\W*(?:phần )?(?:kết thúc|kết bài|cuối (?:video|bài|cùng)|nhắc lại|ôn lại|bài tập(?: về nhà)?|thử thách|câu hỏi cuối)"
     r"\b(?P<how>[^:：]*)(?:[:：]\s*(?P<rest>.*))?$",
     re.I,
+)
+_SPEAKER = re.compile(
+    r"^\W*([^\W\d_][^:：()（）]{0,24}?)\s*(?:[（(]([^)）]*)[)）])?\s*[:：]\s*(.+)$"
+)
+_RECAP = re.compile(r"nhắc lại|ôn lại|tổng kết|ghi nhớ|nhớ (?:lại )?\d|tóm tắt", re.I)
+_SCENE = re.compile(
+    r"^\W*(?:bối cảnh|địa điểm|nơi chốn|khung cảnh|tình huống)\s*[:：]\s*(.+)$", re.I
 )
 _DRILL = re.compile(r"bài tập|thử thách|hãy (?:thử|tự|giới thiệu|nói|viết|đặt)|luyện", re.I)
 # Lời dặn người làm video, không phải nghĩa của câu Nhật đứng ngay trên.
@@ -50,6 +57,12 @@ _ORDER = re.compile(
     r"dựng|sản xuất|viết)\b",
     re.I,
 )
+# Lời dặn hay gặp mà không mở đầu bằng động từ: "Hai nhân vật phải nói đúng lời thoại".
+_TELLING = re.compile(
+    r"\b(?:nhân vật|lời thoại|lượt (?:thoại|lời)|video|hiển thị|phụ đề|phát âm|biểu cảm|cử chỉ)\b"
+    r"|^(?:hai|cả hai|các|mỗi|từng) (?:người|câu|lượt|bạn)\b.*\b(?:phải|cần|nên)\b",
+    re.I,
+)
 _LATIN = re.compile(r"^[a-zāīūēōâîûêô' \-.,?!]+$", re.I)
 _MAKE = re.compile(
     r"^\W*(?:hãy |giúp tôi |tôi (?:muốn|cần) )*(?:tạo|làm|dựng|viết|sản xuất|soạn)\b(?: cho (?:tôi|mình))?"
@@ -57,13 +70,14 @@ _MAKE = re.compile(
     r"(?: tiếng nhật)?(?: (?:trình độ |cấp )?n[1-5])?(?: (?:về|chủ đề|với chủ đề|nói về))*\s*[:：]?\s*",
     re.I,
 )
-_TAIL = re.compile(r"[,;]?\s*(?:từ (?:ngày )?mai|từ hôm nay|lúc \d+|đăng (?:lên|ở)|cho (?:tiktok|youtube|"
+_TAIL = re.compile(r"[,;]?\s*(?:từ (?:ngày )?mai|(?:có |thêm |kèm )?(?:phụ đề|nghĩa tiếng)|nói bằng tiếng|"
+    r"(?:dài |khoảng |tầm )+\d+ ?(?:phút|giây)|từ hôm nay|lúc \d+|đăng (?:lên|ở)|cho (?:tiktok|youtube|"
                    r"facebook)|vào \d+).*$", re.I)  # fmt: skip
 _TITLE_MOST = 70
 # Điều người dùng hay dặn mà mạch bài vốn đã có.
 _ALREADY = re.compile(
     r"giọng|phụ đề|nghĩa|phát âm|hiển thị|cách đọc|nhân vật|hoạt hình|giáo viên|bối cảnh|sinh động|"
-    r"dễ hiểu|chậm|rõ ràng|n[1-5]\b|không thêm|người (?:việt|mới)|giải thích|thực hành|cách dùng",
+    r"dễ hiểu|chậm|biểu cảm|cử chỉ|lời thoại|tự nhiên|rõ ràng|n[1-5]\b|không thêm|người (?:việt|mới)|giải thích|thực hành|cách dùng",
     re.I,
 )
 _EXPLAIN = re.compile(r"giải thích|cách (?:sử )?dùng|khi nào dùng|phân tích", re.I)
@@ -86,6 +100,10 @@ class Paper:
     explain: bool = False
     practice: bool = False
     unclear: list[str] = field(default_factory=list)
+    talk: bool = False  # hội thoại: mỗi câu trong `phrases` có `speaker`, giữ cả câu lặp lại
+    recap: list[dict[str, Any]] = field(default_factory=list)  # câu nhắc lại ở cuối video
+    recap_title: str = ""
+    scene: str = ""  # nơi diễn ra
 
 
 def ruby(text: str) -> tuple[str, str, list[tuple[str, str]]]:
@@ -171,7 +189,11 @@ class _Reader:
             if self.mode == "patterns":
                 self.mode = ""
             return
-        if self._heading(text):
+        if self._heading(text) or self._spoken(text):
+            return
+        scene = _SCENE.match(text)
+        if scene and not self.paper.phrases:
+            self.paper.scene = self.paper.scene or scene[1].strip(" .")
             return
         mark = _FIELD.match(text)
         name = (mark.lastgroup or "") if mark else ""
@@ -186,6 +208,21 @@ class _Reader:
         else:
             self._vietnamese(rest)
 
+    def _spoken(self, text: str) -> bool:
+        """ "Minh: おはよう。": lời của một người. Nhãn như "Nghĩa:", "Mẫu câu:" thì không phải tên."""
+        found = _SPEAKER.match(text)
+        if not found or _FIELD.match(text) or self.mode == "words":
+            return False
+        name, note, said = found[1].strip(" *_"), found[2] or "", found[3].strip(' *_"“”')
+        if not JAPANESE.search(ruby(said)[0][:6]) or len(name.split()) > 4:  # noqa: PLR2004
+            return False
+        self.mode = ""
+        before = len(self.paper.phrases)
+        self._japanese(said)
+        if len(self.paper.phrases) > before:
+            self.paper.phrases[-1] |= {"speaker": name, "note": note}
+        return True
+
     def _heading(self, text: str) -> bool:
         found = _END.match(text)
         if (
@@ -194,6 +231,10 @@ class _Reader:
             and (found["rest"] is not None or self.paper.phrases)
         ):
             self.mode = "end"
+            if _RECAP.search(text):
+                self.mode = "recap"
+                self.paper.recap_title = text.strip(" :：.")
+                return True
             self.paper.drill = bool(_DRILL.search(text))
             if found["rest"]:
                 self._ending(found["rest"])
@@ -234,6 +275,8 @@ class _Reader:
                 "vi": str(found.get("vi") or "").rstrip("."),
             }
             self.paper.vocab.append(word)
+        elif self.mode == "recap":
+            self.paper.recap.append(found)
         else:
             self.mode = ""
             if self.above and "vi" not in found and not _ORDER.match(self.above):
@@ -267,6 +310,7 @@ class _Reader:
             and self.fresh
             and not self.led
             and not _ORDER.match(text)
+            and not _TELLING.search(text)
             and self.mode == ""
         ):
             if not VIETNAMESE.search(text) and _LATIN.match(text) and "read" not in last:
@@ -332,6 +376,9 @@ def read(text: str, sources: str = "") -> Paper:
                 phrase["vi"] = phrase["before"].rstrip(" .:：")
     for phrase in paper.phrases:
         phrase.pop("before", None)
+    meant = [p for p in paper.phrases if p.get("vi")]
+    if len(meant) == 1 and len(paper.phrases) > 3 and meant[0] is paper.phrases[-1]:  # noqa: PLR2004
+        meant[0].pop("vi")  # cả bài không ghi nghĩa: dòng cuối là lời dặn, không phải nghĩa
     if (
         not paper.phrases
     ):  # câu Nhật nằm lẫn trong lời: "dạy câu 日本語を勉強しています cho người mới"
@@ -346,4 +393,10 @@ def read(text: str, sources: str = "") -> Paper:
         if not paper.phrases:
             paper.phrases = more.paper.phrases
     paper.patterns = list(dict.fromkeys(paper.patterns))
+    speakers = {p["speaker"] for p in paper.phrases if p.get("speaker")}
+    spoken = sum(bool(p.get("speaker")) for p in paper.phrases)
+    paper.talk = len(speakers) > 1 and spoken * 2 > len(paper.phrases)
+    if not paper.talk:
+        for phrase in paper.phrases:
+            phrase.pop("speaker", None)
     return paper

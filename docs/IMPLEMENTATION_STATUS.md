@@ -82,6 +82,7 @@ bài giảng dài, mẹo nhớ từ) và bốn định dạng làm ở màn riê
 - [x] AI Manager đọc đề bài viết sẵn, chủ đề gõ trống, nhiều đề bài một lần; bài mẫu câu tiếng Nhật (ADR-0077)
 - [x] Một màn xem, duyệt, chọn bản dọc hoặc ngang cho từng nơi, đăng; tự viết thông tin bài đăng (ADR-0078)
 - [x] Đọc đề bài viết tự do, cảnh cách dùng, nói liền cả đoạn, bài tập; menu đứng yên, giao diện sáng tối (ADR-0079)
+- [x] Hội thoại từng người nói, đổi nhân vật và giọng theo video, nghĩa tiếng Anh, Hoạt hình kể chuyện tự hiểu đề bài (ADR-0080)
 - [ ] Facebook: đăng video khung ngang
 
 ## Phase 7 và 8

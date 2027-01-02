@@ -187,6 +187,30 @@ flowchart LR
 - **TikTok:** PAOS gửi bản nháp vào Hộp thư. Bạn mở TikTok, dán chú thích rồi bấm đăng.
 - **"Đã lên"** nghĩa là PAOS đã đọc lại được bài. *Cần bạn mở xem* nghĩa là quá 24 giờ chưa thấy.
 
+### Làm video hội thoại (ADR-0080)
+
+Viết mỗi lời một dòng, có tên người nói. Mỗi người đọc đúng lời của mình, một lần:
+
+```text
+Tạo video hội thoại giữa Minh và Lan.
+Bối cảnh: lớp học tiếng Nhật.
+Minh: はじめまして。ミンです。
+Lan: はじめまして。ランです。
+Cuối video nhắc lại:
+はじめまして。
+```
+
+- **Nhân vật và giọng** tự đổi theo từng video. Muốn chọn thì ghi thêm, ví dụ *Nhân vật: ông và cô gái tóc vàng*. Có: anh áo vest,
+  anh đeo kính, chàng trai tóc vàng, ông, cô gái áo hồng, chị công sở, cô gái tóc vàng, bà.
+- **Thêm nghĩa tiếng Anh**: tích ô này để mỗi lời có thêm một dòng tiếng Anh cho người xem nước ngoài.
+- **Màn Hoạt hình kể chuyện**: dán đề bài rồi bấm *⚡ Hiểu và viết kịch bản giúp tôi*. PAOS tự chọn hình thức, ngôn ngữ, khung hình;
+  bạn đọc lại, xác nhận, rồi bấm *Tạo video*.
+
+```mermaid
+flowchart LR
+  A[Dán đề bài] --> B[Tự hiểu: ai nói, tiếng gì, ở đâu] --> C[Kịch bản, nghĩa Việt và Anh] --> D[Bạn xác nhận] --> E[Dựng cắt cảnh theo người nói]
+```
+
 ### Giao diện sáng, tối (ADR-0079)
 
 Nút ở cuối menu trái: *Theo Windows*, *Sáng*, *Tối*. Menu luôn đứng yên khi bạn cuộn nội dung bên phải.

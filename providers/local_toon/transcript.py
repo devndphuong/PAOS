@@ -47,6 +47,7 @@ class Transcript:
         self.font = self.reader.type.get(self.size, self.language, how.get("font") or "", "Regular")
         self.soft = self.reader.type.get(self.size * 0.7, "vi", weight="Regular")
         self.margin = width * 0.058
+        self.english = bool(how.get("english"))
         self.both = bool(how.get("second")) or self.language != "vi"
         self.blocks = self._lay_out()
         self.total = self.blocks[-1]["bottom"] if self.blocks else 0.0
@@ -65,7 +66,10 @@ class Transcript:
             y = first + (len(rows) - 1) * step + under + self.size * 0.42
             meaning: list[str] = []
             if self.both and line.get("original"):
-                native = [{"w": w} for w in str(line["original"]).split()]
+                also = str(line.get("english") or "") if self.english else ""
+                native = [
+                    {"w": w} for w in f"{line['original']}{f' · {also}' if also else ''}".split()
+                ]
                 meaning = [
                     " ".join(w["w"] for w, _x in row) for row in lay_out(native, self.soft, room)
                 ]

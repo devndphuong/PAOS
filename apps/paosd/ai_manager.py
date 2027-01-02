@@ -23,6 +23,7 @@ from typing import Any, ClassVar
 import aiosqlite
 
 from agents.strategist import library
+from agents.strategist.agent import lineup
 from agents.strategist.ideas import headline
 from agents.strategist.understand import understand
 from apps.paosd import config
@@ -126,6 +127,7 @@ class AiManager:
         engine: str = "",
         photos: list[str] | None = None,
         sources: str = "",
+        english: bool = False,
     ) -> dict[str, Any]:
         now = clock.now().astimezone(config.zone())
         channel = await self._directory.profile()
@@ -162,6 +164,12 @@ class AiManager:
                     "now": now.isoformat(),
                     "engine": engine,
                     "sources": sources,
+                    "english": english,
+                    "used_casts": [
+                        lineup(c["body"]["lesson"])
+                        for c in reversed(used)
+                        if c["body"].get("lesson")
+                    ][:12],
                     "format_weights": await self._weigh() if self._weigh else {},
                     "own_lessons": self._lessons.own() if self._lessons else [],
                     "media": photos or [],

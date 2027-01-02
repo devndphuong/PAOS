@@ -10,7 +10,7 @@ from typing import Any
 
 from providers import clips, keepwarm
 from providers import media_common as mc
-from providers.local_lesson import cast, phrases, props, sound, timeline
+from providers.local_lesson import cast, phrases, props, sound, talk, timeline
 from providers.local_studio import audio
 from providers.local_toon.produce import _note, _srt, score_line
 
@@ -20,17 +20,23 @@ _SHAPES = {
     "9:16": ((1080, 1920), "providers.local_lesson.film:Film", ""),
     "16:9": ((1920, 1080), "providers.local_lesson.wide:Wide", "-ngang"),
 }
-_PHRASES = {"9:16": "providers.local_lesson.phrases:Phrases",
-            "16:9": "providers.local_lesson.phrases:Wide"}  # fmt: skip
+# Mỗi kiểu bài: (khâu xếp thời gian và nhạc, bộ vẽ cho từng khung hình)
+_KINDS: dict[str, tuple[Any, dict[str, str]]] = {
+    phrases.KIND: (phrases, {"9:16": "providers.local_lesson.phrases:Phrases",
+                             "16:9": "providers.local_lesson.phrases:Wide"}),
+    talk.KIND: (talk, {"9:16": "providers.local_lesson.talk:Talk",
+                       "16:9": "providers.local_lesson.talk:Wide"}),
+}  # fmt: skip
 _SHOTS = 9
 
 
 def check_lesson(lesson: dict[str, Any]) -> None:
-    for who in ("you", "other"):
+    kind = lesson.get("kind")
+    for who in lesson["cast"] if kind == talk.KIND else ("you", "other"):
         if lesson["cast"].get(who) not in cast.SPEC:
             raise ValueError(f"không có nhân vật {lesson['cast'].get(who)!r}")
-    if lesson.get("kind") == phrases.KIND:
-        if not lesson["phrases"]:
+    if kind in _KINDS:
+        if not (lesson.get("phrases") or lesson.get("turns")):
             raise ValueError("bài chưa có câu nào")
         return
     unknown = [x for x in lesson["things"] if x not in props.names()]
@@ -62,14 +68,14 @@ def plan_for(
             "subtitle": voice["text"], "original": voice["text"],
             "sentences": [c["text"] for c in cues], "cues": [c["duration_sec"] for c in cues],
         }  # fmt: skip
-        if voice["language"] == "ja":
+        if voice["language"] != "vi" and all(c.get("words") for c in cues):
             line["words"] = [c.get("words") for c in cues]
         score_line(line, samples, audio.SR, voice["language"])
         spoken.append((start, samples))
         return line
 
-    if lesson.get("kind") == phrases.KIND:
-        return phrases.build(say, lesson), spoken
+    if lesson.get("kind") in _KINDS:
+        return _KINDS[lesson["kind"]][0].build(say, lesson), spoken
     return timeline.build(say), spoken
 
 
@@ -91,8 +97,8 @@ def produce(payload: dict[str, Any], process: str = "") -> dict[str, Any]:
     total = round(plan["seconds"] * FPS)
     marks = [round(total * i / _SHOTS) for i in range(_SHOTS + 1)]
     mix = work / "mix.wav"
-    sayings = lesson.get("kind") == phrases.KIND
-    score = phrases.track if sayings else sound.track
+    how, painters = _KINDS.get(str(lesson.get("kind") or ""), (sound, {}))
+    score = how.track
     audio.write_wav(mix, score(plan, spoken, int(lesson.get("seed") or 4)))
 
     def note(done: int, total: int, new: int, seconds: float) -> None:
@@ -102,7 +108,7 @@ def produce(payload: dict[str, Any], process: str = "") -> dict[str, Any]:
     made = []
     for aspect in aspects:
         size, painter, tail = _SHAPES[aspect]
-        painter = _PHRASES[aspect] if sayings else painter
+        painter = painters.get(aspect, painter)
         places = payload.get("wide_places") if aspect == "16:9" else None
         job = {"lesson": {**lesson, "places": places or lesson.get("places") or {}}, "plan": plan}
         shots = [clips.Clip(painter, job, size, a, b) for a, b in pairwise(marks)]

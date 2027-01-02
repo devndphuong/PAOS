@@ -11,15 +11,19 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from agents.dialogue.casting import VOICES
 from agents.dialogue.forms import DEFAULT_FORM, FORMS, LENGTHS
+from agents.dialogue.intake import understand
 from agents.dialogue.language import LANGUAGES
-from agents.dialogue.themes import DEFAULT_STYLE, STYLES, THEMES
+from agents.dialogue.themes import DEFAULT_STYLE, PUPPET, STYLES, THEMES
+from agents.lesson.troupe import PEOPLE
 from apps.paosd import toon_library
 from providers import media_common as mc
 from providers.chatgpt import codex
 from providers.local_illustrate.adapter import LocalIllustrateAdapter
+from providers.local_lesson import cast as puppet
 from providers.local_toon import cast3d, drawn
 from providers.local_translate import engine as translator
 from providers.local_voice import install as vietnamese
@@ -35,6 +39,7 @@ _SAY = {
     "zh": "你好，我会陪你走完这个故事。",
 }
 _STYLE_NAMES = {
+    "puppet": "Nhân vật truyền thống (như Giao việc)",
     "anime3d": "3D anime", "drawn": "Nhân vật vẽ sẵn", "classic": "Hoạt hình truyền thống",
     "anime": "2D anime", "cinematic": "2D điện ảnh", "comic": "Truyện tranh",
     "chibi": "Chibi", "watercolor": "Màu nước", "vector": "Vector phẳng",
@@ -51,7 +56,18 @@ def voice_list(language: str) -> list[dict[str, Any]]:
     return out
 
 
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=60000)
+
+
 def register_toon_routes(app: FastAPI) -> None:
+    @app.post("/v1/toon/understand")
+    async def read(body: Request) -> dict[str, Any]:
+        """Đọc đề bài, trả lựa chọn cho từng bước. Không lưu gì, không hỏi mô hình."""
+        return understand(body.text)
+
     @app.get("/v1/toon/options")
     async def options() -> dict[str, Any]:
         root, off = mc.ai_dir(), mc.stub_only()
@@ -71,16 +87,21 @@ def register_toon_routes(app: FastAPI) -> None:
             "styles": [
                 {
                     "id": k, "name": _STYLE_NAMES.get(k, k),
-                    "image": "/v1/toon/models/group.png" if k == "drawn" else f"toon/{k}.jpg",
+                    "image": "/v1/toon/models/group.png"
+                    if k in ("drawn", PUPPET)
+                    else f"toon/{k}.jpg",
                 }
                 for k in STYLES
-                if k != "drawn" or drawn.ready()
+                if (k != "drawn" or drawn.ready()) and (k != PUPPET or puppet.ready())
             ],
             "themes": [{"id": k, "name": t.name} for k, t in THEMES.items()],
             "lengths": list(LENGTHS),
             "library": toon_library.choices(),
             "voices": {k: voice_list(k) for k in LANGUAGES},
-            "defaults": {"form": DEFAULT_FORM, "style": DEFAULT_STYLE},
+            "puppets": list(PEOPLE),
+            "defaults": {
+                "form": DEFAULT_FORM, "style": PUPPET if puppet.ready() else DEFAULT_STYLE,
+            },
             "ready": {
                 "voice_vi": not off and vietnamese.installed(root),
                 "voice_other": not off and polyglot.installed(root),

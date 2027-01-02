@@ -415,7 +415,7 @@ a.card:hover { border-color: var(--accent); }
 details.where summary { cursor: pointer; padding: 6px 0; }
 fieldset { border: 1px solid var(--line); border-radius: 12px; margin: 14px 0; padding: 10px 16px; min-width: 0; }
 .field > input:not([type="checkbox"]), .field > select { width: min(100%, 640px); }
-#view a:not(.btn):not(.card) { color: var(--accent); }
+#view a:not(.btn):not(.card):not(.tn-rail a) { color: var(--accent); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 /* Việc đã giao và thông báo (ADR-0076) */
 p.bad { color: var(--bad); }
@@ -463,3 +463,5 @@ a.btn.primary { background: var(--accent); color: #fff; border-color: var(--acce
   .side nav { flex: 1 1 0; min-height: 120px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
   .side .status { margin-top: 0; }
 }
+.tn-said { margin: 4px 0 12px; padding-left: 20px; color: var(--good); }
+.tn-english { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }

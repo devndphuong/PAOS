@@ -63,7 +63,7 @@ async function save(mine = project) {
   if (mine === project) clearTimeout(saveTimer);
   const has = (mine?.script.lines ?? []).length > 0;
   if (!mine || (!mine.text.trim() && !has)) return;
-  mine.title = mine.script.title || mine.text.trim().split("\n")[0].slice(0, 60);
+  mine.title = mine.script.title || mine.settings.brief?.title || mine.text.trim().split("\n")[0].slice(0, 60);
   await api(`/v1/toons/${mine.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(mine) })
     .catch((e) => toast(`Chưa lưu được: ${e.message}`, "err"));
 }
@@ -95,7 +95,7 @@ async function startStep(step, only = 0) {
   sent.settings.outputs = only ? outputs().slice(0, 1) : outputs();
   if (only) sent.settings.only = only;
   if (step === "write") sent.script = {};
-  const job = await postJson("/v1/jobs", { intent: "toon.make", name: `${names[step]} · ${(project.script.title || project.text).slice(0, 40)}`, spec: { toon: { mode: ["draft", "peek"].includes(step) ? "make" : step, project: sent } } });
+  const job = await postJson("/v1/jobs", { intent: "toon.make", name: `${names[step]} · ${(project.script.title || project.settings.brief?.title || project.text).slice(0, 40)}`, spec: { toon: { mode: ["draft", "peek"].includes(step) ? "make" : step, project: sent } } });
   project.jobs = { [step]: job.pid };
   if (step === "write") project.settings.pending = basis(); // chữ có thể đổi trong lúc máy viết
   if (["make", "draft"].includes(step)) project.export = { ...project.export, wanted: chosen() }; // video cũ còn đó tới khi có bản mới
@@ -241,13 +241,32 @@ function step(n, title, open, ...children) {
   return h("section", { class: open ? "panel tn-step" : "panel tn-step off", id: `tn-${n}` }, h("h3", {}, h("span", { class: "tn-no" }, String(n)), title), ...children);
 }
 
+/** Đọc đề bài, tự chọn hình thức, ngôn ngữ, khung hình, nhân vật, rồi viết kịch bản luôn. */
+async function understand() {
+  if (running || !project.text.trim()) { if (!running) toast("Dán đề bài vào ô trước", "err"); return; }
+  const mine = project;
+  const r = await postJson("/v1/toon/understand", { text: mine.settings.raw && mine.text === mine.settings.cleaned ? mine.settings.raw : mine.text }).catch((e) => { toast(e.message, "err"); return null; });
+  if (!r || project !== mine) return;
+  const s = mine.settings, raw = mine.text === s.cleaned ? s.raw : mine.text, { frames: wanted, english, ...rest } = r.settings;
+  Object.assign(s, { given: false, translation: "" }, rest, { raw, cleaned: r.text, translation: r.translation, said: r.said, english: english || Boolean(s.english && s.language !== "en"), brief: { title: r.title, scene: r.scene, people: r.people } });
+  s.engine ||= "local";
+  mine.text = r.text;
+  for (const a of FRAMES) frames(mine)[a].on = wanted.includes(a);
+  ui.pairs = null;
+  await save(mine);
+  write();
+}
+
 function contentStep() {
   const talk = project.settings.form === "conversation";
   const count = h("p", { class: "hint" });
   const tell = () => { count.textContent = `${project.text.trim().length.toLocaleString("vi-VN")} ký tự. ${talk ? "Mỗi dòng một lời, dạng “Tên: lời nói”. Không ghi tên cũng được." : "Viết càng đủ ý thì kịch bản càng đúng; chỉ ghi đề tài cũng được."}`; };
   const box = area(project.text, (v) => { project.text = v; tell(); saveSoon(); drawSoon(); }, 9, talk ? SAMPLE : "Nhập nội dung, ý chính hoặc bài viết bằng tiếng Việt.");
   tell();
-  return step(1, "Nội dung của bạn", true, box, count, h("div", { class: "row wrap" },
+  const said = project.settings.said ?? [];
+  return step(1, "Nội dung của bạn", true, h("p", { class: "hint" }, "Dán nguyên đề bài, giống như bên Giao việc. PAOS tự hiểu và điền các bước dưới; bạn chỉ xem lại kịch bản rồi bấm tạo video."), box, count,
+    h("div", { class: "row wrap" }, h("button", { class: "btn primary cv-go", disabled: Boolean(running), onclick: understand }, "⚡ Hiểu và viết kịch bản giúp tôi"), h("span", { class: "hint" }, "Hoặc tự chọn từng bước bên dưới.")),
+    said.length ? h("ul", { class: "tn-said" }, ...said.map((x) => h("li", {}, x))) : "", h("div", { class: "row wrap" },
     picker("📄 Lấy chữ từ file (TXT, DOCX, EPUB, PDF)", ".txt,.md,.docx,.epub,.pdf", async (name) => {
       const doc = await api(`/v1/media/${encodeURIComponent(name)}/text`);
       project.text = project.text.trim() ? `${project.text.trim()}\n\n${doc.text}` : doc.text;
@@ -269,6 +288,7 @@ function languageStep() {
   const talk = s.form === "conversation";
   return step(3, "Ngôn ngữ của video", true,
     chips(options.languages.map((x) => [x.id, x.id === "vi" ? x.native : `${x.native} · ${x.name}`]), s.language, (v) => setSetting("language", v)),
+    s.language === "en" ? "" : englishBox(),
     s.language !== "vi" && !options.ready.voice_other ? h("p", { class: "rv-flag" }, "Chưa cài giọng cho ngôn ngữ này. Chạy: python -m providers.local_voice.polyglot") : "",
     s.language === "vi" ? "" : talk ? translationBox()
       : h("div", { class: "row wrap" }, h("button", { class: "btn", onclick: () => { s.form = "conversation"; s.given = true; ui.pairs = null; saveSoon(); draw(); checkTranslation(); } }, "📋 Tôi đã có bản dịch"), h("span", { class: "hint" }, "Chuyển sang hình thức Hội thoại để giữ đúng từng câu của bạn.")),
@@ -282,6 +302,13 @@ function languageStep() {
       : !s.engine ? h("p", { class: "rv-flag" }, "Chọn một trong hai. AI trên máy không gửi gì đi và không hết lượt nhưng chậm hơn; ChatGPT thì nội dung được gửi tới OpenAI và có hạn mức.")
       : s.language !== "vi" && !options.ready.translator ? h("p", { class: "rv-flag" }, "Chưa cài máy dịch nên bản dịch sẽ sai nhiều. Chạy: python -m providers.local_translate.install")
       : h("p", { class: "hint" }, "Lời thoại được dịch bằng Hy-MT3 ngay trên máy. Cách nhanh hợp để làm nháp; cách kỹ đúng hơn cho video thật. Câu nào máy không chắc sẽ có dấu ⚠ ở bước 5."));
+}
+
+// Nghĩa tiếng Anh ngay dưới lời thoại, để người nước ngoài cũng xem được.
+function englishBox() {
+  const box = h("input", { type: "checkbox", onchange: () => setSetting("english", box.checked) });
+  box.checked = Boolean(project.settings.english);
+  return h("label", { class: "row tn-english" }, box, h("span", {}, h("strong", {}, "Thêm nghĩa tiếng Anh ở dưới"), h("span", { class: "hint" }, " Mỗi lời có thêm một dòng tiếng Anh, máy dịch sẵn và bạn sửa được ở bước 5.")));
 }
 
 // Người dùng đã có câu dịch thì không dịch nữa: ghép từng lời, thiếu lời nào nói rõ lời đó.
@@ -355,11 +382,13 @@ function lineRow(line, i) {
     h("div", { class: script.translated ? "tn-pair" : "" }, script.translated ? labelled("Tiếng gốc", original) : original,
       script.translated ? labelled(lang(script.language).name, area(line.spoken, (v) => { line.spoken = v; line.back = ""; line.check = []; line.seen = false; line.stale = false; meaning.textContent = "Bạn đã sửa tay câu này."; touch(line); })) : ""),
     script.translated ? meaning : "",
+    "meaning" in line && !script.translated ? labelled("Nghĩa tiếng Việt", area(line.meaning, (v) => { line.meaning = v; line.edited = true; saveSoon(); }, 1)) : "",
+    project.settings.english && "english" in line ? labelled("Nghĩa tiếng Anh", area(line.english, (v) => { line.english = v; line.edited = true; saveSoon(); }, 1)) : "",
     ...(line.check ?? []).map((x) => h("p", { class: "rv-flag" }, `⚠ ${x}`)),
     script.translated ? h("div", { class: "row wrap" },
       (line.check ?? []).length ? h("button", { class: line.seen ? "btn on" : "btn", "aria-pressed": String(Boolean(line.seen)), onclick: () => { line.seen = !line.seen; saveSoon(); draw(); } }, line.seen ? "✓ Bạn đã xem câu này" : "Tôi đã xem, câu này đúng") : "",
       h("button", { class: "btn", disabled: Boolean(running), title: "Dùng mô hình dịch lớn cho riêng câu này (khoảng 20 giây); bản cũ vẫn được giữ", onclick: () => { line.retry = (line.retry ?? 0) + 1; line.stale = true; line.seen = false; saveSoon(); launch("translate"); } }, "🔍 Dịch kỹ câu này")) : "",
-    thingRow(line), actingRow(line, i));
+    ...(puppetStyle() ? [moodRow(line)] : [thingRow(line), actingRow(line, i)]));
   return row;
 }
 
@@ -424,6 +453,9 @@ function namesBox() {
     left.length ? h("p", { class: "rv-flag" }, `Còn để chữ Latin trong câu dịch: ${left.join(", ")}. `, h("button", { class: "btn", onclick: fix }, `Đổi hết sang ${SCRIPT_NAMES[code]}`)) : "",
     h("div", { class: "row wrap" }, ...rows));
 }
+
+// Nhân vật truyền thống chỉ có nửa người: diễn bằng nét mặt và dáng đầu, chưa cầm đồ hay đi lại.
+const moodRow = (line) => h("div", { class: "row wrap" }, labelled("Cảm xúc", select(pairs(options.library.emotions, NAMES.emotion), line.emotion, (v) => { line.emotion = v; line.felt = true; line.edited = true; saveSoon(); })));
 
 // Storyboard của một lời: làm gì, với ai, cầm gì, nét mặt, cử chỉ, góc máy.
 function actingRow(line, i) {
@@ -503,7 +535,10 @@ function reviewStep() {
     progressBar("translate"), ui.gate);
 }
 
-const drawnStyle = () => project.settings.style === "drawn";
+const puppetStyle = () => project.settings.style === "puppet"; // tranh gốc, cùng dàn nhân vật với Giao việc
+const drawnStyle = () => project.settings.style === "drawn" || puppetStyle();
+// Phong cách tranh gốc chỉ dùng những người đã có giọng đúng tuổi.
+const castLibrary = () => (puppetStyle() ? { ...options.library, models: options.library.models.filter((m) => options.puppets.includes(m.id)) } : options.library);
 // Phong cách nhân vật vẽ sẵn: máy chọn trước người giống hồ sơ nhất, bạn đổi được.
 async function fillModels() {
   const people = (project.script.characters ?? []).filter((c) => !c.offscreen);
@@ -544,7 +579,7 @@ function voiceRow(person) {
   const keep = async () => {
     try { await saveCast({ ...person, id: newId(), role: (person.role ?? "").slice(0, 80), voices: { [language]: person.voice.id } }); savedCast = await listCast(); toast(`Đã lưu ${person.name} vào thư viện`); draw(); } catch (e) { toast(e.message, "err"); }
   };
-  const looks = person.offscreen ? "" : h("details", { open: ui.openLooks.has(person.name), ontoggle: (e) => { if (e.target.open) ui.openLooks.add(person.name); else ui.openLooks.delete(person.name); } }, h("summary", {}, "Đổi ngoại hình"), drawnStyle() ? modelPicker(person, options.library, (m) => { matchVoice(person, m); saveSoon(); draw(); }) : lookEditor(person, options.library, () => { saveSoon(); draw(); }),
+  const looks = person.offscreen ? "" : h("details", { open: ui.openLooks.has(person.name), ontoggle: (e) => { if (e.target.open) ui.openLooks.add(person.name); else ui.openLooks.delete(person.name); } }, h("summary", {}, "Đổi ngoại hình"), drawnStyle() ? modelPicker(person, castLibrary(), (m) => { matchVoice(person, m); saveSoon(); draw(); }) : lookEditor(person, options.library, () => { saveSoon(); draw(); }),
     h("div", { class: "row wrap" }, savedCast.length ? labelled("Lấy từ thư viện", select([["", "Chọn nhân vật…"], ...savedCast.map((x) => [x.id, x.name])], "", apply)) : "", h("button", { class: "btn", onclick: keep }, "Lưu vào thư viện")));
   const speaks = project.script.lines.some((x) => x.speaker === person.name);
   return h("div", { class: "tn-castrow" }, person.offscreen || !(project.settings.style === "anime3d" || (drawnStyle() && person.look.model)) ? "" : portrait(drawnStyle() ? person : { ...person, look: { ...person.look, model: "" } }), h("div", {}, h("div", { class: "row wrap tn-voice" }, h("strong", {}, person.name), h("span", { class: "hint" }, person.role),
@@ -624,12 +659,20 @@ function lookStep() {
       formOf().picture && s.picture ? h("button", { class: "btn", onclick: () => setSetting("picture", "") }, `Bỏ ảnh ${s.picture.slice(-24)}`) : ""));
 }
 
+/** Khung hình của phong cách tranh gốc: phụ đề đã thiết kế sẵn trong thẻ lời thoại. */
+function puppetFrame(aspect) {
+  const frame = frames()[aspect];
+  const box = h("input", { type: "checkbox", onchange: () => { frame.on = box.checked; saveSoon(); draw(); } });
+  box.checked = frame.on;
+  return h("div", { class: frame.on ? "tn-frame on" : "tn-frame" }, h("label", { class: "tn-pick" }, box, h("span", { class: `tn-ratio r${aspect.replace(":", "x")}` }), h("strong", {}, FRAME_NAMES[aspect])));
+}
+
 function makeStep() {
   const ok = confirmed();
-  const count = written() ? chosen().length : 0;
+  const count = written() ? chosen().filter((a) => !puppetStyle() || a !== "1:1").length : 0;
   return step(7, "Khung hình, tạo video", ok,
     written() ? h("div", {}, h("p", { class: "hint" }, "Chọn một hay nhiều khung hình. Mỗi khung có phụ đề riêng; giọng đọc chỉ thu một lần, và khung nào xong sẽ hiện ngay ở bước 8."),
-      h("div", { class: "tn-frames" }, ...FRAMES.map(frameCard))) : "",
+      puppetStyle() ? h("div", { class: "tn-frames" }, ...FRAMES.slice(0, 2).map(puppetFrame)) : h("div", { class: "tn-frames" }, ...FRAMES.map(frameCard))) : "",
     h("div", { class: "row wrap" },
       h("button", { class: "btn primary cv-go", "data-make": "1", disabled: Boolean(running) || !ok || !count, onclick: () => launch("make") }, count > 1 ? `🎬 Tạo ${count} video` : "🎬 Tạo video"),
       h("button", { class: "btn", "data-make": "1", disabled: Boolean(running) || !ok || !count, onclick: () => launch("draft") }, "Xem nháp trước"),

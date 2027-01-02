@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from agents.lesson import bank, phrases
+from agents.lesson import bank, phrases, talk
 from sdk.agent import (
     AgentContext,
     AgentError,
@@ -66,6 +66,16 @@ def _phrases(lesson: dict[str, Any]) -> tuple[Spoken, dict[str, list[str]]]:
     return spoken, told
 
 
+def _kanas(lesson: dict[str, Any]) -> dict[str, str]:
+    """Khóa câu -> cách đọc bằng kana người dùng ghi, để kiểm giọng đọc có đúng như vậy không."""
+    if lesson.get("kind") == talk.KIND:
+        rows = [(f"{k}{n}", t) for k, rows in (("t", lesson["turns"]), ("r", lesson["recap"]))
+                for n, t in enumerate(rows)]  # fmt: skip
+        return {key: t["kana"] for key, t in rows if t.get("kana")}
+    return {f"{k}{n}": p["kana"] for n, p in enumerate(lesson.get("phrases") or [])
+            for k in ("ja", "back", "me") if p.get("kana") and not p.get("reply")}  # fmt: skip
+
+
 def _hira(text: str) -> str:
     plain = re.sub(r"[^぀-ヿ一-鿿々]", "", text)
     return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in plain)
@@ -75,6 +85,29 @@ def _misread(scene: dict[str, Any] | None, kana: str) -> bool:
     words = [w for c in (scene or {}).get("cues") or [] for w in c.get("words") or []]
     heard = "".join(over or base for w in words for base, over in w.get("parts") or [])
     return bool(heard) and _hira(heard) != _hira(kana)
+
+
+def _talk(lesson: dict[str, Any]) -> tuple[Spoken, dict[str, list[str]]]:
+    """Mỗi người đọc đúng lời của mình một lần. Người nói rỗng là lời dẫn, giọng dẫn đọc."""
+    spoken: Spoken = {}
+    told = {"say": [lesson["say"]]}
+    language = lesson["language"]
+    people = list(lesson["cast"])
+    for n, turn in enumerate(lesson["turns"]):
+        if turn["who"] or language != "vi":
+            spoken[f"t{n}"] = (turn["who"] or people[0], turn["text"])
+        else:
+            told[f"t{n}"] = bank.sentences(turn["text"])
+    for n, row in enumerate(lesson["recap"]):
+        spoken[f"r{n}"] = (people[n % len(people)], row["text"])
+        if row["vi"] and row["vi"] != row["text"]:
+            told[f"m{n}"] = bank.sentences(row["vi"])
+    if lesson.get("ask"):
+        told["ask"] = bank.sentences(lesson["ask"])
+    return spoken, told
+
+
+_SCRIPTS = {phrases.KIND: _phrases, talk.KIND: _talk}
 
 
 class LessonAgent:
@@ -89,7 +122,7 @@ class LessonAgent:
             return ValidationResult(ok=False, reason="Thiếu bài học")
         wrong = bank.problems(lesson)
         cast = lesson.get("cast") or {}
-        for who in ("you", "other"):
+        for who in cast if lesson.get("kind") == talk.KIND else ("you", "other"):
             if cast.get(who) not in VOICES:
                 wrong.append(f"chưa có giọng cho {cast.get(who)}")
         return ValidationResult(ok=not wrong, reason="; ".join(wrong))
@@ -118,7 +151,8 @@ class LessonAgent:
         minutes = "4 đến 6" if len(aspects) > 1 else "2 đến 3"
         await self._ctx.progress(35.0, f"Đang dựng nhân vật, khoảng {minutes} phút")
         out = await self._ctx.call("video.lesson@1", {
-            "lesson": {**lesson, "places": drawn.get("9:16") or {}}, "voices": voices,
+            "lesson": {**lesson, "told": sorted(voices), "places": drawn.get("9:16") or {}},
+            "voices": voices,
             "aspects": aspects, "wide_places": drawn.get("16:9") or {},
         })  # fmt: skip
         video = out["video"]
@@ -147,19 +181,24 @@ class LessonAgent:
 
     async def _read(self, lesson: dict[str, Any]) -> dict[str, dict[str, Any]]:
         """Mỗi giọng đọc một lượt. Trả tệp tiếng và mốc từng từ theo khóa câu."""
-        spoken, told = _phrases(lesson) if lesson.get("kind") == phrases.KIND else _dialogue(lesson)
-        jobs: dict[tuple[str, str], dict[str, list[str]]] = {(_NARRATOR, "vi"): told}
+        spoken, told = _SCRIPTS.get(str(lesson.get("kind") or ""), _dialogue)(lesson)
+        language = str(lesson.get("language") or "ja")
+        voices = lesson.get("voices") or {}
+        narrator = (lesson.get("narrator") or _NARRATOR, "vi")
+        jobs: dict[tuple[str, str], dict[str, list[str]]] = {narrator: told}
         for key, (who, text) in spoken.items():
-            jobs.setdefault((VOICES[lesson["cast"][who]], "ja"), {})[key] = [text]
-        kanas = {f"{k}{n}": p["kana"] for n, p in enumerate(lesson.get("phrases") or [])
-                 for k in ("ja", "back", "me") if p.get("kana") and not p.get("reply")}  # fmt: skip
+            voice = voices.get(who) or VOICES[lesson["cast"][who]]
+            jobs.setdefault((voice, language), {})[key] = (
+                bank.sentences(text) if language in ("vi", "en", "ko") else [text]
+            )
+        kanas = _kanas(lesson)
         out: dict[str, dict[str, Any]] = {}
-        for (voice, language), texts in jobs.items():
+        for (voice, tongue), texts in jobs.items():
             scenes = [
                 {"id": k, "lines": [{"text": t, "pause": 0.05} for t in parts]}
                 for k, parts in texts.items()
             ]
-            ask = {"voice": voice, "language": language, "scenes": scenes}
+            ask = {"voice": voice, "language": tongue, "scenes": scenes}
             made = {s["id"]: s for s in (await self._ctx.call("audio.narrate@1", ask))["scenes"]}
             # Máy đọc khác furigana bạn ghi thì đọc lại bằng kana: chữ và tiếng phải khớp nhau.
             other = {k: kanas[k] for k in texts if k in kanas and _misread(made.get(k), kanas[k])}
@@ -176,7 +215,7 @@ class LessonAgent:
                         hint="Cài giọng đọc ở màn Cài đặt",
                     )  # fmt: skip
                 out[key] = {
-                    "path": scene["path"], "text": " ".join(parts), "language": language,
+                    "path": scene["path"], "text": " ".join(parts), "language": tongue,
                     "cues": scene.get("cues") or [],
                 }  # fmt: skip
         return out
@@ -187,7 +226,7 @@ class LessonAgent:
         try:
             return await self._draw(lesson, aspects)
         except Exception as exc:
-            if lesson.get("kind") == phrases.KIND:  # bối cảnh từng câu là một phần của bài
+            if lesson.get("kind") in _SCRIPTS:  # bối cảnh từng câu là một phần của bài
                 raise
             self._notes.append(f"Dùng nền màu vì chưa vẽ được tranh: {exc}")
             return {}

@@ -1492,3 +1492,20 @@ dựng được khung dọc. Chủ sở hữu muốn tự chọn một hoặc c�
 6. Menu trái đứng yên, riêng danh sách màn cuộn được. Giao diện sáng, tối hoặc theo Windows, nhớ trên từng trình duyệt.
 
 **Giới hạn.** Mạch video vẫn theo khuôn, lời dặn về góc quay hay hành động riêng của nhân vật chưa làm theo được. Hội thoại hai người được dạy từng câu, chưa đóng thành một đoạn đối đáp.
+
+## ADR-0080 — Hội thoại từng người nói; đổi nhân vật, giọng theo video; Hoạt hình kể chuyện dùng chung bộ dựng (2027-01-02)
+
+**Bối cảnh.** Đề bài "Hội thoại giữa Minh và Lan" bị dựng thành bài đọc lại từng câu: bộ đọc bỏ tên người nói, gộp câu trùng, cắt còn 6 câu. Mọi video cùng một cặp nhân vật, cùng giọng. Màn Hoạt hình kể chuyện thì bắt người dùng tự chọn từng bước và dùng nhân vật vẽ bằng mã, kém hơn hẳn nhân vật tranh gốc bên Giao việc.
+
+**Quyết định.**
+1. Bộ đọc nhận ra lời thoại có tên người nói (ít nhất hai người), giữ đủ mọi lượt kể cả câu lặp, tách riêng phần nhắc lại cuối video. Định dạng mới `language-talk`.
+2. `providers/local_lesson/talk.py` dựng hội thoại như phim: mỗi lời đọc một lần bằng giọng của người đó; cảnh rộng, cận cảnh, quay sang người nghe trước khi họ đáp; một nơi có ba góc máy; dáng người suy từ lời nói. Thẻ chữ có furigana, cách đọc, nghĩa Việt, nghĩa Anh.
+3. `agents/lesson/troupe.py` chọn nhân vật, giọng, giọng dẫn lâu chưa dùng nhất trong kênh, đúng giới và tuổi. Người dùng gọi tên nhân vật trong đề bài thì theo đúng lời. Với bài tiếng Nhật, mục *Người dẫn* của kênh không còn cố định nhân vật.
+4. Nghĩa Việt, Anh lấy theo thứ tự: người dùng cho, câu quen trong kho, rồi mới dịch trên máy và ghi rõ câu nào do máy dịch.
+5. Hoạt hình kể chuyện: dán đề bài, `agents/dialogue/intake.py` tự chọn hình thức, ngôn ngữ, khung, bối cảnh, nhân vật rồi viết kịch bản. Phong cách mặc định là *Nhân vật truyền thống*, dựng bằng đúng bộ ở mục 2, nên nâng cấp một nơi thì cả hai màn cùng tốt lên. Người dùng vẫn phải xác nhận kịch bản.
+6. Bối cảnh theo đúng lời tả của người dùng: nơi có trong kho thì lấy lời tả soạn sẵn, không có thì dịch lời tả sang tiếng Anh cho máy vẽ. Nơi chốn luôn thắng giờ giấc ("quán cà phê buổi sáng" là quán cà phê).
+7. Ô tích *Thêm nghĩa tiếng Anh* ở cả hai màn, cho mọi ngôn ngữ trừ tiếng Anh. Sửa được từng dòng trước khi dựng.
+
+**Giới hạn.** Nhân vật truyền thống chỉ có nửa người trên, chưa đi lại hay cầm đồ; chưa có trẻ em vì chưa có giọng trẻ. Phong cách này chưa có khung vuông và bảng minh họa. Mỗi video Giao việc tối đa 24 lượt lời. Nghĩa tiếng Anh máy dịch đúng ý nhưng có thể sai tên riêng (rau, món ăn): người dùng đọc lại trước khi dựng.
+
+**Đã loại.** Để mô hình ngôn ngữ trên máy chia vai: chậm và hay gán nhầm người nói, trong khi đề bài đã ghi rõ tên.

@@ -60,3 +60,13 @@ def test_pictures_come_only_from_the_library(tmp_path: Path) -> None:
     ask["toon"]["project"]["settings"]["picture"] = "../secret.png"  # type: ignore[index]
     with pytest.raises(MediaError):
         media.resolve_spec(ask)
+
+
+def test_a_pasted_brief_is_understood_without_any_model(client: TestClient) -> None:
+    text = "Làm hội thoại\nLan: こんにちは。\nXin chào.\nMinh: どうも。\nChào cậu."
+    got = client.post("/v1/toon/understand", json={"text": text}).json()
+    assert got["settings"]["language"] == "ja"
+    assert got["text"] == "Lan: Xin chào\nMinh: Chào cậu"
+    assert client.post("/v1/toon/understand", json={"text": ""}).status_code == 422
+    ids = {x["id"] for x in client.get("/v1/toon/options").json()["styles"]}
+    assert "puppet" not in ids  # chưa có bảng nhân vật trên máy thì không mời chọn

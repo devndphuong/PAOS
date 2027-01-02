@@ -1,0 +1,21 @@
+id: language-talk
+name: Hội thoại từng người nói
+words: ''
+purpose: Nghe một cuộc trò chuyện thật, mỗi người nói đúng lời của mình
+audience: Người mới học tiếng Nhật
+categories: ["hội thoại", "ngoại ngữ"]
+suits: [educate]
+structure: ["Hai người gặp nhau", "Từng người nói, máy quay đổi theo người nói", "Nhắc lại câu đáng nhớ"]
+visual: Nhân vật tranh gốc, cắt cảnh theo người nói, bối cảnh ba góc máy
+audio: Mỗi nhân vật một giọng riêng
+subtitles: Chữ Nhật, furigana, cách đọc, nghĩa Việt, có thể thêm nghĩa Anh
+seconds: [20, 90]
+assets: [Bảng tranh nhân vật của bạn]
+platforms: [tiktok, facebook, youtube]
+production: [{engine: lesson}]
+# Chỉ làm khi người dùng dán sẵn lời thoại của từng người.
+general: false
+checks:
+  - "Đúng người nói đúng lời, không đọc lặp"
+  - "Câu tiếng Nhật đúng, nghĩa tiếng Việt đúng"
+  - "Giọng đọc rõ, hai giọng dễ phân biệt"

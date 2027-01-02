@@ -180,14 +180,15 @@ def understand(  # noqa: PLR0912, PLR0915 — đọc lần lượt từng ý
         return Ask("report")
     if not making or (_ABOUT_ME.match(text) and not briefs and not counted):
         return Ask("unclear")
-    formats, refusal = ([library.PHRASES], "") if sayings else wanted_formats(text)
+    said = library.TALK if sayings and reader.read(content).talk else library.PHRASES
+    formats, refusal = ([said], "") if sayings else wanted_formats(text)
     if refusal:
         return Ask("unclear", refusal=refusal)
 
     notes = [
         f"Chưa tự dựng được định dạng “{library.formats()[k]['name']}” nên không có trong kế hoạch"
         for k in library.named(text)
-        if formats not in ([library.LESSON], [library.PHRASES]) and k not in formats
+        if formats not in ([library.LESSON], [library.PHRASES], [library.TALK]) and k not in formats
     ]
     if not briefs and not MAKE.search(text):
         notes.append("Bạn chỉ đưa chủ đề nên tôi hiểu là làm một video")

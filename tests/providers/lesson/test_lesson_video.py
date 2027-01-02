@@ -139,7 +139,7 @@ def test_wide_shape_has_its_own_layout_for_every_scene() -> None:
 
 def test_phrase_lesson_times_and_seats() -> None:
     topic = sayings.topics()[0]
-    lesson = sayings.build("3 câu chào hỏi", topic["phrases"][:3], "kind_woman", topic["ask"])
+    lesson = sayings.build("3 câu chào hỏi", topic["phrases"][:3], ask=topic["ask"])
 
     def say(_key: str, start: float, who: str, speed: float) -> dict[str, Any]:
         return {"who": who, "start": start, "end": start + 1.2 / speed}
@@ -156,7 +156,7 @@ def test_phrase_lesson_times_and_seats() -> None:
 
 def test_explaining_and_practising_have_their_own_time() -> None:
     topic = sayings.topics()[0]
-    lesson = sayings.build("2 câu", topic["phrases"][:2], "kind_woman")
+    lesson = sayings.build("2 câu", topic["phrases"][:2])
     lesson["practice"] = True
     lesson["phrases"][0]["why"] = {"form": "", "note": "x"}
 
