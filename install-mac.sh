@@ -128,7 +128,7 @@ main() {
   caffeinate -i "$HOME_DIR/bin/paos" setup ${extra[@]+"${extra[@]}"} </dev/null || missing=1
   if [ -z "${PAOS_NO_OPEN:-}" ]; then say "Mở PAOS"; "$HOME_DIR/bin/paos" app </dev/null; fi
   printf '\n\033[1;32m══ PAOS đã cài xong ══\033[0m\n'
-  printf '  Mở app : bấm PAOS trong Launchpad, hoặc mở Terminal mới rồi gõ  paos\n'
+  printf '  Mở app : nhấn ⌘ + phím cách, gõ PAOS, Enter. Hoặc mở Terminal mới rồi gõ  paos\n'
   printf '  Cập nhật: paos update      Tắt: paos stop\n'
   [ "$missing" = 0 ] || printf '  \033[33mCòn phần chưa tải được (xem bảng ở trên). Gõ  paos update  để tải tiếp.\033[0m\n'
 }

@@ -22,6 +22,7 @@ Mục lục. Nội dung đầy đủ và lý do nằm trong [ADR log](15-adr-log
 | Một màn để xem, duyệt, chọn bản và đăng; thông tin bài đăng tự viết từ kịch bản | 0078 |
 | Đề bài tự do đọc bằng luật, lời dặn không làm được thì nói rõ; furigana của người dùng là chuẩn | 0079 |
 | Hội thoại: mỗi người đọc lời của mình một lần; nhân vật và giọng đổi theo video; một bộ dựng cho cả hai màn | 0080 |
+| Cài lên Mac chip Apple bằng một lệnh, công cụ nằm gọn trong `~/.paos`, tranh nhân vật mang sang bằng gói riêng | 0081 |
 | YouTube đăng Shorts, video ngang hoặc cả hai; bài học có bố cục ngang riêng | 0074 |
 | Tự động đăng theo lời hứa trong kế hoạch; đánh giá ở cùng tuổi bài; không kết luận khi ít bài | 0073 |
 | Đăng bài: API chính thức, ghi ý định trước, chỉ tin điều đọc lại được; TikTok gửi bản nháp | 0072 |

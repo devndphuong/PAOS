@@ -29,6 +29,8 @@ Nguyên tắc: **code lệch tài liệu = bug** ([doc 17 §8](docs/17-contribut
 
 ## 2. Bắt đầu nhanh
 
+**Máy Mac mới tinh:** một lệnh cài hết, xem [Cài PAOS lên MacBook](docs/cai-dat-mac.md).
+
 ```bash
 make install   # cài phụ thuộc dev (pip install -e ".[dev]")
 make ci        # lint + type + arch + coverage + 6 cổng CI

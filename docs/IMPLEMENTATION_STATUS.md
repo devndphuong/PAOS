@@ -83,6 +83,7 @@ bài giảng dài, mẹo nhớ từ) và bốn định dạng làm ở màn riê
 - [x] Một màn xem, duyệt, chọn bản dọc hoặc ngang cho từng nơi, đăng; tự viết thông tin bài đăng (ADR-0078)
 - [x] Đọc đề bài viết tự do, cảnh cách dùng, nói liền cả đoạn, bài tập; menu đứng yên, giao diện sáng tối (ADR-0079)
 - [x] Hội thoại từng người nói, đổi nhân vật và giọng theo video, nghĩa tiếng Anh, Hoạt hình kể chuyện tự hiểu đề bài (ADR-0080)
+- [x] Cài lên máy Mac trắng bằng một lệnh, kiểm trên máy Mac của GitHub (ADR-0081)
 - [ ] Facebook: đăng video khung ngang
 
 ## Phase 7 và 8

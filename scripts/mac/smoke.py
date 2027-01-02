@@ -47,6 +47,31 @@ def glyphs() -> None:
         raise SystemExit("Thiếu font hình màu")
 
 
+def graphics() -> bool:
+    """Card đồ họa thật hay máy ảo vẽ bằng CPU (máy của GitHub)."""
+    import moderngl  # noqa: PLC0415 — chỉ bài thử này cần hỏi tên card
+
+    about = moderngl.create_standalone_context().info
+    say(f"✓ đồ họa: {about['GL_RENDERER']}, OpenGL {about['GL_VERSION']}")
+    return "software" not in about["GL_RENDERER"].lower()
+
+
+def portrait(out: Path) -> None:
+    """Một tấm nhân vật 3D: cùng bộ vẽ với video 3D mà chỉ mất một khung hình."""
+    look = {"hair": "long", "hair_color": "brown", "outfit": "dress", "outfit_color": "blue",
+            "accessory": "none", "model": ""}  # fmt: skip
+    person = {"name": "x", "gender": "female", "age": "adult", "manner": "warm", "look": look}
+    spec = out.with_suffix(".json")
+    spec.write_text(
+        json.dumps({"items": [{"person": person, "out": str(out)}], "width": 320, "height": 380}),
+        encoding="utf-8",
+    )
+    start = time.monotonic()
+    cmd = [sys.executable, "-m", "providers.local_toon.portrait", str(spec)]
+    subprocess.run(cmd, check=True, cwd=ROOT, timeout=600)  # noqa: S603
+    say(f"✓ nhân vật 3D: {out.stat().st_size >> 10} KB, {time.monotonic() - start:.0f} giây")
+
+
 def job(client: httpx.Client, mode: str, project: dict[str, Any]) -> dict[str, Any]:
     spec = {"toon": {"mode": mode, "project": project}}
     made = client.post(
@@ -99,8 +124,11 @@ def main(out: Path) -> None:
         options = client.get("/v1/toon/options").json()
         say(f"  sẵn sàng: {options['ready']}")
         styles = {x["id"] for x in options["styles"]}
-        for style in ("vector", "anime3d", "puppet"):
-            if style in styles and (style != "anime3d" or options["ready"]["cast3d"]):
+        if options["ready"]["cast3d"]:
+            portrait(out / "3d.png")
+        real = graphics()  # máy ảo không có card: một video 3D mất cả tiếng, chỉ vẽ một tấm
+        for style in ("puppet", "vector", *(["anime3d"] if real else [])):
+            if style in styles:
                 film(client, style, out / f"{style}.mp4")
 
 

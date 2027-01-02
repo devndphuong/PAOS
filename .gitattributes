@@ -4,5 +4,3 @@
 # Ghi rõ ở đây để đúng trên MỌI máy, không phụ thuộc cấu hình git cá nhân.
 * text=auto eol=lf
 *.sh text eol=lf
-*.sh text eol=lf
-install-mac.sh text eol=lf

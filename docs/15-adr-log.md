@@ -1509,3 +1509,20 @@ dựng được khung dọc. Chủ sở hữu muốn tự chọn một hoặc c�
 **Giới hạn.** Nhân vật truyền thống chỉ có nửa người trên, chưa đi lại hay cầm đồ; chưa có trẻ em vì chưa có giọng trẻ. Phong cách này chưa có khung vuông và bảng minh họa. Mỗi video Giao việc tối đa 24 lượt lời. Nghĩa tiếng Anh máy dịch đúng ý nhưng có thể sai tên riêng (rau, món ăn): người dùng đọc lại trước khi dựng.
 
 **Đã loại.** Để mô hình ngôn ngữ trên máy chia vai: chậm và hay gán nhầm người nói, trong khi đề bài đã ghi rõ tên.
+
+## ADR-0081 — Cài lên máy Mac trắng bằng một lệnh (2027-01-02)
+
+**Bối cảnh.** Chủ máy muốn chạy PAOS trên một MacBook chưa có gì. Trước đây PAOS chỉ được cài tay trên Windows.
+
+**Quyết định.**
+1. `install-mac.sh` chạy bằng `curl … | bash`. Mọi công cụ (Python 3.12, ffmpeg, llama-server, Node.js) lấy từ conda-forge qua micromamba, đặt trong `~/.paos`: không cần mật khẩu quản trị, Xcode hay Homebrew. Mã nguồn tải dạng gói nén nên không cần git.
+2. `scripts/mac/setup.py` cài phần nặng thành từng phần độc lập; một phần hỏng không kéo theo phần khác, chạy lại chỉ làm phần thiếu. Thư viện ghim đúng bản đã chạy tốt trên Windows (`scripts/mac/*.txt`).
+3. Chỉ nhận chip Apple, macOS 14 trở lên: PyTorch, onnxruntime, moderngl không còn bản dựng sẵn cho Mac Intel. Máy không hợp thì dừng ngay và nói lý do.
+4. Tranh nhân vật không nằm trong kho công khai: `paosctl art pack` gói ở máy cũ, bộ cài tự tìm gói trong Tải về, Màn hình nền, USB.
+5. Font: `providers/fonts.py` đổi tên font Windows sang font tương đương của macOS. Gọi sai tên thì macOS lặng lẽ thay font và chữ Nhật thành ô vuông.
+6. Vẽ tranh tách khỏi bộ mặc thử (bộ này cần card NVIDIA), dùng chip đồ họa Apple; ra mảng đen thì tự vẽ lại ở độ chính xác cao.
+7. `.github/workflows/mac.yml` cài thật trên máy Mac của GitHub với môi trường trống mỗi khi bộ cài đổi và mỗi tháng một lần, rồi làm một video thật.
+
+**Không làm.** Không chép cơ sở dữ liệu giữa hai máy: hai máy cùng tự động đăng sẽ đăng trùng.
+
+**Đã loại.** Homebrew (đòi mật khẩu quản trị và tải Xcode Command Line Tools); Docker (không dùng được chip đồ họa của Mac); đóng gói thành `.dmg` (phải có tài khoản nhà phát triển Apple trả phí thì máy mới cho mở).

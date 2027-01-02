@@ -382,7 +382,9 @@ def art_pack(out: Path | None) -> None:
     from providers.local_toon import artpack  # noqa: PLC0415
 
     _ai_dir()
-    target = out or Path.home() / "Desktop" / f"{artpack.NAME}.zip"
+    home = Path.home()
+    desks = [d for d in (home / "OneDrive" / "Desktop", home / "Desktop") if d.is_dir()]
+    target = out or (desks or [home])[0] / f"{artpack.NAME}.zip"
     try:
         count = artpack.pack(target)
     except (ValueError, OSError) as exc:

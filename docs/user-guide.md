@@ -10,6 +10,8 @@ PAOS là một "hệ điều hành AI cá nhân" chạy trên máy của chính 
 
 ### 1.1 Cài đặt & khởi động
 
+Máy Mac: xem [Cài PAOS lên MacBook](cai-dat-mac.md), một lệnh cài hết.
+
 ```bash
 pip install -e ".[dev]"   # 1 lần, cài paosd/paosctl vào PATH
 ```
@@ -213,7 +215,7 @@ flowchart LR
 
 ### Giao diện sáng, tối (ADR-0079)
 
-Nút ở cuối menu trái: *Theo Windows*, *Sáng*, *Tối*. Menu luôn đứng yên khi bạn cuộn nội dung bên phải.
+Nút ở cuối menu trái: *Theo máy*, *Sáng*, *Tối*. Menu luôn đứng yên khi bạn cuộn nội dung bên phải.
 
 ### Ba cách giao việc cho AI Manager (ADR-0077)
 

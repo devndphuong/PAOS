@@ -22,6 +22,9 @@ jobs:
     name: Máy trắng, một lệnh
     runs-on: macos-15
     timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash  # bash có pipefail: lệnh hỏng trước dấu | cũng làm bước này đỏ
     permissions:
       contents: write
     steps:
@@ -29,13 +32,17 @@ jobs:
       - name: Cài như máy vừa bóc hộp
         run: |
           mkdir -p "$RUNNER_TEMP/nha" "$RUNNER_TEMP/out"; df -h /; sysctl hw.memsize machdep.cpu.brand_string
+          # chưa có gói tranh thì vẫn phải cài xong và nói rõ thiếu gì
           cat install-mac.sh | env -i HOME="$RUNNER_TEMP/nha" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
             TERM=dumb USER="$USER" PAOS_SRC="$PWD" PAOS_NO_OPEN=1 bash 2>&1 | tee "$RUNNER_TEMP/out/cai.txt" | tail -c 20000
       - name: Cài lại lần nữa phải nhanh và không hỏng
         if: always()
         run: |
+          H="$RUNNER_TEMP/nha"; mkdir -p "$H/Downloads"
+          "$H/.paos/venv/bin/python" scripts/mac/fake_cast.py "$H/Downloads/PAOS-nhan-vat.zip"
           time env -i HOME="$RUNNER_TEMP/nha" PATH=/usr/bin:/bin:/usr/sbin:/sbin TERM=dumb USER="$USER" \
-            PAOS_SRC="$PWD" PAOS_NO_OPEN=1 bash install-mac.sh > "$RUNNER_TEMP/out/cai-lai.txt" 2>&1
+            PAOS_SRC="$PWD" PAOS_NO_OPEN=1 bash install-mac.sh 2>&1 | tee "$RUNNER_TEMP/out/cai-lai.txt"
+          ! grep -q "✗" "$RUNNER_TEMP/out/cai-lai.txt"
       - name: Mở PAOS và làm video thật
         if: always()
         run: |
